@@ -98,8 +98,8 @@ test("diagnostics model: groups in plain words, the indirect-material groups fir
   assert.deepEqual(m.groups.map((g) => g.indirect), [true, true, true, true, true]);
   const html = diagnosticsHtml(m), t = text(html);
   assert.match(t, /Not imported: Dec 2025, Jan 2026, Feb 2026, Mar 2026\./);
-  assert.match(t, /Carbon Paper: 8 months: the unit recorded in Tally differs from the item's unit\./);
-  assert.match(t, /Mar 2027 for SASV 2026-2027: 70 of 70 items are not recorded yet\. Access to that Tally company has not been confirmed\./);
+  assert.match(t, /Carbon Paper:?\s+8 months: the unit recorded in Tally differs from the item's unit\./);
+  assert.match(t, /Mar 2027 for SASV 2026-2027:?\s+70 of 70 items are not recorded yet\. Access to that Tally company has not been confirmed\./);
   assert.match(t, /Copier Paper - A5 \(80 GSM\): the former Tally name "A5 Paper Bundle" is back in current stock \(12\); the item is held back/);
   assert.match(t, /Box Strap White 12 MM - 5 KG \(Nos\): 8 of 12 months of use recorded; missing 4 months/);
   assert.match(html, /pr-diag-fy/); assert.match(t, /What to do: The owner confirms/);

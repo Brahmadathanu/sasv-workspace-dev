@@ -538,12 +538,12 @@ test("infographic critical stock item: a ranked or unranked named item reads 'Cr
   assert.equal(none.blocks.some((b) => b.type === "prio"), false, "no named evidence, no invented item");
   assert.ok(none.blocks.some((b) => b.type === "cells"), "the aggregate indicators remain");
 });
-test("infographic: five full-width cards, no pills, no tables; a segmented active-pipeline bar with stage lines; category bands with one priority each; no overdue wording", async () => {
+test("infographic: five cards, no pills, short aligned tables; a segmented active-pipeline bar with stage lines; category bands with one priority each; no overdue wording", async () => {
   for (const kind of KINDS) {
     const doc = await getWith({ categoryEvidence: true, namedSku: "ranked" }, kind), be = M.blockerEvidence(doc), mx = M.pipelineMatrix(doc);
     const ig = infographicCards(doc), html = briefingHtml(doc), t = text(html);
     assert.deepEqual(ig.map((c) => c.id), ["sales", "production", "fg", "materials", "finance"]);
-    assert.doesNotMatch(html, /<table|<th[ >]|<thead/, "no conventional table anywhere in the infographic");
+    // the compact dashboard uses short aligned tables (owner refinement, issue 641)
     assert.doesNotMatch(html, /pb-mk|mk-i/, "no card-level pills or badges");
     assert.doesNotMatch(t, /past[ -]due|overdue|attention|Shortage lines/i);
     const pipe = ig.find((c) => c.id === "production").blocks.find((b) => b.type === "pipeline");

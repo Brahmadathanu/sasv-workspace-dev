@@ -78,7 +78,7 @@ function production(doc) {
     if (hx) out.push(kv([["Historical transferred-only positions", esc(fmtInt(hx.batches))], ["Treatment", "Kept apart from the active pipeline; listed in Annexure H"]], "Historical record (not in the active pipeline)"));
   }
   if (M.sec(doc, "material_shortages") || M.sec(doc, "pipeline")) out.push(evidenceDetail(doc, E.independentEvidence(doc), E.queueDiagnostic(doc)));
-  if (pw.activity) out.push(kv([["Bulk received", pw.activity.receipts.length ? pw.activity.receipts.map((r) => `${esc(fmtQty(r.qty))} ${esc(uom(r.uom))}`).join(" · ") : M.noReceipts(pw.activity)], ["Units packed", esc(fmtInt(pw.activity.filled))], ["Units transferred to finished goods", esc(fmtInt(pw.activity.transferred))]], `Activity during ${noun}`));
+  if (pw.activity) out.push(kv([["Bulk received", pw.activity.receipts.length ? pw.activity.receipts.map((r) => `${esc(fmtQty(r.qty))} ${esc(uom(r.uom))}`).join(" · ") : M.noReceipts(pw.activity)], ["Units packed", pw.activity.filled == null && pw.activity.state === "UNAVAILABLE" ? "not available yet" : esc(fmtInt(pw.activity.filled))], ["Units transferred to finished goods", pw.activity.transferred == null && pw.activity.state === "UNAVAILABLE" ? "not available yet" : esc(fmtInt(pw.activity.transferred))]], `Activity during ${noun}`));
   const wide = [];
   if (k !== "daily" && p.pct !== undefined && p.applied !== undefined) wide.push(kv([["Plan batches", esc(fmtInt(p.applied))], ["With a recorded receipt", `${esc(fmtInt(p.withReceipt))}${p.pct != null ? ` (${esc(fmtPct(p.pct))})` : ""}`], ...(p.through ? [["Read through", esc(fmtDateShort(p.through))]] : [])], "Monthly plan"));
   const fy = k === "monthly" ? M.prodSummary(doc, "production_fytd") : null;

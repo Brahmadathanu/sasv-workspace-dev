@@ -391,8 +391,8 @@ export function buildReportPdf({ doc, annexures = [], onStep, exporter = null })
   if (ps) {
     f.h2(`Activity recorded during ${pnoun} (separate from the pipeline position)`);
     const rows = [[`Bulk received`, ps.receipts.length ? ps.receipts.map((r) => `${fmtQty(r.qty)} ${uom(r.uom)}`).join(" · ") : M.noReceipts(ps)]];
-    if (ps.filling?.packs != null) rows.push(["Units packed", fmtInt(ps.filling.packs)]);
-    if (ps.transfer?.packs != null) rows.push(["Units transferred to finished goods", fmtInt(ps.transfer.packs)]);
+    if (ps.filling?.packs != null) rows.push(["Units packed", fmtInt(ps.filling.packs)]); else if (ps.activityState === "UNAVAILABLE") rows.push(["Units packed", "not available yet"]);
+    if (ps.transfer?.packs != null) rows.push(["Units transferred to finished goods", fmtInt(ps.transfer.packs)]); else if (ps.activityState === "UNAVAILABLE") rows.push(["Units transferred to finished goods", "not available yet"]);
     f.table({ cols: [{ h: "Measure" }, { h: "Recorded", n: 1 }], rows, widths: [330, 160], size: 8 });
     f.note("Packing and transfers to finished goods are recorded independently: units transferred in the period are not necessarily units packed in the same period.");
   }

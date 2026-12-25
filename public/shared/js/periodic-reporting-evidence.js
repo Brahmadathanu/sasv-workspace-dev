@@ -354,6 +354,22 @@ export function interimStatus(doc) {
   if (ev.status !== "STALE") return { interim: false, label: "", reason: "" };
   return { interim: true, label: "Interim material position: material evidence not current", reason: readinessNote(ev.readiness) || "Material evidence is not current." };
 }
+/** When the material figures were assessed, and whether that assessment is current: one sentence for every surface that shows them. "" when the report carries no assessment. */
+export function assessmentLine(doc) {
+  const ev = independentEvidence(doc), s = sec(doc, "material_shortages"), e = hasPayload(s) && obj(s.data) ? obj(s.data.independent_material_evidence) : null;
+  if (!e) return "";
+  const at = (obj(e.freshness) && e.freshness.calculated_at) || e.observed_at || null, when = at ? ` as at ${fmtInstant(at)}` : "";
+  if (ev.status === "OK") return `Material assessment current${when}.`;
+  if (ev.status === "STALE") return `Material assessment${when} is not current: ${ev.readiness?.short ? ev.readiness.short.toLowerCase() : "see the readiness note"}.`;
+  return "";
+}
+/** The three time scopes of a management report, kept apart: activity in the selected period, the position as it stands, and the procurement planning month. */
+export function reportScopes(doc) {
+  const q = quantitySection(doc), month = q?.month ? `${MONTHS[+q.month.slice(5, 7) - 1]} ${q.month.slice(0, 4)}` : "";
+  const period = doc.kind === "monthly" ? `${MONTHS[+doc.to.slice(5, 7) - 1]} ${doc.to.slice(0, 4)}` : doc.kind === "weekly" ? `${fmtDate(doc.from)} to ${fmtDate(doc.to)}` : fmtDate(doc.to);
+  return [["Sales and production activity", period], ["Stock, production and finance position", doc.generated_at ? `as read ${fmtInstant(doc.generated_at)}` : "latest read"], ...(month ? [["Procurement quantities", `${month} plan`]] : [])];
+}
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 /** Requirement quantities (R3): the on-demand section "material_quantities", read once per report. Every block is the procurement planner's own reading for one material (gross requirement,
  *  stock, mrp net, outstanding indents, net after indents, MOQ) with an explicit state; the queue basis is a separate measure and is never added to or netted against it. A quantity the server
  *  did not supply is null (shown as a dash), never zero. */
@@ -428,7 +444,9 @@ export function requirementExceptionsV1(doc) {
   const d = priorityData(doc), e = d ? obj(obj(d.material_priority_v1)?.requirement_exceptions) : null;
   if (!e) return null;
   if (e.contract !== EXCEPTIONS_CONTRACT) return { invalid: "The requirement exceptions block was not in the expected form, so it is not shown." };
-  if (e.state !== "ESTABLISHED" && e.state !== "OK" && e.state !== "AVAILABLE") return { invalid: null, established: false, state: String(e.state || "NOT_ESTABLISHED") };
+  // The deployed readiness serving labels a current assessment PLANNING_EVIDENCE_ONLY (planning evidence, never a physical count): it is read when the server also marks it current.
+  const planning = e.state === "PLANNING_EVIDENCE_ONLY" && e.evidence_current === true && e.identity_reconciled !== false;
+  if (!planning && e.state !== "ESTABLISHED" && e.state !== "OK" && e.state !== "AVAILABLE") return { invalid: null, established: false, state: String(e.state || "NOT_ESTABLISHED") };
   const evidence = int(e.evidence_batches), active = int(e.active_batches), recipe = int(e.missing_recipe_batches), pack = int(e.missing_packing_material_basis_batches), both = int(e.missing_recipe_and_packing_basis_batches);
   const pm = countMap(e.pm_batches_by_category, PM_CATEGORY), rm = countMap(e.rm_batches_by_category, RM_CATEGORY), add = (l) => l.reduce((a, x) => a + x.n, 0);
   if ([evidence, active, recipe, pack, both].some((x) => x === null) || evidence > active || add(pm) !== evidence || add(rm) !== evidence || both > Math.min(recipe, pack)) return { invalid: "The requirement exception counts do not reconcile, so they are not shown." };
@@ -493,6 +511,7 @@ export function priorityView(doc, nItems = 5) {
     for (const [k, name] of [["rm", "Raw materials"], ["pm", "Packing materials"]]) {
       const b = p[k], n = (c) => b.classes.find((y) => y.code === c)?.n || 0;
       out.kinds.push({ kind: k.toUpperCase(), name, assessed: b.assessed, actionable: b.actionable, deficit: n("RECORDED_STOCK_DEFICIT"), competing: n("COMPETING_DEMAND"), review: n("EVIDENCE_REVIEW"), ranked: b.ranked, shown: Math.min(nItems, b.items.length), complete: b.complete && b.items.length <= nItems,
+        toProcure: b.items.filter((i) => i.q && i.q.net !== null && i.q.net > 0).map((i) => ({ rank: i.rank, name: i.name, uom: i.uom, affected: i.affected, open: i.q.open, net: i.q.net, provisional: i.q.state === "PROVISIONAL" })),
         items: b.items.slice(0, nItems).map((i) => ({ rank: i.rank, name: i.name, uom: i.uom, deficit: i.deficit, competing: i.competing, affected: i.affected, q: i.q, line: `${fmtInt(i.affected)} batch${i.affected === 1 ? "" : "es"} affected: ${fmtInt(i.deficit)} with a recorded deficit, ${fmtInt(i.competing)} competing for the same stock` })) });
     }
     out.records = p.records.filter((r) => r.name);
@@ -506,6 +525,6 @@ export function priorityView(doc, nItems = 5) {
     else if (ip?.established) { out.indView = indView(ip, nItems); out.ind = null; out.indHead = ""; } }
   if (x?.invalid) out.invalid.push(x.invalid);
   else if (x?.established) out.exc = { active: x.active, evidence: x.evidence, recipe: x.recipe, pack: x.pack, both: x.both, observedAt: x.observedAt, pm: x.pm.map((c) => ({ ...c, action: PM_ACTION[c.code] || "Review the batch evidence", actionNeeded: !/^(LATER_STAGE_PACKING)$/.test(c.code) })), rm: x.rm.filter((c) => c.n > 0).map((c) => ({ ...c, action: RM_ACTION[c.code] || "Review the batch evidence", actionNeeded: !/^(NO_DEFICIT_OBSERVED|HISTORICAL_RM_NOT_APPLICABLE_TO_CURRENT_STAGE|CURRENT_OPERATION_RM_NOT_ESTABLISHED|ROUTINE_STORAGE_RM_NOT_ESTABLISHED)$/.test(c.code) })), note: x.note };
-  else if (x && !x.established) { const ev = independentEvidence(doc); out.invalid.push(ev.status === "STALE" ? `Requirement exception causes are waiting for the material assessment. ${ev.why}` : `Requirement exception causes are not available (${x.state.replace(/_/g, " ").toLowerCase()}): the breakdown by cause comes from the material-priority assessment, which is not current. Any batch count of requirement exceptions comes from the independent evidence and is a separate reading.`); }
+  else if (x && !x.established) { const ev = independentEvidence(doc); out.invalid.push(ev.status === "STALE" ? `Requirement exception causes are waiting for the material assessment. ${ev.why}` : `Requirement exception causes are not available (${x.state.replace(/_/g, " ").toLowerCase()}) from the material-priority assessment. Where the independent evidence names batches, their causes and corrective actions are listed with them.`); }
   return out;
 }

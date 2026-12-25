@@ -19,13 +19,14 @@ for (const [w, h] of [[320, 640], [390, 844], [768, 1024], [1280, 900]]) {
     // the compact button ends the Materials Inventory card; the list opens in an accessible dialog
     await p.click('.pr-lens .ps-c-materials #prDiagBtn');
     await p.waitForSelector('#prOv .ps-dlg[role="dialog"] [data-diag-group]', { timeout: 20000 });
+    await p.evaluate(() => document.querySelectorAll(".pr-lens details").forEach((d) => { d.open = true; })); // phones open each category on request
     const info = await p.evaluate(() => { const d = document.querySelector("#prOv .ps-dlg"), r = d.getBoundingClientRect(); return { overflow: document.documentElement.scrollWidth - innerWidth, text: document.querySelector(".pr-lens .pr-doc").innerText, diag: d.innerText, modal: d.getAttribute("aria-modal"), focusIn: d.contains(document.activeElement) || document.activeElement === d, locked: document.body.classList.contains("pr-modal-open"), full: Math.round(r.width) >= innerWidth - 1 && Math.round(r.height) >= innerHeight - 1, wide: [...d.querySelectorAll("*")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length, wideNames: [...d.querySelectorAll("*")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 3).map((e) => e.tagName + "." + e.className + ":" + Math.round(e.getBoundingClientRect().right)).join(","), panelCard: !!document.querySelector('.pr-lens [data-panel="diag"]') }; });
     assert.equal(info.overflow, 0, `page overflow at ${w}`); assert.equal(info.wide, 0, `nothing in the dialog runs past the viewport at ${w}: ${info.wideNames}`); assert.equal(info.panelCard, false, "no separate card");
     assert.equal(info.modal, "true"); assert.ok(info.focusIn, "focus moves into the dialog"); assert.ok(info.locked, "the page behind does not scroll");
     if (w <= 700) assert.ok(info.full, "full-screen sheet on a narrow device");
-    assert.match(info.diag, /Records to complete/); assert.match(info.diag, /Not imported: Dec 2025/); assert.match(info.diag, /Carbon Paper: 8 months/);
+    assert.match(info.diag, /Records to complete/); assert.match(info.diag, /Not imported: Dec 2025/); assert.match(info.diag, /Carbon Paper:?\s+8 months/);
     assert.doesNotMatch(info.diag, /UOM_MISMATCH|IND_[A-Z_]+|EI_EXCEPTION|MATERIAL_EVIDENCE/);
-    assert.match(info.text, /Indirect materials needing supply\s+15 of 27/);
+    assert.match(info.text, /Items needing supply\s+15 of 27/);
     assert.equal(app.mock.st.calls.filter((c) => c.args?.p_section === "exception_diagnostics").length, 1, "exactly one diagnostics read per report");
     // Tab stays inside; Escape closes and returns focus to the button
     for (let i = 0; i < 12; i++) await p.keyboard.press("Tab");

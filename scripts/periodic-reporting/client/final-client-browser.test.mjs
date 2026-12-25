@@ -39,10 +39,11 @@ for (const [w, h] of [[320, 640], [390, 844], [768, 1024]]) {
     const p = app.page; await p.setViewportSize({ width: w, height: h });
     await p.locator('.pr-lens .xs-tabs [data-act="kind"][data-k="monthly"]').dispatchEvent("click");
     await p.click('[data-act="run"]'); await p.waitForSelector(".pr-lens .pr-doc");
+    await p.evaluate(() => document.querySelectorAll(".pr-lens details").forEach((d) => { d.open = true; })); // phones open each category on request
     const info = await p.evaluate(() => ({ overflow: document.documentElement.scrollWidth - innerWidth, text: document.querySelector(".pr-lens .pr-doc").innerText }));
     assert.equal(info.overflow, 0);
-    assert.match(info.text, /Raw materials: batches needing attention\s+248 of 295/); assert.match(info.text, /Packing materials: batches needing attention\s+265 of 350/);
-    assert.match(info.text, /RM priority material\s+Cow ghee/); assert.match(info.text, /IND priority material\s+Consumables stock update pending/);
+    assert.match(info.text, /RM · Raw materials[\s\S]*?Batches needing attention\s+248 of 295/); assert.match(info.text, /PM · Packing materials[\s\S]*?Batches needing attention\s+265 of 350/);
+    assert.match(info.text, /RM · Raw materials[\s\S]*?Cow ghee/); assert.match(info.text, /IND · Indirect materials and utilities[\s\S]*?Consumables stock update pending/);
     assert.match(info.text, /Consumables stock is stale/); assert.match(info.text, /none recorded; source current/); assert.match(info.text, /not a verified physical shortage/i);
     await p.click("[data-d=materials]"); await p.waitForSelector(".ps-dlg");
     const dlg = await p.evaluate(() => ({ overflow: document.documentElement.scrollWidth - innerWidth, text: document.querySelector(".ps-dlg").innerText }));

@@ -3,6 +3,7 @@
 // this module only validates the shape and presents it. It derives no figure, calls nothing and is never part of a document, a PDF or a share image.
 import { esc } from "./periodic-reporting-charts.js?v=20261225-pr33";
 import { hasPayload, num, fmtInt, fmtDate } from "./periodic-reporting-contract.js?v=20261225-pr33";
+import { RM_PRIORITY_CAUSE } from "./periodic-reporting-evidence.js?v=20261225-pr33";
 
 export const DIAGNOSTICS_SECTION = "exception_diagnostics";
 export const DIAGNOSTICS_CONTRACT = "EI_EXCEPTION_DIAGNOSTICS_V1";
@@ -71,30 +72,58 @@ export function itemLine(g, it) {
   return String(it.name || it.key || "Record");
 }
 
+// The worklist: what to do first, then who or what it applies to. A line is "name" and "problem"; nothing is assigned or invented beyond the server's fields.
+function itemParts(g, it) {
+  if (it.product_name || it.batch_number) {
+    const review = [it.rm_review ? "raw-material evidence to review" : "", it.pm_review ? "packing evidence to review" : ""].filter(Boolean).join("; ");
+    return [`${it.product_name || "Product"}${it.batch_number ? ` · batch ${it.batch_number}` : ""}`, [it.stage ? stageName(it.stage) : "", review].filter(Boolean).join(" · ")];
+  }
+  if (g.code === "RM_STOCK_RECORD" && it.name) return [`${it.name}${it.uom ? ` (${it.uom})` : ""}`, [RM_PRIORITY_CAUSE[it.cause] || "", num(it.batches) === null ? "" : `affects ${plural(num(it.batches), "batch", "batches")}`].filter(Boolean).join(" · ")];
+  const line = itemLine(g, it), at = line.indexOf(": ");
+  return at > 0 ? [line.slice(0, at + 1), line.slice(at + 2)] : [line, ""];
+}
+const stageName = (s) => { const t = String(s).replace(/_/g, " ").toLowerCase(); return { "fg bulk": "bulk held in stock", wip: "in process", "not initiated": "not yet started" }[t] || t; };
+const rowsHtml = (parts) => `<ul class="pr-work">${parts.map(([h, d]) => `<li><b>${esc(h)}</b>${d ? `<span>${esc(d)}</span>` : ""}</li>`).join("")}</ul>`;
 function groupHtml(g) {
   // the months-missing group reads best as one line, not one line per month
-  let lines;
-  if (g.code === "IND_CONSUMPTION_MONTHS_MISSING" && g.items.length) lines = [`Not imported: ${g.items.map((i) => monthLabel(i.month)).join(", ")}.`];
-  else lines = g.items.slice(0, SHOW).map((it) => itemLine(g, it));
-  const more = g.code !== "IND_CONSUMPTION_MONTHS_MISSING" && g.count > lines.length ? `<p class="pr-fine">Showing ${fmtInt(lines.length)} of ${fmtInt(g.count)}.</p>` : "";
+  const parts = g.code === "IND_CONSUMPTION_MONTHS_MISSING" && g.items.length ? [["Not imported: " + g.items.map((i) => monthLabel(i.month)).join(", ") + ".", ""]] : g.items.map((it) => itemParts(g, it));
+  const first = parts.slice(0, SHOW), rest = parts.slice(SHOW);
+  const short = g.code !== "IND_CONSUMPTION_MONTHS_MISSING" && g.count > parts.length ? `<p class="pr-fine">Listed: ${fmtInt(parts.length)} of ${fmtInt(g.count)}.</p>` : "";
   return `<article class="pr-diag${g.fy ? " pr-diag-fy" : ""}" data-diag-group="${esc(g.code)}"><header><h4>${esc(g.title)}</h4><span class="pr-chip">${esc(fmtInt(g.count))}</span></header>`
-    + (lines.length ? `<ul class="pr-diag-items">${lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>${more}` : "")
     + (g.processing ? `<p class="pr-diag-fix"><b>What to do:</b> Nothing is missing. Wait for the update to finish, then generate the report again.</p>` : g.remedy ? `<p class="pr-diag-fix"><b>What to do:</b> ${esc(g.remedy)}</p>` : "")
+    + (first.length ? rowsHtml(first) : "") + (rest.length ? `<details class="pr-more-items"><summary>Show ${fmtInt(rest.length)} more</summary>${rowsHtml(rest)}</details>` : "") + short
     + (g.responsibility ? `<p class="pr-fine">Responsible: ${esc(g.responsibility)}</p>` : "") + `</article>`;
 }
 
+const SECTIONS = [
+  ["recipe", "Recipe and packing records", (g) => /^MISSING_(RECIPE|PACKING)/.test(g.code)],
+  ["stock", "Stock and issue records", (g) => ["RM_STOCK_RECORD", "ISSUE_RECONCILIATION", "PACKAGED_HOLDING_STOCK_RECONCILIATION"].includes(g.code)],
+  ["ind", "Indirect materials (consumables and fuel)", (g) => g.indirect],
+  ["queue", "Production queue evidence", (g) => /^QUEUE_/.test(g.code)],
+  ["other", "Other records", () => true],
+];
+/** Residual bulk is a disposition decision, not a missing record; it comes from the report's own current material assessment. */
+function residualGroup(rows) {
+  if (!rows?.length) return "";
+  return `<h4 class="pr-diag-h">Residual bulk awaiting a decision</h4><div class="pr-diag-grid"><article class="pr-diag" data-diag-group="RESIDUAL_BULK"><header><h4>Bulk below the smallest active pack</h4><span class="pr-chip">${esc(fmtInt(rows.length))}</span></header><p class="pr-diag-fix"><b>What to do:</b> Decide the disposition of the residual bulk. It is not a stock shortage.</p>${rowsHtml(rows.map((r) => [`${r.product || "Product"} · batch ${r.batch}`, r.stage || ""]))}</article></div>`;
+}
+
 /** The panel body. Never a document or share-image fragment. */
-export function diagnosticsHtml(model, { loading = false, error = null, idle = false } = {}) {
+export function diagnosticsHtml(model, { loading = false, error = null, idle = false, residual = [] } = {}) {
   if (idle) return `<p class="pr-note">Shows what still needs to be recorded or corrected today, as the system holds it. It is not part of the report, the PDF or the share image.</p><button type="button" class="pr-btn" data-act="diag">Show records to complete</button>`;
   if (loading) return `<div class="pr-skel" aria-busy="true"><i></i><i></i><i></i></div>`;
   if (error) return `<p class="pr-state pr-state-unavail"><b>Unavailable.</b> ${esc(error)}</p>`;
   if (model.state === "withheld") return "";
   if (model.state === "unavailable") return `<p class="pr-state pr-state-unavail"><b>Unavailable.</b> ${esc(model.reason || "The list of records to complete could not be read just now.")}</p>`;
-  if (model.state === "none") return `<p class="pr-state pr-state-ok">Nothing needs completing right now.</p>`;
-  const proc = model.groups.filter((g) => g.processing), ind = model.groups.filter((g) => g.indirect && !g.processing), rest = model.groups.filter((g) => !g.indirect && !g.processing);
-  return `${proc.length ? `<h4 class="pr-diag-h">Still being updated (no action needed)</h4><div class="pr-diag-grid">${proc.map(groupHtml).join("")}</div>` : ""}${ind.length ? `<h4 class="pr-diag-h">Indirect materials (consumables and fuel)</h4><div class="pr-diag-grid">${ind.map(groupHtml).join("")}</div>` : ""}`
-    + `${rest.length ? `<h4 class="pr-diag-h">Production and planning records</h4><div class="pr-diag-grid">${rest.map(groupHtml).join("")}</div>` : ""}`
-    + `<p class="pr-note">These are records to complete as they stand today, not results for the report period. They are shown on screen only and are not part of the report, the PDF or the share image.</p>`;
+  if (model.state === "none" && !residual.length) return `<p class="pr-state pr-state-ok">Nothing needs completing right now.</p>`;
+  const proc = model.groups.filter((g) => g.processing), left = model.groups.filter((g) => !g.processing);
+  const taken = new Set();
+  const sections = SECTIONS.map(([id, title, match]) => { const gs = left.filter((g) => !taken.has(g) && match(g)); gs.forEach((g) => taken.add(g)); return { id, title, gs }; }).filter((x) => x.gs.length);
+  const summary = `<ul class="pr-diag-sum" aria-label="Summary">${left.map((g) => `<li><b>${esc(fmtInt(g.count))}</b><span>${esc(g.title)}</span></li>`).join("")}${residual.length ? `<li><b>${esc(fmtInt(residual.length))}</b><span>Residual bulk awaiting a decision</span></li>` : ""}</ul>`;
+  return summary + (proc.length ? `<h4 class="pr-diag-h">Still being updated (no action needed)</h4><div class="pr-diag-grid">${proc.map(groupHtml).join("")}</div>` : "")
+    + sections.map((x) => `<h4 class="pr-diag-h">${x.title}</h4><div class="pr-diag-grid">${x.gs.map(groupHtml).join("")}</div>`).join("")
+    + residualGroup(residual)
+    + `<p class="pr-note">Records as they stand today, not results for the report period; shown on screen only, not part of the report, the PDF or the share image. One batch can appear under more than one heading.</p>`;
 }
 
 /** The number of genuine gaps (still-processing groups are not gaps), or null when the list has not been read. */
@@ -109,6 +138,6 @@ export function diagnosticsButton(diag, model) {
 
 /** The accessible in-page dialog (a full-screen sheet on narrow devices). Closed by the cross, Escape or the backdrop (the controller wires them). */
 export function diagnosticsDialogHtml(model, opts = {}) {
-  const body = diagnosticsHtml(model || { state: "unavailable", groups: [] }, { loading: opts.loading, error: opts.error });
+  const body = diagnosticsHtml(model || { state: "unavailable", groups: [] }, { loading: opts.loading, error: opts.error, residual: opts.residual || [] });
   return `<div class="ps-ov ps-ov-full" data-act="ov-close" data-ov="diag"><section class="ps-dlg ps-dlg-diag" role="dialog" aria-modal="true" aria-labelledby="prDiagTitle" tabindex="-1"><header class="ps-dh"><div><h2 id="prDiagTitle">Records to complete</h2><p>Materials · as the system holds them today</p></div><button type="button" class="pr-btn pr-ic" data-act="ov-close" data-ov-x="1" aria-label="Close" title="Close"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg><span class="pr-bl">Close</span></button></header><div class="ps-db">${body}</div></section></div>`;
 }

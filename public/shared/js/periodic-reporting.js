@@ -8,6 +8,7 @@ import { normalizeCapabilities, capabilitiesFromResponse, capabilitySignature } 
 import * as C from "./periodic-reporting-contract.js?v=20261225-pr33";
 import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261225-pr33";
 import { detailHtml } from "./periodic-reporting-detail.js?v=20261225-pr33";
+import { independentEvidence, requirementExceptions, EXCEPTION_CATEGORY } from "./periodic-reporting-evidence.js?v=20261225-pr33";
 import { DIAGNOSTICS_SECTION, diagnosticsModel, diagnosticsDialogHtml } from "./periodic-reporting-diagnostics.js?v=20261225-pr33";
 import { readinessOf, requestOutcome } from "./periodic-reporting-readiness.js?v=20261225-pr33";
 import { screenHtml, dossierHtml, infographicCard, sourceNotesHtml } from "./periodic-reporting-view.js?v=20261225-pr33";
@@ -201,7 +202,8 @@ function setDiagOpen(open, restore = true) {
 function diagDialogHtml() {
   const d = S.diag || { state: "idle" };
   const model = d.state === "done" ? diagnosticsModel(d.section) : null;
-  return diagnosticsDialogHtml(model, { loading: d.state === "loading" || d.state === "idle", error: d.state === "error" ? d.message : null });
+  const ev = S.doc ? independentEvidence(S.doc) : null, residual = ev?.status === "OK" ? (requirementExceptions(ev, S.doc) || []).filter((r) => r.category === EXCEPTION_CATEGORY.RESIDUAL) : [];
+  return diagnosticsDialogHtml(model, { loading: d.state === "loading" || d.state === "idle", error: d.state === "error" ? d.message : null, residual });
 }
 function refreshDiagDialog() {
   if (!S.diagOpen) return;
