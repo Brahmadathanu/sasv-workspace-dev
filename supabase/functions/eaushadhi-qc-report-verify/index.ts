@@ -8,6 +8,39 @@ const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// Browser access (CORS), same gate as SERVER_FINAL_CONTRACT: exact-match allow-list, no wildcard, no credentials mode. The production PWA and the
+// Electron embedded loopback app (electron/security-hardening.js appOrigin). Any other origin gets no Access-Control-Allow-Origin header.
+// This is a browser-read gate only: authentication and permission are still enforced below, for every origin.
+const ALLOWED_ORIGINS = new Set(["https://sasv-utilities-hub.netlify.app", "http://localhost:3000"]);
+const ALLOW_HEADERS = "authorization, apikey, content-type, x-client-info";
+
+function corsHeaders(req: Request): Record<string, string> {
+  const origin = req.headers.get("Origin");
+  const h: Record<string, string> = { Vary: "Origin" };
+  if (origin && ALLOWED_ORIGINS.has(origin)) h["Access-Control-Allow-Origin"] = origin;
+  return h;
+}
+
+function withCors(req: Request, res: Response): Response {
+  const headers = new Headers(res.headers);
+  for (const [k, v] of Object.entries(corsHeaders(req))) headers.set(k, v);
+  return new Response(res.body, { status: res.status, headers });
+}
+
+function preflight(req: Request): Response {
+  const origin = req.headers.get("Origin");
+  if (!origin || !ALLOWED_ORIGINS.has(origin)) return new Response(null, { status: 403, headers: { Vary: "Origin" } });
+  return new Response(null, {
+    status: 204,
+    headers: {
+      ...corsHeaders(req),
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
+      "Access-Control-Allow-Headers": ALLOW_HEADERS,
+      "Access-Control-Max-Age": "86400",
+    },
+  });
+}
+
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -21,6 +54,16 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
 }
 
 Deno.serve(async (req: Request) => {
+  // OPTIONS is answered first: no authentication, body parsing, client creation, database or storage access.
+  if (req.method === "OPTIONS") return preflight(req);
+  try {
+    return withCors(req, await handle(req));
+  } catch {
+    return withCors(req, json(500, { ok: false, code: "INTERNAL_ERROR" }));
+  }
+});
+
+async function handle(req: Request): Promise<Response> {
   if (req.method !== "POST") return json(405, { ok: false, code: "METHOD_NOT_ALLOWED" });
 
   const authorization = req.headers.get("Authorization") ?? "";
@@ -116,4 +159,4 @@ Deno.serve(async (req: Request) => {
     return json(409, { ok: false, code, sqlstate: recordError.code ?? null });
   }
   return json(200, { ok: true, ...result });
-});
+}
