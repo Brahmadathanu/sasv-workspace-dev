@@ -15,31 +15,36 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const MIGRATION_FILE = path.join(HERE, "../../supabase/migrations/20261225120000_periodic_report_payload_compaction_641.sql");
 const lf = (t) => t.replace(/\r/g, "");
 
-function body(verifierText, phase, baselineSql, step) {
+// The verifier text is stored ONCE in a transaction-local table and executed twice (EXECUTE of the unchanged text with its two tokens replaced), so the script stays small enough to send.
+function core(verifierText) {
   const t = lf(verifierText);
   const START = "BEGIN ISOLATION LEVEL REPEATABLE READ;\n";
   if (!t.includes(START) || !t.trimEnd().endsWith("ROLLBACK;") || !t.includes("-- @@FINAL@@\n")) throw new Error("the verifier does not have the expected frame");
-  const rendered = renderVerifier(t, phase, "").replace("''" + "", "''"); // phase filled, baseline token replaced by '' (fixed below)
-  let r = t.replace("'@@PHASE@@'", () => `'${phase}'`).replace("'@@BASELINE@@'", () => baselineSql);
-  r = r.replace(START, "").trimEnd().replace(/ROLLBACK;$/, "");
+  if (t.includes("$vrf$") || t.includes("$x$")) throw new Error("the verifier uses a reserved dollar-quote tag");
+  let r = t.replace(START, "").trimEnd().replace(/ROLLBACK;$/, "");
   const [pre, fin] = r.split("-- @@FINAL@@\n");
   const select = fin.trim().replace(/;$/, "");
   const tables = [...pre.matchAll(/CREATE TEMP TABLE (\w+)/g)].map((m) => m[1]);
   const funcs = [...new Set([...pre.matchAll(/CREATE FUNCTION pg_temp\.(\w+)\(/g)].map((m) => m[1]))];
-  return `${pre}INSERT INTO rehearsal(step,result) SELECT '${step}', to_jsonb(q) FROM (${select}) q;\n` +
+  return `${pre}INSERT INTO rehearsal(step,result) SELECT current_setting('rehearsal.step'), to_jsonb(q) FROM (${select}) q;\n` +
     `DROP TABLE ${tables.join(", ")};\n` + funcs.map((f) => `DROP FUNCTION pg_temp.${f};`).join("\n") + "\nDROP FUNCTION IF EXISTS pg_temp.section_orig_v1;\n";
+}
+function runStep(step, baselineExpr) {
+  return `SELECT set_config('rehearsal.step','${step}',true);\nDO $x$ BEGIN EXECUTE replace(replace((SELECT sql FROM vsrc),'''@@PHASE@@''','''${step}'''),'''@@BASELINE@@''',quote_literal(coalesce(${baselineExpr},''))); END $x$;`;
 }
 
 export const compact = (sql) => sql.split("\n").filter((l) => l.trim() !== "" && !/^\s*--/.test(l)).join("\n") + "\n";
 export function buildRehearsal(verifierText, migrationText, baseline = "", opts = {}) {
   if (baseline !== "" && !/^\d{4}-\d{2}-\d{2}\|\d+(\|[0-9a-f]{32}){5}$/.test(baseline)) throw new Error("the baseline is not in the expected format");
   const fromPre3 = "(SELECT result->>'baseline' FROM rehearsal WHERE step='pre3')";
-  const post3Baseline = baseline ? `'${baseline}'` : fromPre3;
+  const post3Baseline = baseline ? `'${baseline}'::text` : fromPre3;
   const out = [
     "BEGIN ISOLATION LEVEL REPEATABLE READ;",
     "CREATE TEMP TABLE rehearsal(seq serial, step text, result jsonb) ON COMMIT DROP;",
+    "CREATE TEMP TABLE vsrc(sql text) ON COMMIT DROP;",
+    `INSERT INTO vsrc VALUES ($vrf$${core(verifierText)}$vrf$);`,
     "-- ===== step 1: pre3 =====",
-    body(verifierText, "pre3", "''", "pre3"),
+    runStep("pre3", "NULL::text"),
     "-- ===== step 2: apply P3 (migration text unchanged) and its ledger row, with assertions =====",
     lf(migrationText),
     "INSERT INTO supabase_migrations.schema_migrations(version,name) VALUES ('20261225120000','periodic_report_payload_compaction_641');",
@@ -49,7 +54,7 @@ export function buildRehearsal(verifierText, migrationText, baseline = "", opts 
 END $assert$;`,
     "INSERT INTO rehearsal(step,result) VALUES ('apply', jsonb_build_object('applied',true,'ledger_rows',(SELECT count(*) FROM supabase_migrations.schema_migrations),'rollback_defs',(SELECT count(*) FROM app_private.r3_rollback_defs)));",
     "-- ===== step 3: post3 =====",
-    body(verifierText, "post3", post3Baseline, "post3"),
+    runStep("post3", post3Baseline),
     `SELECT jsonb_build_object('rehearsal', (SELECT jsonb_agg(jsonb_build_object('step',step,'verdict',result->>'verdict','checks_run',result->'checks_run','checks_required',result->'checks_required',
   'missing',result->'missing','unexpected',result->'unexpected','duplicated',result->'duplicated','failed',result->'failed','baseline',result->>'baseline','apply',CASE WHEN step='apply' THEN result END) ORDER BY seq) FROM rehearsal),
   'baseline_source', ${baseline ? "'earlier transaction'" : "'same transaction pre3'"},
