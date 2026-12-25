@@ -118,8 +118,11 @@ DECLARE r text; BEGIN
  RETURN r;
 END $$;
 -- reading a report section as a given account and with a given request header (always restores the owner probe and no header)
+-- one report read per distinct (date, section, header, user, original?) inside the transaction: the snapshot and the statement time are fixed for the whole run (all checks run in ONE statement), so a repeated read returns exactly what a fresh read would.
+CREATE TEMP TABLE sect_cache(k text PRIMARY KEY, v jsonb) ON COMMIT DROP;
 CREATE FUNCTION pg_temp.sect(p_end date, p_section text, p_header text, p_uid text DEFAULT 'dff17104-c02a-4bca-95b1-e8ddff46a9b6', p_orig boolean DEFAULT false) RETURNS jsonb LANGUAGE plpgsql AS $$
-DECLARE c jsonb; r jsonb; BEGIN
+DECLARE c jsonb; r jsonb; ck text:=p_end::text||'|'||p_section||'|'||p_header||'|'||p_uid||'|'||p_orig::text; BEGIN
+ SELECT v INTO r FROM sect_cache WHERE k=ck; IF FOUND THEN RETURN r; END IF;
  PERFORM set_config('request.jwt.claims',json_build_object('sub','dff17104-c02a-4bca-95b1-e8ddff46a9b6','role','authenticated')::text,true);
  c:=public.ei_periodic_report_context_v1('daily',p_end);
  PERFORM set_config('request.jwt.claims',json_build_object('sub',p_uid,'role','authenticated')::text,true);
@@ -129,6 +132,7 @@ DECLARE c jsonb; r jsonb; BEGIN
   PERFORM set_config('request.jwt.claims',json_build_object('sub','dff17104-c02a-4bca-95b1-e8ddff46a9b6','role','authenticated')::text,true); PERFORM set_config('request.headers','',true); RAISE; END;
  PERFORM set_config('request.jwt.claims',json_build_object('sub','dff17104-c02a-4bca-95b1-e8ddff46a9b6','role','authenticated')::text,true);
  PERFORM set_config('request.headers','',true);
+ INSERT INTO sect_cache VALUES(ck,r);
  RETURN r;
 END $$;
 -- the client's own restoration of one row array (uses the deployed unfactor function); a holder without the marker is returned unchanged
@@ -184,87 +188,89 @@ END $$;
 
 -- ================================ the checks ====================================================================================================================
 -- K: environment, inputs, ledger
-SELECT pg_temp.run('K00',$q$SELECT '1'$q$,$q$SELECT count(*)::text FROM ph$q$);
-SELECT pg_temp.run('K01',$q$SELECT '16#17'$q$,$q$SELECT (current_setting('server_version_num')::int/10000)::text$q$);
-SELECT pg_temp.run('K02',
+-- all checks run inside ONE statement (one statement time for every read)
+DO $chk$ BEGIN
+PERFORM pg_temp.run('K00',$q$SELECT '1'$q$,$q$SELECT count(*)::text FROM ph$q$);
+PERFORM pg_temp.run('K01',$q$SELECT '16#17'$q$,$q$SELECT (current_setting('server_version_num')::int/10000)::text$q$);
+PERFORM pg_temp.run('K02',
  $q$SELECT coalesce(string_agg(version||':'||name,',' ORDER BY version),'') FROM ledger,ph WHERE intro_i<=ph.i$q$,
  $q$SELECT coalesce(string_agg(version||':'||name,',' ORDER BY version),'') FROM supabase_migrations.schema_migrations WHERE version>'20261224150000'$q$);
-SELECT pg_temp.run('K03',$q$SELECT '1'$q$,$q$SELECT count(*)::text FROM supabase_migrations.schema_migrations WHERE version='20261224150000' AND name='periodic_pipeline_gate_alias_fix_641'$q$);
-SELECT pg_temp.run('K04',$q$SELECT 'true'$q$,
+PERFORM pg_temp.run('K03',$q$SELECT '1'$q$,$q$SELECT count(*)::text FROM supabase_migrations.schema_migrations WHERE version='20261224150000' AND name='periodic_pipeline_gate_alias_fix_641'$q$);
+PERFORM pg_temp.run('K04',$q$SELECT 'true'$q$,
  $q$SELECT ((SELECT count(*) FROM inp WHERE k='phase' AND v ~ '^(pre1|post1|pre2|post2|pre3|post3)$')=1
     AND (SELECT md5(string_agg(id||':'||from_i||'-'||to_i,',' ORDER BY id COLLATE "C")) FROM manifest)=(SELECT d FROM manifest_digest)
     AND (SELECT md5(string_agg(id||':'||from_i||'-'||to_i,',' ORDER BY id COLLATE "C")) FROM manifest)='e161390f02050667d86f1910c54e475d'
     AND (SELECT CASE WHEN (SELECT i FROM ph)=5 THEN v ~ '^\d{4}-\d{2}-\d{2}\|\d+(\|[0-9a-f]{32}){5}$' ELSE v='' END FROM inp WHERE k='baseline'))::text$q$);
 -- I: function images (definition md5 and ACL) for the phase: pre-images before the step, post-images after it, absent where not yet deployed
-SELECT pg_temp.run('I01',$q$SELECT string_agg(obj||'='||coalesce(md5,'ABSENT')||'/'||coalesce(acl,'NULL'),';' ORDER BY obj) FROM want WHERE grp='P1'$q$,
+PERFORM pg_temp.run('I01',$q$SELECT string_agg(obj||'='||coalesce(md5,'ABSENT')||'/'||coalesce(acl,'NULL'),';' ORDER BY obj) FROM want WHERE grp='P1'$q$,
  $q$SELECT string_agg(obj||'='||coalesce(md5(pg_get_functiondef(to_regprocedure(obj))),'ABSENT')||'/'||coalesce((SELECT proacl::text FROM pg_proc WHERE oid=to_regprocedure(obj)),'NULL'),';' ORDER BY obj) FROM (SELECT DISTINCT obj FROM pins WHERE grp='P1') o$q$);
-SELECT pg_temp.run('I02',$q$SELECT string_agg(obj||'='||coalesce(md5,'ABSENT')||'/'||coalesce(acl,'NULL'),';' ORDER BY obj) FROM want WHERE grp='CORE'$q$,
+PERFORM pg_temp.run('I02',$q$SELECT string_agg(obj||'='||coalesce(md5,'ABSENT')||'/'||coalesce(acl,'NULL'),';' ORDER BY obj) FROM want WHERE grp='CORE'$q$,
  $q$SELECT string_agg(obj||'='||coalesce(md5(pg_get_functiondef(to_regprocedure(obj))),'ABSENT')||'/'||coalesce((SELECT proacl::text FROM pg_proc WHERE oid=to_regprocedure(obj)),'NULL'),';' ORDER BY obj) FROM (SELECT DISTINCT obj FROM pins WHERE grp='CORE') o$q$);
-SELECT pg_temp.run('I03',$q$SELECT string_agg(obj||'='||coalesce(md5,'ABSENT')||'/'||coalesce(acl,'NULL'),';' ORDER BY obj) FROM want WHERE grp='P2'$q$,
+PERFORM pg_temp.run('I03',$q$SELECT string_agg(obj||'='||coalesce(md5,'ABSENT')||'/'||coalesce(acl,'NULL'),';' ORDER BY obj) FROM want WHERE grp='P2'$q$,
  $q$SELECT string_agg(obj||'='||coalesce(md5(pg_get_functiondef(to_regprocedure(obj))),'ABSENT')||'/'||coalesce((SELECT proacl::text FROM pg_proc WHERE oid=to_regprocedure(obj)),'NULL'),';' ORDER BY obj) FROM (SELECT DISTINCT obj FROM pins WHERE grp='P2') o$q$);
-SELECT pg_temp.run('I04',$q$SELECT string_agg(obj||'='||coalesce(md5,'ABSENT')||'/'||coalesce(acl,'NULL'),';' ORDER BY obj) FROM want WHERE grp='P3'$q$,
+PERFORM pg_temp.run('I04',$q$SELECT string_agg(obj||'='||coalesce(md5,'ABSENT')||'/'||coalesce(acl,'NULL'),';' ORDER BY obj) FROM want WHERE grp='P3'$q$,
  $q$SELECT string_agg(obj||'='||coalesce(md5(pg_get_functiondef(to_regprocedure(obj))),'ABSENT')||'/'||coalesce((SELECT proacl::text FROM pg_proc WHERE oid=to_regprocedure(obj)),'NULL'),';' ORDER BY obj) FROM (SELECT DISTINCT obj FROM pins WHERE grp='P3') o$q$);
 -- R: the preserved rollback definitions: exact rows, each stored text intact (md5 of the text equals its recorded md5, which equals the original pin) and the captured ACL
-SELECT pg_temp.run('R01',
+PERFORM pg_temp.run('R01',
  $q$SELECT coalesce(string_agg(part||'|'||sig||'|'||md5||'|'||acl||'|true',';' ORDER BY part,sig),'NONE') FROM rd,ph WHERE intro_i<=ph.i$q$,
  $q$SELECT pg_temp.rd_actual()$q$);
 -- T: the new tables exist exactly when expected and are closed to PUBLIC, anon, authenticated and service_role
-SELECT pg_temp.run('T01',
+PERFORM pg_temp.run('T01',
  $q$SELECT CASE WHEN (SELECT i FROM ph)=0 THEN 'ABSENT|ABSENT|0' ELSE 'app_private.r3_rollback_defs|app_private.material_readiness_event|0' END$q$,
  $q$SELECT coalesce(to_regclass('app_private.r3_rollback_defs')::text,'ABSENT')||'|'||coalesce(to_regclass('app_private.material_readiness_event')::text,'ABSENT')||'|'||
    (SELECT count(*) FROM unnest(ARRAY['anon','authenticated','public','service_role']) r, unnest(ARRAY['app_private.r3_rollback_defs','app_private.material_readiness_event']) t
      WHERE to_regclass(t) IS NOT NULL AND has_table_privilege(r,t,'SELECT,INSERT,UPDATE,DELETE'))$q$);
 -- F: P1 behaviour (status contract, throttle, cron, fingerprint coherence, event shape, control health)
-SELECT pg_temp.run('F11',$q$SELECT 'active_batches,age_seconds,assessment_date,calculated_at,consecutive_failures,contract,evidence_current,evidence_rows,freshness_state,last_attempt_at,last_attempt_outcome,last_attempt_reason,last_error,last_success_at,last_success_duration_ms,manual_min_interval_s,min_refresh_interval_s,next_eligible_attempt_at,operational_health,pm_book_as_of,reconciled,refresh_in_progress,refresh_phase,refresh_requested_at,refresh_running_since,rm_book_as_of,run_id,source_changed_at,source_changed_detail,source_fingerprint,stale_after_hours,upstream'$q$,
+PERFORM pg_temp.run('F11',$q$SELECT 'active_batches,age_seconds,assessment_date,calculated_at,consecutive_failures,contract,evidence_current,evidence_rows,freshness_state,last_attempt_at,last_attempt_outcome,last_attempt_reason,last_error,last_success_at,last_success_duration_ms,manual_min_interval_s,min_refresh_interval_s,next_eligible_attempt_at,operational_health,pm_book_as_of,reconciled,refresh_in_progress,refresh_phase,refresh_requested_at,refresh_running_since,rm_book_as_of,run_id,source_changed_at,source_changed_detail,source_fingerprint,stale_after_hours,upstream'$q$,
  $q$SELECT string_agg(k,',' ORDER BY k) FROM jsonb_object_keys(app_private.material_readiness_status_v1()) k$q$);
-SELECT pg_temp.run('F12',$q$SELECT '600/300|material_readiness_control_intervals_chk:CHECK ((((min_refresh_interval_s >= 60) AND (min_refresh_interval_s <= 3600)) AND ((manual_min_interval_s >= 60) AND (manual_min_interval_s <= 3600))))'$q$,
+PERFORM pg_temp.run('F12',$q$SELECT '600/300|material_readiness_control_intervals_chk:CHECK ((((min_refresh_interval_s >= 60) AND (min_refresh_interval_s <= 3600)) AND ((manual_min_interval_s >= 60) AND (manual_min_interval_s <= 3600))))'$q$,
  $q$SELECT (SELECT min_refresh_interval_s||'/'||manual_min_interval_s FROM app_private.material_readiness_control WHERE singleton)||'|'||(SELECT conname||':'||pg_get_constraintdef(oid) FROM pg_constraint WHERE conname='material_readiness_control_intervals_chk')$q$);
-SELECT pg_temp.run('F13',$q$SELECT '81:ei_material_readiness_refresh:55 4,22 * * *:true;82:ei_material_readiness_tick:* * * * *:true'$q$,
+PERFORM pg_temp.run('F13',$q$SELECT '81:ei_material_readiness_refresh:55 4,22 * * *:true;82:ei_material_readiness_tick:* * * * *:true'$q$,
  $q$SELECT string_agg(jobid||':'||jobname||':'||schedule||':'||active,';' ORDER BY jobid) FROM cron.job WHERE jobid IN (81,82)$q$);
-SELECT pg_temp.run('F14',$q$SELECT 'true'$q$,
+PERFORM pg_temp.run('F14',$q$SELECT 'true'$q$,
  $q$SELECT (count(*)=1 AND bool_and((source_fingerprint->>'version'='2' AND dependency_set IS NOT NULL) OR source_fingerprint->>'version' IS NULL))::text FROM app_private.material_readiness_control$q$);
-SELECT pg_temp.run('F15',$q$SELECT 'id:bigint,at:timestamp with time zone,event:text,reason:text,outcome:text,duration_ms:integer,detail:jsonb'$q$,
+PERFORM pg_temp.run('F15',$q$SELECT 'id:bigint,at:timestamp with time zone,event:text,reason:text,outcome:text,duration_ms:integer,detail:jsonb'$q$,
  $q$SELECT string_agg(column_name||':'||data_type,',' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema='app_private' AND table_name='material_readiness_event'$q$);
-SELECT pg_temp.run('F16',$q$SELECT 'true'$q$,
+PERFORM pg_temp.run('F16',$q$SELECT 'true'$q$,
  $q$SELECT (count(*)=1 AND bool_and(consecutive_failures<3))::text FROM app_private.material_readiness_control$q$);
 -- F3x: P2 behaviour
-SELECT pg_temp.run('F31',$q$SELECT 'true'$q$,
+PERFORM pg_temp.run('F31',$q$SELECT 'true'$q$,
  $q$SELECT (r->>'status'='PARTIAL' AND r->'data'->>'state' IN ('ESTABLISHED','PARTIAL') AND r->'data'->>'contract'='MATERIAL_REQUIREMENT_QUANTITIES_V1'
       AND r->'data'->>'readiness_run_id' IS NOT NULL AND r->>'reason'='PLANNING_EVIDENCE_NOT_PHYSICAL_SHORTAGE')::text FROM (SELECT pg_temp.sect(pg_temp.baseline_end(),'material_quantities','') r) x$q$);
-SELECT pg_temp.run('F32',$q$SELECT 'true'$q$,
+PERFORM pg_temp.run('F32',$q$SELECT 'true'$q$,
  $q$SELECT ((pg_temp.sect(pg_temp.baseline_end(),'material_quantities','')->'data'->>'readiness_run_id')::bigint=(SELECT run_id FROM app_private.material_readiness_control WHERE singleton))::text$q$);
-SELECT pg_temp.run('F33',$q$SELECT 'WITHHELD/no data'$q$,
+PERFORM pg_temp.run('F33',$q$SELECT 'WITHHELD/no data'$q$,
  $q$SELECT (r->>'status')||'/'||CASE WHEN r->'data' IS NULL OR r->'data'='null'::jsonb THEN 'no data' ELSE 'DATA' END FROM (SELECT pg_temp.sect(pg_temp.baseline_end(),'material_quantities','','00000000-0000-0000-0000-000000000001') r) z$q$);
-SELECT pg_temp.run('F34',$q$SELECT 'true'$q$,
+PERFORM pg_temp.run('F34',$q$SELECT 'true'$q$,
  $q$SELECT ((d->'counts'->'RM'->>'materials')::int>0 AND (d->'counts'->'PM'->>'materials')::int>0 AND jsonb_typeof(d->'items'->'RM')='object' AND jsonb_typeof(d->'items'->'PM')='object')::text
     FROM (SELECT pg_temp.sect(pg_temp.baseline_end(),'material_quantities','')->'data' d) x$q$);
 -- B/P3: baseline record (pre3) and old-client / new-client compatibility (post3)
-SELECT pg_temp.run('B00',$q$SELECT '~^\d{4}-\d{2}-\d{2}\|\d+(\|[0-9a-f]{32}){5}$'$q$,
+PERFORM pg_temp.run('B00',$q$SELECT '~^\d{4}-\d{2}-\d{2}\|\d+(\|[0-9a-f]{32}){5}$'$q$,
  $q$SELECT pg_temp.baseline_end()::text||'|'||(SELECT run_id FROM app_private.material_readiness_control WHERE singleton)||'|'||md5(app_private.material_readiness_source_fingerprint()::text)||'|'||
     md5(pg_temp.norm(p.d)::text)||'|'||md5(pg_temp.norm(m.d)::text)||'|'||pg_temp.qmark(p.d,'pipeline')||'|'||pg_temp.qmark(m.d,'material_shortages')
     FROM (SELECT pg_temp.sect(pg_temp.baseline_end(),'pipeline','')->'data' d) p, (SELECT pg_temp.sect(pg_temp.baseline_end(),'material_shortages','')->'data' d) m$q$);
-SELECT pg_temp.run('B01',$q$SELECT 'true'$q$,$q$SELECT (v ~ '^\d{4}-\d{2}-\d{2}\|\d+(\|[0-9a-f]{32}){5}$')::text FROM inp WHERE k='baseline'$q$);
-SELECT pg_temp.run('P3A_pipeline',$q$SELECT 'ORIGINAL'$q$,
+PERFORM pg_temp.run('B01',$q$SELECT 'true'$q$,$q$SELECT (v ~ '^\d{4}-\d{2}-\d{2}\|\d+(\|[0-9a-f]{32}){5}$')::text FROM inp WHERE k='baseline'$q$);
+PERFORM pg_temp.run('P3A_pipeline',$q$SELECT 'ORIGINAL'$q$,
  $q$SELECT CASE WHEN d::text ~ '"(rows_encoding|row_defaults)"' THEN 'ENCODED' ELSE 'ORIGINAL' END FROM (SELECT pg_temp.sect(pg_temp.baseline_end(),'pipeline','')->'data' d) x$q$);
-SELECT pg_temp.run('P3A_material_shortages',$q$SELECT 'ORIGINAL'$q$,
+PERFORM pg_temp.run('P3A_material_shortages',$q$SELECT 'ORIGINAL'$q$,
  $q$SELECT CASE WHEN d::text ~ '"(rows_encoding|row_defaults)"' THEN 'ENCODED' ELSE 'ORIGINAL' END FROM (SELECT pg_temp.sect(pg_temp.baseline_end(),'material_shortages','')->'data' d) x$q$);
-SELECT pg_temp.run('P3B_pipeline',$q$SELECT 'COMPACT#UNCHANGED_SMALL'$q$,
+PERFORM pg_temp.run('P3B_pipeline',$q$SELECT 'COMPACT#UNCHANGED_SMALL'$q$,
  $q$SELECT CASE WHEN jsonb_array_length(o->'rows')<20 THEN CASE WHEN c=o THEN 'UNCHANGED_SMALL' ELSE 'CHANGED_SMALL' END
          WHEN c->>'rows_encoding'='DEFAULTS_V1' AND c ? 'row_defaults' THEN 'COMPACT' ELSE 'NOT_COMPACTED_LARGE' END
     FROM (SELECT pg_temp.sect(pg_temp.baseline_end(),'pipeline','')->'data' o, pg_temp.sect(pg_temp.baseline_end(),'pipeline','{"x-report-encoding":"defaults-v1"}')->'data' c) x$q$);
-SELECT pg_temp.run('P3B_material_shortages',$q$SELECT 'COMPACT#UNCHANGED_SMALL'$q$,
+PERFORM pg_temp.run('P3B_material_shortages',$q$SELECT 'COMPACT#UNCHANGED_SMALL'$q$,
  $q$SELECT CASE WHEN jsonb_array_length(o->'rows')<20 THEN CASE WHEN c=o THEN 'UNCHANGED_SMALL' ELSE 'CHANGED_SMALL' END
          WHEN c->>'rows_encoding'='DEFAULTS_V1' AND c ? 'row_defaults' THEN 'COMPACT' ELSE 'NOT_COMPACTED_LARGE' END
     FROM (SELECT pg_temp.sect(pg_temp.baseline_end(),'material_shortages','')->'data' o, pg_temp.sect(pg_temp.baseline_end(),'material_shortages','{"x-report-encoding":"defaults-v1"}')->'data' c) x$q$);
-SELECT pg_temp.run('P3C_pipeline',$q$SELECT 'LOSSLESS'$q$,
+PERFORM pg_temp.run('P3C_pipeline',$q$SELECT 'LOSSLESS'$q$,
  $q$SELECT CASE WHEN pg_temp.recon_all(c)=o THEN 'LOSSLESS' ELSE 'DIFFERS' END
     FROM (SELECT pg_temp.sect(pg_temp.baseline_end(),'pipeline','')->'data' o, pg_temp.sect(pg_temp.baseline_end(),'pipeline','{"x-report-encoding":"defaults-v1"}')->'data' c) x$q$);
-SELECT pg_temp.run('P3C_material_shortages',$q$SELECT 'LOSSLESS'$q$,
+PERFORM pg_temp.run('P3C_material_shortages',$q$SELECT 'LOSSLESS'$q$,
  $q$SELECT CASE WHEN pg_temp.recon_all(c)=o THEN 'LOSSLESS' ELSE 'DIFFERS' END
     FROM (SELECT pg_temp.sect(pg_temp.baseline_end(),'material_shortages','')->'data' o, pg_temp.sect(pg_temp.baseline_end(),'material_shortages','{"x-report-encoding":"defaults-v1"}')->'data' c) x$q$);
 -- the original representation against the pre3 baseline: the stable content (everything except the two dynamic paths, see norm()) must be identical unless the source demonstrably changed since
 -- (readiness run id, live content fingerprint, a recorded change, or the section's own source refresh times).  An unexplained difference fails.
-SELECT pg_temp.run('P3D_pipeline',$q$SELECT 'EQUAL#SOURCE_CHANGED_NOT_COMPARABLE'$q$,
+PERFORM pg_temp.run('P3D_pipeline',$q$SELECT 'EQUAL#SOURCE_CHANGED_NOT_COMPARABLE'$q$,
  $q$SELECT CASE WHEN md5(pg_temp.norm(d)::text)=pg_temp.bl(4) THEN 'EQUAL'
      WHEN (SELECT run_id::text FROM app_private.material_readiness_control WHERE singleton) IS DISTINCT FROM pg_temp.bl(2)
        OR md5(app_private.material_readiness_source_fingerprint()::text) IS DISTINCT FROM pg_temp.bl(3)
@@ -272,7 +278,7 @@ SELECT pg_temp.run('P3D_pipeline',$q$SELECT 'EQUAL#SOURCE_CHANGED_NOT_COMPARABLE
        OR pg_temp.qmark(d,'pipeline') IS DISTINCT FROM pg_temp.bl(6) THEN 'SOURCE_CHANGED_NOT_COMPARABLE'
      ELSE 'UNEXPLAINED_DIFFERENCE' END
     FROM (SELECT pg_temp.sect(pg_temp.baseline_end(),'pipeline','')->'data' d) x$q$);
-SELECT pg_temp.run('P3D_material_shortages',$q$SELECT 'EQUAL#SOURCE_CHANGED_NOT_COMPARABLE'$q$,
+PERFORM pg_temp.run('P3D_material_shortages',$q$SELECT 'EQUAL#SOURCE_CHANGED_NOT_COMPARABLE'$q$,
  $q$SELECT CASE WHEN md5(pg_temp.norm(d)::text)=pg_temp.bl(5) THEN 'EQUAL'
      WHEN (SELECT run_id::text FROM app_private.material_readiness_control WHERE singleton) IS DISTINCT FROM pg_temp.bl(2)
        OR md5(app_private.material_readiness_source_fingerprint()::text) IS DISTINCT FROM pg_temp.bl(3)
@@ -281,25 +287,26 @@ SELECT pg_temp.run('P3D_material_shortages',$q$SELECT 'EQUAL#SOURCE_CHANGED_NOT_
      ELSE 'UNEXPLAINED_DIFFERENCE' END
     FROM (SELECT pg_temp.sect(pg_temp.baseline_end(),'material_shortages','')->'data' d) x$q$);
 -- the dynamic blocks are verified COMPLETELY in one snapshot: the original and the reconstruction of the compact form are equal (P3C, whole document) and both satisfy the blocks' own semantics
-SELECT pg_temp.run('P3G_pipeline',$q$SELECT 'true|true'$q$,
+PERFORM pg_temp.run('P3G_pipeline',$q$SELECT 'true|true'$q$,
  $q$SELECT pg_temp.aqc_ok(o)::text||'|'||pg_temp.aqc_ok(pg_temp.recon_all(c))::text
     FROM (SELECT pg_temp.sect(pg_temp.baseline_end(),'pipeline','')->'data' o, pg_temp.sect(pg_temp.baseline_end(),'pipeline','{"x-report-encoding":"defaults-v1"}')->'data' c) x$q$);
-SELECT pg_temp.run('P3G_material_shortages',$q$SELECT 'true|true'$q$,
+PERFORM pg_temp.run('P3G_material_shortages',$q$SELECT 'true|true'$q$,
  $q$SELECT pg_temp.mev_ok(o)::text||'|'||pg_temp.mev_ok(pg_temp.recon_all(c))::text
     FROM (SELECT pg_temp.sect(pg_temp.baseline_end(),'material_shortages','')->'data' o, pg_temp.sect(pg_temp.baseline_end(),'material_shortages','{"x-report-encoding":"defaults-v1"}')->'data' c) x$q$);
 -- the deployed function without the header (and with unknown or malformed headers) returns EXACTLY what the captured pre-image returns for the same request, run in the same statement
-SELECT pg_temp.run('P3H_pipeline',$q$SELECT 'EQUAL|EQUAL|EQUAL'$q$,
+PERFORM pg_temp.run('P3H_pipeline',$q$SELECT 'EQUAL|EQUAL|EQUAL'$q$,
  $q$SELECT CASE WHEN NOT pg_temp.mk_orig() THEN 'NO_PREIMAGE' ELSE (SELECT string_agg(CASE WHEN pg_temp.sect(pg_temp.baseline_end(),'pipeline',h)->'data' = pg_temp.sect(pg_temp.baseline_end(),'pipeline',h,'dff17104-c02a-4bca-95b1-e8ddff46a9b6',true)->'data' THEN 'EQUAL' ELSE 'DIFFERS' END,'|' ORDER BY ord)
     FROM unnest(ARRAY['','{"x-report-encoding":"defaults-v2"}','not json at all']) WITH ORDINALITY t(h,ord)) END$q$);
-SELECT pg_temp.run('P3H_material_shortages',$q$SELECT 'EQUAL|EQUAL|EQUAL'$q$,
+PERFORM pg_temp.run('P3H_material_shortages',$q$SELECT 'EQUAL|EQUAL|EQUAL'$q$,
  $q$SELECT CASE WHEN NOT pg_temp.mk_orig() THEN 'NO_PREIMAGE' ELSE (SELECT string_agg(CASE WHEN pg_temp.sect(pg_temp.baseline_end(),'material_shortages',h)->'data' = pg_temp.sect(pg_temp.baseline_end(),'material_shortages',h,'dff17104-c02a-4bca-95b1-e8ddff46a9b6',true)->'data' THEN 'EQUAL' ELSE 'DIFFERS' END,'|' ORDER BY ord)
     FROM unnest(ARRAY['','{"x-report-encoding":"defaults-v2"}','not json at all']) WITH ORDINALITY t(h,ord)) END$q$);
 -- an unknown or malformed capability header never selects the compact form (both sections)
-SELECT pg_temp.run('P3E',$q$SELECT 'ORIGINAL|ORIGINAL|ORIGINAL|ORIGINAL'$q$,
+PERFORM pg_temp.run('P3E',$q$SELECT 'ORIGINAL|ORIGINAL|ORIGINAL|ORIGINAL'$q$,
  $q$SELECT string_agg(CASE WHEN (pg_temp.sect(pg_temp.baseline_end(),s,h)->'data')::text ~ '"(rows_encoding|row_defaults)"' THEN 'ENCODED' ELSE 'ORIGINAL' END,'|' ORDER BY s,h)
     FROM unnest(ARRAY['pipeline','material_shortages']) s, unnest(ARRAY['{"x-report-encoding":"defaults-v2"}','not json at all']) h$q$);
 
 -- ================================ verdict ========================================================================================================================
+END $chk$;
 CREATE TEMP TABLE verdict ON COMMIT DROP AS
  WITH due AS (SELECT m.id FROM manifest m, ph WHERE ph.i BETWEEN m.from_i AND m.to_i),
  f AS (SELECT

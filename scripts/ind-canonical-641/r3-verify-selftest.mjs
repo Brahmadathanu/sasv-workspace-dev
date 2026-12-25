@@ -222,17 +222,17 @@ function runMutations() {
   // 1. incorrect response path (the exact defect found in production on 2026-12-25)
   expectNotOk("wrong response path: reads the top-level state instead of data.state (post3)", T.replace("r->'data'->>'state' IN ('ESTABLISHED','PARTIAL')", "r->>'state' IN ('ESTABLISHED','PARTIAL')"), "post3", baseline);
   expectNotOk("wrong response path: wrong contract key", T.replace("r->'data'->>'contract'='MATERIAL_REQUIREMENT_QUANTITIES_V1'", "r->>'contract'='MATERIAL_REQUIREMENT_QUANTITIES_V1'"), "post3", baseline);
-  expectNotOk("wrong response path in the P3 check (mistyped section key)", T.replace(/pg_temp\.sect\(pg_temp\.baseline_end\(\),'pipeline','\{"x-report-encoding":"defaults-v1"\}'\)->'data' c\) x\$q\$\);\nSELECT pg_temp\.run\('P3C_material_shortages'/, "pg_temp.sect(pg_temp.baseline_end(),'pipeline','{\"x-report-encoding\":\"defaults-v1\"}')->'dat' c) x$q$);\nSELECT pg_temp.run('P3C_material_shortages'"), "post3", baseline);
+  expectNotOk("wrong response path in the P3 check (mistyped section key)", T.replace(/pg_temp\.sect\(pg_temp\.baseline_end\(\),'pipeline','\{"x-report-encoding":"defaults-v1"\}'\)->'data' c\) x\$q\$\);\nPERFORM pg_temp\.run\('P3C_material_shortages'/, "pg_temp.sect(pg_temp.baseline_end(),'pipeline','{\"x-report-encoding\":\"defaults-v1\"}')->'dat' c) x$q$);\nPERFORM pg_temp.run('P3C_material_shortages'"), "post3", baseline);
   // 2. omitted checks
   for (const id of ["F13", "K02", "I02", "R01", "P3C_pipeline", "P3D_material_shortages", "P3G_pipeline", "P3G_material_shortages", "P3H_pipeline", "P3H_material_shortages", "P3E", "T01"]) {
-    const re = new RegExp(`SELECT pg_temp\\.run\\('${id}',[\\s\\S]*?\\);\\n+(?=SELECT pg_temp\\.run|-- )`);
+    const re = new RegExp(`PERFORM pg_temp\\.run\\('${id}',[\\s\\S]*?\\);\\n+(?=PERFORM pg_temp\\.run|-- |END \\$chk)`);
     if (!re.test(T)) { note(false, `omitted ${id}: pattern`); continue; }
     expectNotOk(`omitted check ${id}`, T.replace(re, ""), "post3", baseline);
   }
   // 3. duplicated check
-  { const m = T.match(/SELECT pg_temp\.run\('F16',[\s\S]*?\);\n(?=SELECT pg_temp\.run|-- )/); expectNotOk("duplicated check F16", T.replace(m[0], m[0] + m[0]), "post3", baseline); }
+  { const m = T.match(/PERFORM pg_temp\.run\('F16',[\s\S]*?\);\n(?=PERFORM pg_temp\.run|-- |END \$chk)/); expectNotOk("duplicated check F16", T.replace(m[0], m[0] + m[0]), "post3", baseline); }
   // 4. unexpected check and tampered manifest
-  expectNotOk("unexpected check id", T.replace("-- ================================ verdict", "SELECT pg_temp.run('ZZZ',$q$SELECT 'x'$q$,$q$SELECT 'x'$q$);\n-- ================================ verdict"), "post3", baseline);
+  expectNotOk("unexpected check id", T.replace("END $chk$;", "PERFORM pg_temp.run('ZZZ',$q$SELECT 'x'$q$,$q$SELECT 'x'$q$);\nEND $chk$;"), "post3", baseline);
   expectNotOk("tampered manifest (a check moved to another phase)", T.replace("('P3E',5,5)", "('P3E',5,4)"), "post3", baseline);
   expectNotOk("tampered manifest (a check removed from the manifest)", T.replace(",('P3E',5,5)", ""), "post3", baseline);
   expectNotOk("manifest digest literal removed", T.replace(/\)='[0-9a-f]{32}'\n/, ")='00000000000000000000000000000000'\n"), "post3", baseline);

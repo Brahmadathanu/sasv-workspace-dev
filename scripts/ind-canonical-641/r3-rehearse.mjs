@@ -43,8 +43,7 @@ export function buildRehearsal(verifierText, migrationText, baseline = "", opts 
     "CREATE TEMP TABLE rehearsal(seq serial, step text, result jsonb) ON COMMIT DROP;",
     "CREATE TEMP TABLE vsrc(sql text) ON COMMIT DROP;",
     `INSERT INTO vsrc VALUES ($vrf$${core(verifierText)}$vrf$);`,
-    "-- ===== step 1: pre3 =====",
-    runStep("pre3", "NULL::text"),
+    ...(opts.postOnly ? [] : ["-- ===== step 1: pre3 =====", runStep("pre3", "NULL::text")]),
     "-- ===== step 2: apply P3 (migration text unchanged) and its ledger row, with assertions =====",
     lf(migrationText),
     "INSERT INTO supabase_migrations.schema_migrations(version,name) VALUES ('20261225120000','periodic_report_payload_compaction_641');",
@@ -66,14 +65,14 @@ END $assert$;`,
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const a = process.argv.slice(2), get = (k) => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : undefined; };
-  const sql = buildRehearsal(fs.readFileSync(VERIFY_FILE, "utf8"), fs.readFileSync(MIGRATION_FILE, "utf8"), get("--baseline") || "", { compact: a.includes("--compact") });
+  const sql = buildRehearsal(fs.readFileSync(VERIFY_FILE, "utf8"), fs.readFileSync(MIGRATION_FILE, "utf8"), get("--baseline") || "", { compact: a.includes("--compact"), postOnly: a.includes("--post-only") });
   if (get("--out")) fs.writeFileSync(get("--out"), sql);
   if (a.includes("--exec")) {
     const r = spawnSync("psql", ["-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1"], { input: sql, encoding: "utf8" });
     const out = String(r.stdout).split(/\r?\n/).filter((l) => l.trim()).pop() || "";
     console.log(out); if (r.stderr) console.error(r.stderr.slice(0, 500));
     let j; try { j = JSON.parse(out); } catch { process.exit(2); }
-    const ok = r.status === 0 && j.rehearsal.filter((x) => x.step !== "apply").every((x) => x.verdict === "R3_VERIFY_ALL_OK") && j.rehearsal.length === 3;
+    const ok = r.status === 0 && j.rehearsal.filter((x) => x.step !== "apply").every((x) => x.verdict === "R3_VERIFY_ALL_OK") && j.rehearsal.length === (a.includes("--post-only") ? 2 : 3);
     process.exit(ok ? 0 : 1);
   } else if (!get("--out")) process.stdout.write(sql);
 }
