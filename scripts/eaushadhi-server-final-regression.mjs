@@ -40,7 +40,7 @@ const ALLOWED = [
   /^scripts\/wp10-g2-safeguards\/eaushadhi-native-prep-lane\.test\.mjs$/,
   /^scripts\/wp10-g2-safeguards\/source\.test\.mjs$/,
   /^supabase\/migrations\/[^/]*_eaushadhi_[^/]*\.sql$/, /^supabase\/migrations\/[^/]*_wp07_[^/]*\.sql$/,
-  /^supabase\/functions\/eaushadhi-qc-report-verify\/index\.ts$/, /^supabase\/tests\/eaushadhi\//,
+  /^supabase\/functions\/eaushadhi-qc-report-verify\/index\.ts$/, /^supabase\/functions\/eaushadhi-support-doc-verify\/index\.ts$/, /* authorised DELETION: the shelf-life support document is retired (receipt section 0) */ /^supabase\/tests\/eaushadhi\//,
   /^supabase\/migrations\/20260901144223_create_regulatory_foundation\.sql$/,
   /^supabase\/migrations\/20260901150723_add_immutable_source_capture_and_relational_resolution\.sql$/,
   /^scripts\/eaushadhi-server-[^/]*\.mjs$/, /^scripts\/eaushadhi-native-prep-s6-manifest\.mjs$/, /^scripts\/eaushadhi-sql\//, /^docs\/eaushadhi\//,
