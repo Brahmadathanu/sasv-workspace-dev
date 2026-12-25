@@ -4,21 +4,31 @@ This is the **single active status document** for the IND (Indirect Materials an
 All other `IND_*` documents in this folder are **historical evidence** and carry no active instructions. Where one of them disagrees with this page, this page wins.
 Issue #641 remains **open**.
 
-## NEXT SESSION STARTS HERE: design review checkpoint (25 December 2026)
+## NEXT SESSION STARTS HERE: design approved, implementation preparation (25 December 2026)
 
-**Status: implementation paused by the owner. The final presentation refinement is NOT accepted.** Do not implement, merge, publish, change production data or close issue #641 from this checkpoint.
+**Status: the management design is APPROVED by the owner after ChatGPT's review. The Opus planning phase is closed. The next stage is implementation preparation by Sonnet 5.6.**
 
-### Next step
-1. A new session uses **Opus 5.6 in planning mode** to evaluate independently and propose the final design and information arrangement for the screen, PDF and infographic. It proposes; it does not implement.
-2. The owner and ChatGPT review the proposal.
-3. Implementation follows separately with **Sonnet 5.6**.
+| Need | Document |
+|---|---|
+| **Authoritative specification** | `IND_641_MANAGEMENT_DESIGN_PLAN_20261225.md` |
+| Mock-ups | `design-641-mockups/` (six images) |
+| Prompt for the Sonnet session | `IND_641_SONNET_IMPLEMENTATION_HANDOVER_20261225.md` |
 
-### Outstanding owner observations (to be resolved by the proposal)
-1. **Materials Inventory is still far too extensive**, both on screen and in the PNG infographic.
-2. **Scopes may be read as associated when they are not.** Batch-level material deficits are shown beside aggregate open indent quantities and additional procurement, which belong to a different planning scope.
-3. **The Vendor-wise Buying List (`vendor_wise_buying_list` export) and the canonical procurement calculations behind it must be examined** before the final management presentation is decided. The export is `VENDOR_WISE_BUYING_LIST_<date>.pdf` from the Procurement Execution Console (`public/shared/js/procurement-execution-console.js`, tab `vendor-buylist`). It has not yet been examined for this issue.
-4. **The long material-assessment qualification paragraph below the infographic cards** should be reconsidered: prefer a compact assessment-date indicator in the relevant card heading and keep only qualifications that are genuinely necessary.
-5. **Screen, PDF and infographic need one coordinated, management-oriented information design review.**
+### Next stage
+1. Sonnet 5.6 carries out plan steps 0 to 7: prepare P5 (refresh order), P4 (material population) and the client together, then rehearse both migrations in a rolled-back production transaction.
+2. It stops and asks the owner to approve applying P5. P4 needs its own approval afterwards.
+3. Live client verification, owner acceptance, merge and publication follow, each separately authorised.
+
+### Approved decisions (25 December 2026)
+1. Revised design and mock-ups.
+2. Preparation of P5 and P4. Applying either needs separate authorisation.
+3. Rank by distinct batches affected, then by batches already in process.
+4. Indent coverage and leading uncovered quantities on the infographic, for exporters with procurement access. Total materials stock value stays on it.
+5. Outstanding indent value on screen and PDF only, by permission.
+6. No exporter identity in any circulated report, and no new audit mechanism.
+7. The monthly planner question is a separate high-priority investigation: issue #688.
+
+These decisions resolve the five owner observations recorded at the earlier design checkpoint.
 
 ### State to preserve
 - **Release token:** `b367883151fffbd80d4c9e935c3c088f4e92bc4e` (preview https://deploy-preview-682--sasv-utilities-hub.netlify.app/shared/executive-mis-dashboard.html#periodic). Later commits change documents only.
@@ -30,9 +40,11 @@ Issue #641 remains **open**.
 - **Local tests:** periodic-reporting client suite 297 of 297 at the release token.
 
 ### Still pending or open
-- **P1 ETL operational acceptance:** owner scheduled it for 26 December 09:40 IST and will provide the result (`scripts/ind-canonical-641/r3-p1-etl-observe.sql`, read-only).
+- **P1 ETL operational acceptance (independent gate; P5 must not be applied before its result is recorded):** owner scheduled it for 26 December 09:40 IST and will provide the result (`scripts/ind-canonical-641/r3-p1-etl-observe.sql`, read-only).
 - **Procurement-record integrity follow-up:** older open indent balances and the purchase-order snapshot (see "Owner decision" below).
-- **Not authorised:** merge, client publication, Electron release, Tally agent release or installation, `db push`, migration-ledger repair, issue closure.
+- **Monthly planner and issued material:** issue #688, separate from this work.
+- **36 required materials without a usable stock record:** the reports will list them; correcting the records needs separate authorisation (plan section 2.5).
+- **Not authorised:** applying P5 or P4, production data changes, merge, client publication, Electron release, Tally agent release or installation, `db push`, migration-ledger repair, issue closure.
 - **Other items recorded in this document and its receipts remain as stated there**; this checkpoint closes none of them.
 - **Not verified in the refinement:** Records to complete on a phone with live data; exports on a physical phone or through WhatsApp.
 
@@ -88,6 +100,7 @@ P1 (content-aware readiness), P2 (on-demand canonical requirement quantities) an
 | Need | Document |
 |---|---|
 | Current status | this page |
+| Approved design and implementation specification | `IND_641_MANAGEMENT_DESIGN_PLAN_20261225.md` |
 | What is left to do | `IND_641_REMAINING_WORK_PACKAGE_20261224.md` |
 | Merge order, pins, classification, ledger reconciliation | `IND_641_MERGE_READINESS_RECEIPT_20261224.md` |
 | Deployment runbook and rollback (kept for reference; already executed) | `IND_FINAL_SERVER_DEPLOYMENT_SAFETY_RECEIPT_20261224.md` (runbook v3) |
@@ -97,7 +110,7 @@ The deployment procedures in the historical documents (apply, rollback, probe) w
 
 ## 3. What is and is not deployed
 
-- **Production database:** everything in the IND server stream is applied (ledger through `20261224150000`), plus R3 parts P1 `20261225100000` and P2 `20261225110000`. R3 P3 is not applied.
+- **Production database:** everything in the IND server stream is applied (ledger through `20261224150000`), plus R3 parts P1 `20261225100000`, P2 `20261225110000` and P3 `20261225120000`.
 - **Repository `main`:** does **not** yet contain any IND migration or script. The files exist only on the PR #677 branch (and the EI server files on #675 / `zen-cori`).
   Merging is a paperwork step for the server files: it must never cause an application.
 - **Client:** `public/shared` changes (22 files) live on the #675 lineage. They are an EI client stream that has not been accepted by the owner. They are not part of the IND server acceptance.
