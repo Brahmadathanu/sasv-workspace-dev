@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const control = readFileSync(join(root, 'public/shared/js/eaushadhi-review-control.js'), 'utf8');
 const { normalizeEntryStatus, portalDiseasesCharsetOk } = await import('../public/shared/js/eaushadhi-review-helpers.js');
+const { PORTAL_DISEASES_MAX } = await import('../public/shared/js/eaushadhi-details-enhance.js');
 const lockCopy = 'Locked: portal entry for this product is already done, so the portal text cannot be changed.';
 let passed = 0, failed = 0;
 const check = (ok, label) => { if (ok) { passed++; console.log(`OK ${label}`); } else { failed++; console.error(`FAIL ${label}`); } };
@@ -27,7 +28,7 @@ const render = () => { elements = Object.fromEntries([...buttons.map((id) => [id
 const state = { queueRow: {}, busy: false, portalTextDraft: { rowVersion: 1, editableText: 'Approved text', reason: 'Approved correction reason' } };
 let writable = true;
 const document = { body: { classList: { toggle() {} } }, querySelectorAll: () => [...buttons, ...fields].map((id) => elements[id]) };
-const run = new Function('state', '$', 'normalizeEntryStatus', 'safeText', 'portalDiseasesCharsetOk', 'canWrite', 'document', 'access', 'HTMLButtonElement', 'HTMLInputElement', 'HTMLSelectElement', 'HTMLTextAreaElement', `${reasonRequired}\n${ui}\n${permissions}\nreturn { portalTextBlockingReason, portalTextReasonRequired, syncPortalTextUi, applyPermissionUi };`)(state, (id) => elements[id], normalizeEntryStatus, (value) => String(value ?? '').trim(), portalDiseasesCharsetOk, () => writable, document, { canView: true, canEdit: true }, Button, Element, Element, Textarea);
+const run = new Function('state', '$', 'normalizeEntryStatus', 'safeText', 'portalDiseasesCharsetOk', 'canWrite', 'document', 'access', 'HTMLButtonElement', 'HTMLInputElement', 'HTMLSelectElement', 'HTMLTextAreaElement', 'PORTAL_DISEASES_MAX', `${reasonRequired}\n${ui}\n${permissions}\nreturn { portalTextBlockingReason, portalTextReasonRequired, syncPortalTextUi, applyPermissionUi };`)(state, (id) => elements[id], normalizeEntryStatus, (value) => String(value ?? '').trim(), portalDiseasesCharsetOk, () => writable, document, { canView: true, canEdit: true }, Button, Element, Element, Textarea, PORTAL_DISEASES_MAX);
 for (const status of ['ENTERED', 'PORTAL_VERIFIED', 'SUBMITTED', 'IN_PROGRESS', 'NOT_STARTED']) {
   const locked = ['ENTERED', 'PORTAL_VERIFIED', 'SUBMITTED'].includes(status);
   state.queueRow.entry_status = status;

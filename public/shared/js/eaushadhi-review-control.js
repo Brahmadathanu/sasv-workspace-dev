@@ -5,6 +5,7 @@ import { showToast } from "./toast.js";
 import { createProgrammeUi } from "./eaushadhi-programme-ui.js";
 import { createDocumentApi, describeApprovedCopy, validateDocumentFile, TONE_CLASS } from "./eaushadhi-documents.js";
 import { createStabilityReportUi } from "./eaushadhi-documents-ui.js";
+import { enhancePharmActions, enhanceProductDetails, PORTAL_DISEASES_MAX } from "./eaushadhi-details-enhance.js";
 import { createQcRegisterApi } from "./eaushadhi-qc-register.js";
 import { createQcRegisterUi } from "./eaushadhi-qc-register-ui.js";
 import {
@@ -793,6 +794,9 @@ function portalTextBlockingReason() {
   }
   const text = safeText(draft.editableText);
   if (!text) return "Portal text is required.";
+  if (text.length > PORTAL_DISEASES_MAX) {
+    return `Portal text is ${text.length} characters; the portal accepts ${PORTAL_DISEASES_MAX}.`;
+  }
   if (!portalDiseasesCharsetOk(text)) {
     return "Portal text contains characters the portal rejects. Allowed: A-Z a-z 0-9 space , ; : / @ . ' -";
   }
@@ -1762,6 +1766,33 @@ function renderOverview() {
   programme?.paintWorkspace();
 }
 
+/** A short explanation behind a small "i", so the cards are not crowded with text. */
+function tipHtml(text) {
+  return `<details class="ea-tip"><summary aria-label="About this card">i</summary><p class="muted-note">${escapeHtml(text)}</p></details>`;
+}
+
+/** The pharmacological action panel sits inside Product Details, in the portal's order. It is moved out before the tab is redrawn. */
+function detachActionsPanel() {
+  const actions = $("tab-actions");
+  const details = $("tab-details");
+  if (actions && details?.contains(actions)) details.after(actions);
+}
+
+function placeActionsPanel() {
+  const actions = $("tab-actions");
+  const slot = $("detailsActionsSlot");
+  if (actions && slot && !slot.contains(actions)) slot.append(actions);
+}
+
+function decorateDetails() {
+  placeActionsPanel();
+  enhanceProductDetails({ details: $("tab-details"), actions: $("tab-actions"), productId: state.selectedProductId });
+}
+
+function decorateActions() {
+  enhancePharmActions({ actions: $("tab-actions"), details: $("tab-details"), productId: state.selectedProductId });
+}
+
 function portalShelfmonthOptionsHtml(selectedValue) {
   const selected = safeText(selectedValue);
   const options = [
@@ -1842,6 +1873,7 @@ function renderDetails() {
   const classStatus = normalizeReviewStatus(
     state.classification?.review_status ?? classDraft.reviewStatus,
   ) || "PENDING";
+  detachActionsPanel();
   host.innerHTML = `
     <div class="section-card${classLocked ? " is-verified" : ""}" id="portalClassificationCard">
       <div class="ux6-section-head">
@@ -1909,7 +1941,7 @@ function renderDetails() {
           ${classificationSubtypeOptionHtml(classDraft, { optionsUnloaded: subtypeUnloaded })}
         </select>
         <span class="muted-note">Portal Sub Type: ${escapeHtml(classSuggestions.productSubtype)}</span>
-        <span class="muted-note">${escapeHtml(CLASSIFICATION_SUBTYPE_INDEPENDENCE_NOTE)}</span>
+        ${tipHtml(CLASSIFICATION_SUBTYPE_INDEPENDENCE_NOTE)}
         ${
           subtypeUnloaded
             ? `<span class="muted-note" id="classSubtypeUnloadedNote">${escapeHtml(CLASSIFICATION_OPTIONS_UNLOADED_COPY)}</span>`
@@ -1952,6 +1984,7 @@ function renderDetails() {
       </div>
     </div>
     </div>
+    <div id="detailsActionsSlot"></div>
     <div class="section-card${isVerifiedStatus(portalTextStatus) || portalTextEntryLocked() ? " is-locked" : ""}" id="portalDiseasesCard">
       <div class="ux6-section-head">
       <div class="section-title-row" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
@@ -1971,7 +2004,7 @@ function renderDetails() {
       <p class="disabled-reason" id="portalDiseasesHint"${portalTextHint ? "" : " hidden"}>${escapeHtml(portalTextHint)}</p>
       </div>` : ""}
       </div>
-      <p class="muted-note">Portal-safe projection of Diseases / Conditions. The canonical text above is preserved; only this projection is typed into the Government portal.</p>
+      ${tipHtml("Only this version is typed into the government portal, which accepts up to 100 characters. The entered Diseases / Conditions text is kept as it is.")}
       ${
         portalTextAvailable
           ? `
@@ -1996,7 +2029,7 @@ function renderDetails() {
     </div>
     <div class="section-card${portalTextEntryLocked() ? " is-locked" : ""}">
       <h3 class="section-title">Portal entry fields</h3>
-      <p class="muted-note">The remarks and shelf-life route that are typed into the Government portal for this product. They are saved with the product and can be changed until portal entry begins.</p>
+      ${tipHtml("These are typed into the government portal. They can be changed until portal entry begins.")}
       ${
         portalEditable
           ? ""
@@ -2058,7 +2091,7 @@ function renderDetails() {
       }
       </div>
       </div>
-      <p class="muted-note">SASV in-scope products are recorded as No. Null remains Not reviewed and never defaults to No. Changes save automatically. Verify when the section is correct.</p>
+      ${tipHtml("SASV in-scope products are recorded as No. An unanswered item stays Not reviewed. Changes save automatically; approve when correct.")}
       ${combinedDeclarationControl(draft)}
       <div class="form-field" style="margin-top:10px">
         <label for="fldReviewNotes">Review notes</label>
@@ -2074,6 +2107,7 @@ function renderDetails() {
   }
   syncPortalTextUi();
   applyPermissionUi();
+  decorateDetails();
 }
 
 function renderCompositionLegacy() {
@@ -3661,7 +3695,7 @@ function renderActions() {
   host.innerHTML = `
     <div class="section-card${locked ? " is-verified" : ""}">
       <h3 class="section-title">Pharmacological action</h3>
-      ${locked ? lockNoteHtml() : `<p class="muted-note">Select every applicable action from the server vocabulary. Additional exact wording can be added. Changes save automatically. Verify when the complete set is correct.</p>`}
+      ${locked ? lockNoteHtml() : tipHtml("Tick every action that applies, from the portal's own list. Changes save automatically; approve when the set is complete.")}
       ${autosaveHtml(state.actionsSaveStatus, "actionsAutosave")}
       ${stageSaverHtml("actions")}
       ${
@@ -3711,8 +3745,7 @@ function renderActions() {
             label: "Reopen Actions",
           })
         }`
-            : `<button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnAddAction" data-edit-action="true">Add custom action</button>
-        <button type="button" class="icon-btn with-label primary ea-btn ea-btn--primary" id="btnVerifyActions" data-edit-action="true"${
+            : `<button type="button" class="icon-btn with-label primary ea-btn ea-btn--primary" id="btnVerifyActions" data-edit-action="true"${
           actionsDecision.ok ? "" : " data-force-disabled=\"true\""
         }${actionsDecision.code ? ` data-block-code="${escapeHtml(actionsDecision.code)}"` : ""}${
           actionsDecision.reason ? ` title="${escapeHtml(actionsDecision.reason)}"` : ""
@@ -3727,6 +3760,7 @@ function renderActions() {
       }
     </div>`;
   applyPermissionUi();
+  decorateActions();
 }
 
 function evidenceCard(title, met, pendingCopy) {
@@ -12284,6 +12318,7 @@ function wireEvents() {
     );
     syncActionsVerifyUi();
     queueActionsAutosave(true);
+    decorateActions();
   });
   $("tab-actions")?.addEventListener("focusout", (event) => {
     if (event.target.dataset.actionText == null) return;
