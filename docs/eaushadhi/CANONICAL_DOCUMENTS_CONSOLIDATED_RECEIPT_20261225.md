@@ -1,24 +1,28 @@
-# Canonical documents — consolidated receipt (revision 2): Stage 1 server and complete Stage 2 client (2026-12-25)
+# Canonical documents — consolidated receipt (revision 3): Stage 1 server and complete Stage 2 client (2026-12-25)
 
 > **This is the one authoritative current status of the canonical-documents workstream.** The Stage 1 receipt, the deployment plan and the Stage 2 contract are supporting documents and audit evidence; where they differ from this receipt, this receipt wins. Older receipts (native-preparation, support-document-read, WP closures) are historical audit evidence only.
 
 Nothing in this receipt has been merged, applied to production, deployed or published. Production was only ever read with SELECT.
 
-## 1. Exact heads
+## 1. Pull requests, exact heads and merge order
 
-| Part | Branch | Head |
-|---|---|---|
-| Server (SQL, tests, rollback, docs) | `claude/eaushadhi-canonical-documents-server` (base `origin/main` `9e241a0e`) | code head `be300da83a5700b3ae285a695af4806ab8a97ac3` (migration, preservation script, deployment plan); later commits on this branch change documents only (verify with `git diff be300da8 HEAD --stat -- supabase scripts`) |
-| Client (web + Electron worker) | `claude/eaushadhi-canonical-documents-client` (cut from the R9–R20 tip) | `17a25a92592a1a3b5565a8149fa4bef6ce4e2846` (`4b3019eb` documents web, `f9808b2d` Electron, `bdcf2772` QC Register for every product, `e26c942d` unmigrated-server handling, `17a25a92` smoke follows the four-section navigation) |
-| Specification | `claude/eaushadhi-canonical-documents-plan-review` | `2a522345` (revision 7: Classical N/A readiness is Stage 1, Stage 3 carries no N/A work) |
-| Held R9–R20 lineage | `claude/eaushadhi-live-finetune` | `de55b8b8`, untouched |
+| Order | Pull request | Branch | Code head (documents-only commits may follow) | Reconciliation with `origin/main` |
+|---|---|---|---|---|
+| 1 | **#683** server | `claude/eaushadhi-canonical-documents-server` | `bd819cb5e4de830b3044af88b35f208f9d097ce7` | `main` is still `9e241a0e`; branch is 10 ahead, 0 behind. No conflict possible. Commits after the code head are documents only (`git diff bd819cb5 HEAD --stat -- supabase scripts` is empty). |
+| 2 | **#685** client (web + Electron worker, carries R9–R20) | `claude/eaushadhi-canonical-documents-client` | `ce71983815b5d42a5631bff89600dbdf7beb5dfd` | Cut from the R9–R20 tip; `main` had 32 newer commits. Merged `origin/main` in `e125ff0a`; the only conflict was `CHANGELOG_DECISIONS.md` (both entries kept). No unrelated accepted change was altered. The branch includes R9–R20 because that lineage was never pushed or merged. |
+| 3 | **#684** specification | `claude/eaushadhi-canonical-documents-plan-review` | `7370d39f` (this corrects the earlier recorded `2a522345`; that was revision 7 before the status pointer was added) | `main` unchanged; documents only. |
+| — | held R9–R20 lineage | `claude/eaushadhi-live-finetune` | `de55b8b8`, untouched, unpushed | — |
+
+Dependencies: #685 needs #683 only at run time (the client probes the server and keeps the old screens before the migration is applied). #684 is independent. Merging #683 or #684 changes nothing in production. **Merging #685 publishes the PWA** (Netlify builds `main`); that is safe before the migration but is itself an owner decision.
+
+Client commits on top of R9–R20: `4b3019eb` documents web, `f9808b2d` Electron worker, `bdcf2772` QC Register for every product, `e26c942d` unmigrated-server handling, `17a25a92` compat smoke, `e125ff0a` main merge, a test-pin commit, `ce719838` UX6/61/62 re-baseline (isolated).
 
 ## 2. Fingerprints
 
-- Migration `supabase/migrations/20261225100000_eaushadhi_canonical_documents_stage1.sql`: SHA-256 `629d75a75f62534a5946cb0681af81dd804c3c61ab94e6a6e58468ce9de62567` (changed this revision: while the freeze is active the byte-check recorder accepts only an approved product copy and only from an approver). It is unapplied everywhere: production ledger head is `20261224150000`, `origin/main` is still `9e241a0e`, and no other branch carries a `2026122[5-9]` migration. Correcting it in place was therefore allowed.
-- Rollback `docs/eaushadhi/canonical-documents-rollback/rollback_stage1_pre_data_only.sql`: SHA-256 `7614bc482ffb87467dec040f326377810351664c13d5879ffa92fc978c069d9c` (regenerated from the production-faithful pre-image).
-- Acceptance suites: 24 (166 assertions) `0d967825…d033`; 25 (36 assertions, new) `a6d714f9…73bf`.
-- Edge verifier source: unchanged, `b5b7…ddf24` (`b5b4bf2c42d9eaddd11a790a1288abb61e7ee35b95aa0a3860152c8b2ebddf24`); the deployed v3 source is retained as a fixture (`2509399b…87bbe`).
+- Migration `supabase/migrations/20261225100000_eaushadhi_canonical_documents_stage1.sql`: SHA-256 `9fadebde13d722bd762bbda90d3d4c04584ebd489e03647681bd6ddf3284cc83` (revision 3: the byte-check exception is narrowed to Product 262's backfilled copy, and freeze triggers refuse new Product Details and Composition run rows). It is unapplied everywhere: production ledger head is `20261224150000`, `origin/main` is still `9e241a0e`, and no other branch carries a `2026122[5-9]` migration. Correcting it in place was therefore allowed.
+- Rollback `docs/eaushadhi/canonical-documents-rollback/rollback_stage1_pre_data_only.sql`: SHA-256 `0ccd667d5a2215b5a2278c77a269682e91a2131c65e355fc336350010e48e769` (regenerated: it now also drops the two freeze triggers; rehearsal proves exact pre-image restoration).
+- Acceptance suites: 24 (168 assertions, K11a/K11b new) and 25 (36). Full regression 1044 assertions.
+- Edge verifier source on this branch: SHA-256 `b5b4bf2c42d9eaddd11a790a1288abb61e7ee35b95aa0a3860152c8b2ebddf24` (one verifier for both document kinds). It differs from the currently deployed v3 source (`2509399bba08f5957e4c…`, which is what `main` holds); v3 is retained as a fixture and works on the new SQL (state S1).
 - Drift guard (strict where `supabase_migrations` exists): 18 function bodies by `md5(pg_get_functiondef)` plus the readiness view `32b5b709be580feb9397ade7ceb450fd` (production). Production values confirmed read-only this session: view `32b5b709…`, worklist `b103621ac673cf65e985190fea021baa`.
 
 ## 3. Canonical readiness dependency chain (one truth)
@@ -27,11 +31,11 @@ Nothing in this receipt has been merged, applied to production, deployed or publ
 
 ## 4. Evidence
 
-- Regression, sequential, PG16 then PG17: 34 suites, **1042 assertions, 0 failures** on both (scale-suite timing assertion unchanged).
+- Regression, sequential, PG16 then PG17, at the final code head: 34 suites, **1044 assertions, 0 failures** on both.
 - Canonical preservation (Product 262 evidence, separate approved-copy fingerprint, freeze lifecycle, unchanged readiness for existing data): PASS on PG16 and PG17.
 - Rollback and re-application rehearsal: forward migration with the strict guard; six refusal scenarios leave no trace; rollback gives exact pre-image equality (catalog, ACLs, views, rows, storage, ledger); a second rollback is refused; re-application equals the first; a second rollback is exact again. PASS on PG16 and PG17; the committed script equals the generated one.
 - Edge tests: 14/14 (including S1: old Edge on the new target shape works; S2: new Edge on a legacy target returns 409 and downloads nothing).
-- **Hosted CI, exact head `be300da8…`**: workflow `eaushadhi-server-regression-pg16-pg17.yml`, run `51732848685`, `regression (16)` and `regression (17)` both success (the earlier run `51724961035` covered `8714fe51`, before the byte-check narrowing).
+- **Hosted CI, exact code head `bd819cb5…`**: workflow `eaushadhi-server-regression-pg16-pg17.yml`, run `51747926056`, `regression (16)` and `regression (17)` both success (earlier runs `51724961035` at `8714fe51` and `51732848685` at `be300da8` are superseded).
 - **Client, final run on `17a25a92`:** 115 node:test tests pass (14 for the QC Register, 18 for the document lifecycle, the rest existing); QC preparation, QC report upload, RPC contract, Product Details execution, review-helpers, programme browser (205 checks) and PWA-cache smokes (14 checks, run against the correct previous tree) pass; the QC Register real-browser test (desktop 1280, tablet 768, phone 390: plain wording, no technical identifiers, no horizontal overflow, no script errors) has no failures; the Electron compatibility smoke passes 15/15 on the development runtime; an unsigned local Electron candidate builds and the packaging smoke passes against it.
 - **Failure classification (nothing dismissed because it also fails on the old tip):**
 
@@ -44,6 +48,7 @@ Nothing in this receipt has been merged, applied to production, deployed or publ
 | `worker-packaging` | **Environmental** (no `dist/` built) | Passes against a locally built unsigned candidate; the candidate was deleted afterwards and nothing was published |
 | `worker-product-details-execution` | **New-regression suspect, then cleared**: failed while my version-tolerant field-map edit was in place; the edit was reverted (the exact V01 name for 262 is a deliberate pilot safeguard) | Passes |
 
+- **Final client run after the `origin/main` merge and the housekeeping commit (head `ce719838`):** every `eaushadhi-*` smoke and test script was run; all pass except three that need a prerequisite the generic loop does not supply, and each of those passes once it is supplied: `pwa-cache` (needs the previous public tree and a browser path: 14/14), `electron-compat` (needs an installed Electron: 15/15) and `worker-packaging` (needs a built `dist`: passes against the unsigned local candidate). `ux6`, `ux61` and `ux62` now pass against the accepted design (the old byte comparisons are retired). The Edge-function byte pin in `qc-report-upload-smoke` (4592 bytes) was stale against `main` itself (the file on `main` is a different size) and is replaced by behavioural assertions; the Product Details smoke now asserts the new confirmation wording.
 - **Packaged Electron runtime:** the packaged app refuses the debugger attach the compatibility smoke uses (a hardening setting), so that smoke can only run against the development runtime. This is an untested boundary, listed below.
 - Windows-only: three runner-safety tests (unix-socket fake psql) fail on this host and pass on the hosted Linux run.
 
@@ -69,39 +74,90 @@ Nothing in this receipt has been merged, applied to production, deployed or publ
 ## 6. Cutover and rollback reconciliation (item E)
 
 - Each rollback refusal condition maps to a gated path (deployment plan §2): new preparation, designation, study number and new reservations are refused by the database freeze; later migrations by the deployment lock; the approved-copy byte check is the planned commit point.
-- **Gap found and closed in this revision:** the byte-check recorder was deliberately ungated, so any document editor could have crossed the boundary early by triggering Product 262's check. Now, while the freeze is active, it records only an **approved product copy** and only for an **approver**; everything else, including any stability report, is refused with `CANONICAL_FREEZE_ACTIVE` and changes nothing. Rehearsed in the preservation script on PG16 and PG17 (a non-approver is refused and the copy stays unverified; the approver succeeds; the lift then succeeds once). Production holds two active approver grants (read-only check). The Edge function needs no change (it reports a recorder refusal as an ordinary 409).
-- Exact first crossing: Edge `eaushadhi-qc-report-verify` → `rpc_eaushadhi_qc_report_record_byte_check_v1` on Product 262's backfilled reservation. Concurrent clients cannot exploit the interval between the check and the lift: after the check the rollback is already refused, and during the freeze everything else stays refused. The lift needs `service_role`, a note, and server evidence that no approved copy awaits verification; a client reporting success lifts nothing.
-- Intermediate SQL/Edge states S0–S3 are tested (deployment plan §4); roll-forward procedure is deployment plan §8.
+- **Scope of the byte-check exception (revision 3).** Production has two active approvers, so "an approver" alone was too wide. While the freeze is active the recorder now accepts **only** the reservation that this migration backfilled for Product 262: document kind approved copy, product 262, no preparation, and a `REGISTERED` event carrying the backfill source marker; and only from an approver. Rehearsed on PG16 and PG17: a non-approver is refused; an approver is refused for another product's reservation and for one without the backfill marker; the approver succeeds for the exact 262 reservation; refused attempts leave the copy `UNVERIFIED_BYTES`. Because reservations cannot be created while frozen, no other eligible record can exist. The hard-coded `262` is a temporary mechanism that leaves with the freeze (Stage 3).
+- **Product Details and Composition automation (ungated path), established.** A catalogue scan of every function that writes a rollback-relevant table (reservations, events, preparations, study identity, designation head and log, study counter, document assets, product documents) finds only the gated writers, the recorder, the two registration functions and the support-document registration and byte check (below). `rpc_eaushadhi_worker_run_begin`, `rpc_eaushadhi_composition_run_arm` and the worker payload/preflight functions write only worker-run, workflow, composition and audit rows, so they cannot alter rollback state, invalidate evidence or take a lock the byte check needs (the recorder locks only the reservation row). They could, however, **start an unattended or old-client portal run during the cutover against a document whose bytes are not yet checked**. That was a genuine gap and is now closed in the database: triggers refuse any INSERT into the worker-run and composition-run tables while the freeze is active (suite 24 K11a/K11b; the rollback drops them). Runs already in progress are untouched; the deployment checkpoint requires none active before step 1.
+- **Support documents.** `rpc_eaushadhi_register_supporting_document_v1` and the support-document byte check write `document_asset` and `product_document` rows of the support kind. They are not freeze-gated by design: the rollback script restricts itself to the relabel of stability reports and the approved-copy backfill rows, and takes only a share-row-exclusive lock on `document_asset`, so an unrelated support row neither blocks nor is altered by it. This is established by reading the rollback script and the writer scan, not by a dedicated rehearsal (listed in §8).
+- Exact first crossing: Edge `eaushadhi-qc-report-verify` → `rpc_eaushadhi_qc_report_record_byte_check_v1` on Product 262's backfilled reservation. After it the rollback is already refused; the lift needs `service_role`, a note, and server evidence that no approved copy awaits verification; a client reporting success lifts nothing.
+- Intermediate SQL/Edge states S0–S3 are tested (deployment plan §4); roll-forward is deployment plan §8.
 
-## 7. Untested boundaries (stated, not hidden)
+## 7. Integrated acceptance boundary
 
-1. **No real end-to-end mutation was run.** The SQL is proven only on disposable PG16/17 (regression, preservation, rollback rehearsal, hosted CI). The client is proven against a **mock** of the documented server rules (`qc-register-fake-server.mjs`) and the real browser at three widths. The mock is a contract test, not acceptance of a real upload, byte check or designation.
-2. The migration has never run on a production-sized, production-configured Supabase instance, and the Edge verifier has never run against the migrated database (only its tests with a fake storage and recorder).
-3. A packaged Electron runtime was built and passes the packaging smoke, but the compatibility smoke cannot attach to a hardened packaged app; the real worker against a migrated server, and live portal behaviour, are untested by design (no portal Save/Submit, no file selection).
-4. The signed-in preview reads production, so the migrated flow was never exercised there; only the "not yet migrated" branch was seen.
-5. Three runner-safety tests fail on Windows only and pass on hosted Linux.
+**Feasibility finding.** A faithful local Supabase stack is **not** possible on the build host: there is no Docker, Deno, PostgREST binary or Storage service, and none may be downloaded without approval. Instead `scripts/eaushadhi-server-integration-harness.mjs` was built (run: preservation database kept before the byte check, then the harness; PG16 and PG17):
 
-## 8. Deployment sequence (none authorised)
+| Real | Emulated |
+|---|---|
+| the migrated PostgreSQL database, all RPCs, triggers, freeze, role grants, readiness view; the **unmodified Edge verifier source**; the **unmodified client modules**; the real `@supabase/supabase-js` client (rpc, storage, functions.invoke) | PostgREST (an HTTP shim that runs the function as the JWT's role and maps errors to SQLSTATE); Storage (writes bytes to a temp folder and a `storage.objects` row; the write predicate is evaluated with the caller's identity); the Edge runtime (`Deno.serve` stand-in); JWT verification; Supabase Auth |
 
-Deployment plan §3 has the full ten steps. In order: (1) owner confirms the deployment lock and checkpoints; (2) apply the migration (database enters the frozen state); (3) read-only checks; (4) deploy the Edge verifier; (5) publish the web client; (6) the owner-supervised byte check of Product 262's approved copy by an approver; (7) lift the freeze (service role, with the acceptance note); (8) optional bucket restriction (separate approval, after step 7). Electron is released separately.
+**34 checks pass on both PG16 and PG17.** Phase A is the Product 262 acceptance operation while frozen: state read, every mutation refused with `CANONICAL_FREEZE_ACTIVE`, a non-approver's byte check refused by the real recorder through the real Edge, the lift refused, an authenticated user unable to lift, the approver's byte check succeeding (asset `SOURCE → VERIFIED`, idempotent repeat), the lift succeeding once. Phase B is the unfrozen flows through the real client modules: Classical N/A save and verify with no report, server readiness, Proprietary N/A refused, designation and a stale designation refused, a stability report reserved, uploaded, registered and byte-checked with a server-assigned name, a genuine study verified and bound to that report and read as READY, an approved copy reserved, uploaded, registered and byte-checked, and single-shot recording.
 
-## 9. Remaining owner actions and decisions
+**What this does not prove (remains untested):** PostgREST schema exposure and caching, real Storage policy evaluation and object versioning, the Edge runtime's limits and `verify_jwt`, real JWTs and Auth, and any hosted-environment behaviour. It also loads three production-verbatim read functions the disposable baseline lacks (`rpc_eaushadhi_qc_protocol_options_v1`, `rpc_eaushadhi_qc_preparation_read_v1` and its regulatory body): production holds them (and the first is in the migration ledger) but the repository has no file for them, which is the known gap of historical ledger versions without repository files. **Mocks and this harness are not production acceptance.**
 
-1. Approve, **separately**: merge of the three branches; the production migration; the Edge deployment; the lift of the freeze after the 262 byte check; the bucket restriction (PDF, 2 MiB).
-2. Confirm that jpg/png approved copies are not needed for any product.
-3. Electron: no publication is authorised; decide when the fewer-than-ten installed workers are updated (until then they fail closed).
-4. Decide R-REG and R-DATE and the deployment-lock arrangement.
-5. Decide whether the three obsolete design-freeze smokes (`ux6`, `ux61`, `ux62`) are retired or re-baselined.
-6. After the production cutover: the cleanup commit that removes the probe, the legacy branch and the Electron legacy-name acceptance (Stage 3 drops the legacy RPC stubs and the freeze objects).
+**Controlled production acceptance sequence (minimises irreversible exposure).** Nothing is authorised yet.
+1. *Read-only checkpoints (no change):* ledger head `20261224150000`; no `RESERVED` reservation; **no active worker run or composition run**; two active approver grants; bucket config; deployed Edge is v3; readiness-view fingerprint.
+2. *Apply the migration.* The database is frozen from that transaction on. Checkpoint: freeze state, the 262 document state, readiness fingerprint unchanged, a gated call with an unusable argument returns `CANONICAL_FREEZE_ACTIVE`. **Rollback is still available here**; this is the last point from which it is.
+3. *Deploy the Edge verifier.* Checkpoint: a verify call for a non-existent reservation returns the documented 404 and records nothing.
+4. *Owner PWA acceptance while frozen* (everything is read-only by construction): the checklist in §10, columns for the migrated server.
+5. *The single irreversible step:* an approver presses **Check file** on Product 262's approved copy. Before it, the owner confirms the local original's SHA-256 equals the recorded one. A `BYTES_MISMATCH` also crosses the boundary: recovery is roll-forward.
+6. *Lift the freeze* (service role, acceptance note). Then the first real mutations: use **one** product the owner really needs (for example the first Classical product to be set to N/A) as the acceptance case. These are real records, reversible through reopen, never bulk.
+7. *Only afterwards* the separate bucket restriction approval (§9).
 
-## 10. Temporary mechanisms
+## 8. Remaining limitations and open items
 
-Register with purpose, removal condition and retirement: Stage 2 contract §8. Added in this revision: the Product 262 Electron pilot workspace (kept until the Electron release makes the shared QC Register the only surface), and the approver-only byte-check rule (leaves with the freeze). No new permanent versioned business mechanism was added.
+1. The integration harness is not the hosted stack (§7); a hosted-environment rehearsal is unavailable without paid infrastructure.
+2. Support-document registration during the cutover window: argued from the rollback script's scope, not rehearsed.
+3. The packaged (hardened) Electron app refuses the debugger attach the compatibility smoke uses; packaged validation is therefore manual (§11).
+4. Three runner-safety tests fail on Windows only and pass on hosted Linux.
+5. `rpc_eaushadhi_qc_protocol_options_v1` and `rpc_eaushadhi_qc_preparation_read_v1` exist in production but have no repository file.
+6. Final client regression: see §4 (summary table); `pwa-cache` needs `EAUSHADHI_OLD_PUBLIC` and a browser path, `electron-compat` needs an installed Electron.
 
-## 11. Production non-mutation
+## 9. Owner decisions, in plain operational English
 
-No migration, Edge deployment, storage write, bucket change, role change, enforcement change, backfill, portal Save/Submit, file selection, merge or Electron publication was performed. Every production query was a SELECT. The signed-in preview was used only read-only. Responsibility enforcement remains off. The finetune worktree (`de55b8b8`) is untouched.
+**R-REG — the legal citation for "only Proprietary products need a stability report".**
+- *Situation:* you decided internally that a stability report is required only for Proprietary products and that Classical products enter "N/A". We have not recorded which law or guideline says so.
+- *Decision needed:* may the cutover go ahead while the citation is still missing, or must Regulatory Affairs supply it first?
+- *Recommendation:* go ahead and keep it recorded as open. The system's behaviour does not depend on the citation; it depends on your rule, which lives in one place (the protocol requirements function).
+- *Consequences:* if you go ahead, nothing technical is lost. If a regulator or the portal later requires reports for Classical products, the change is one reviewed migration plus re-verification of affected products. If you wait, the cutover is delayed with no safety benefit.
 
-## 12. Cleanup
+**R-DATE — the portal shows dates one day later when you open a QC Register row for editing.**
+- *Situation:* the portal's edit screen adds a day to the three dates, and two table values moved by one day between two looks; the cause is unconfirmed.
+- *Decision needed:* should we adopt any automatic date adjustment now?
+- *Recommendation:* **no adjustment yet.** Keep our verified dates as the truth, check the portal only on the QC Register table (never the edit form, and never open Edit just to look), record any difference as an unresolved discrepancy, and decide a named rule after the first two real entries have been observed.
+- *Consequences:* until then a date difference stops the row until you decide; nothing is silently accepted. If you chose an adjustment now and the cause turned out to be something else, wrong dates could enter a regulatory record.
 
-Only processes started for this work are stopped: the temporary PostgreSQL 16 and 17 instances (ports 55416, 55417) and the static preview server on port 3000. Other worktrees and the `ind641-pg` instances are untouched.
+**Other decisions (already stated, not assumed):** PDF is the canonical format; the PDF-only, 2 MiB bucket restriction is prepared and recommended **after** cutover (it invalidates nothing today: two PDFs, both under 2 MiB); it is not applied and needs its own approval. Electron publication and staff distribution follow successful PWA acceptance and packaged-candidate validation. Retiring or re-baselining UX6/61/62 is done (commit `ce719838`); jpg/png approved copies are not needed (owner: PDF).
+
+## 10. PWA preview and owner acceptance checklist
+
+**Preview:** `https://deploy-preview-685--sasv-utilities-hub.netlify.app/shared/e-aushadhi-review-control.html` (Netlify deploy preview of PR #685). It uses the **production** Supabase project, so it is **read-only by discipline**: sign in yourself; press no Save, Update, Verify, Upload, Check file, Reopen or Designate anywhere; select no file. Nothing in the checklist below needs a write.
+
+*Accept now, on the current (unmigrated) server:*
+1. Open Licensed Products and a Proprietary product, then the QC Register tab: it says the register becomes available after the document system switch-over, with no Try again button and no technical wording.
+2. The Documents tab and the Approved Product Copy card look and behave exactly as today (old screens, no new error).
+3. Product Details confirmation (open the dialog, then **Cancel**): the list says it "will attach the checked approved product copy held in the system" and names no file.
+4. The accepted R9–R20 design is unchanged on desktop, a half-width window and a phone-width window (resize the browser): no side-scrolling, no overlapping text.
+5. Product 262 in the Electron app keeps its existing QC workspace.
+
+*Can only be accepted after the migration (frozen server), still read-only:* the Documents card shows "Uploaded, not yet checked" and a plain pause notice; the QC Register for any product lists its studies, which one is used for portal entry and why a change is locked; Classical products offer "Not applicable"; Proprietary products do not.
+
+*Can only be accepted after the freeze is lifted (real records, one chosen product):* saving a study, N/A, designation change, report upload and check, approved-copy upload and check.
+
+## 11. Packaged Electron candidate validation (nothing is published)
+
+Production hardening is left exactly as it is (no debugger, no extra switches).
+1. **Build, unpublished:** the workflow `electron-release-candidate.yml` (`--publish never`) was dispatched on the client branch (run `51748622038`); it produces the NSIS installer and ZIP with recorded hashes as workflow artifacts only. No GitHub release, no tag, no update feed.
+2. **Local candidate already built and checked:** `electron-builder --dir` unsigned build; the packaging smoke passes against it; its `app.asar` SHA-256 was `afd013bf8e0e2ac231351fbc94ca42de4cd859d27e55407970320fca22ffb1c9` (for the client head at that time; the CI artifact hashes are authoritative for the final head).
+3. **Manual validation on a test Windows profile** (fresh user-data folder, not a staff machine): install from the ZIP; compare the artifact hash with the workflow record; start the app; confirm the PWA loads from the loopback server and the Overview renders; open e-Aushadhi and check the browser-control pill reads the worker as available but disconnected; confirm Product 262 still shows its existing QC workspace and another product shows the register message; open the Documents tab read-only. **Do not connect the worker to the portal, and press no Save.**
+4. **Automated:** `eaushadhi-client-electron-compat-smoke.mjs` against the development runtime (15/15) is the repeatable gate; the packaged app cannot be attached to by design.
+5. Distribution to staff happens only after PWA acceptance, a signed build decision and your explicit approval; installed workers older than this build fail closed during and after the cutover.
+
+## 12. Temporary mechanisms and retirement conditions
+
+Authoritative register with purpose, removal condition and retirement: Stage 2 contract §8. In this revision: the Product 262 hard-code in the byte-check exception and the two run-row freeze triggers leave with the freeze (Stage 3 drops the freeze table, guard, state and lift functions, the gate calls, the triggers and the exception). The Product 262 Electron pilot workspace leaves with the Electron release after cutover. The capability probe and legacy branch, the legacy RPC stubs and the Electron legacy-name acceptance leave in the post-cutover cleanup commit. No new permanent versioned business mechanism was added.
+
+## 13. Production non-mutation
+
+No migration, Edge deployment, storage write, bucket change, role change, enforcement change, backfill, portal Save/Submit, file selection, merge or Electron publication was performed. Every production query was a SELECT (including the two definition reads used to build the harness fixtures). Responsibility enforcement remains off. The finetune worktree (`de55b8b8`) is untouched. The Electron candidate workflow was dispatched with `--publish never`; the three pull requests were opened, not merged.
+
+## 14. Cleanup
+
+Only processes started for this work are stopped: the temporary PostgreSQL 16 and 17 instances (ports 55416, 55417) and the preview servers. Other worktrees and the `ind641-pg` instances are untouched.

@@ -85,4 +85,4 @@ The capability probe is not a safety mechanism. Every row of the "existing clien
 
 None of them stores or derives business truth: the database (reservations, ledger, designation head) is the only source.
 | Product 262 Electron pilot workspace | The 262 acceptance flow that already exists | Electron release makes the shared QC Register the only surface | Removed in the Electron release that follows the cutover |
-| Approver-only byte check while frozen | Stop any early boundary crossing | Freeze lifted | Leaves with the freeze objects in Stage 3 |
+| Byte-check exception for Product 262's backfilled copy (approver only) and the two run-row freeze triggers | Stop any early boundary crossing and any portal run starting mid-cutover | Freeze lifted | Leave with the freeze objects in Stage 3 |
