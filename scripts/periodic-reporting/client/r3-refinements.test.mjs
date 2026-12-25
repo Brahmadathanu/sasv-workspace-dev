@@ -101,6 +101,7 @@ test("priority matrix: RM and PM carry quantities only from the on-demand requir
   assert.deepEqual(m.rows[1].cells.slice(6), ["30", "—", "—", "—"], "a review state shows only the gross requirement; the rest is a dash, never zero");
   assert.match(m.rows[2].cells[1], /\(provisional\)/); assert.equal(m.rows[2].provisional, true);
   assert.deepEqual(pm.rows[1].cells.slice(6), ["—", "—", "—", "—"], "not in the procurement plan: no quantity");
+  assert.match(m.rows[0].compact, /on open indents · [^·]*still to procure/, "the compact line names the indent cover and the additional procurement separately");
   assert.match(m.rows[1].compact, /requirement under review/); assert.match(pm.rows[1].compact, /not in the procurement plan/);
   assert.match(m.note, /procurement plan for December 2026, stock as of/); assert.match(m.note, /not added/);
   assert.equal(m.rows[0].qty.queue.uncovered, 20, "the queue basis is carried separately and never added to the requirement");

@@ -33,7 +33,7 @@ export function matrixModel(pv) {
         cells: [fmtInt(i.rank), i.q?.state === "PROVISIONAL" ? `${i.name} (provisional)` : i.name, i.uom || "mixed", fmtInt(i.affected), fmtInt(i.deficit), fmtInt(i.competing),
           ...(hasQty ? [q(i.q?.gross), q(i.q?.stock), q(i.q?.open), q(i.q?.net)] : [])],
         // the compact line: batch causes first, then the quantities if the server supplied them
-        compact: `${fmtInt(i.affected)} batch${i.affected === 1 ? "" : "es"} · ${fmtInt(i.deficit)} deficit · ${fmtInt(i.competing)} competing${i.q?.net !== null && i.q?.net !== undefined ? ` · ${fmtQty(i.q.net)}${i.uom ? ` ${i.uom}` : ""} to procure${i.q.state === "PROVISIONAL" ? " (provisional)" : ""}` : i.q && QTY_STATES[i.q.state] ? ` · ${QTY_STATES[i.q.state]}` : ""}`,
+        compact: `${fmtInt(i.affected)} batch${i.affected === 1 ? "" : "es"} · ${fmtInt(i.deficit)} deficit · ${fmtInt(i.competing)} competing${i.q?.net !== null && i.q?.net !== undefined ? `${i.q.open ? ` · ${fmtQty(i.q.open)}${i.uom ? ` ${i.uom}` : ""} on open indents` : ""} · ${fmtQty(i.q.net)}${i.uom ? ` ${i.uom}` : ""} still to procure${i.q.state === "PROVISIONAL" ? " (provisional)" : ""}` : i.q && QTY_STATES[i.q.state] ? ` · ${QTY_STATES[i.q.state]}` : ""}`,
         qty: i.q || null })),
       note: hasQty ? qtyNote(qs, k.items) : (qs?.note || NO_QTY) });
   }
