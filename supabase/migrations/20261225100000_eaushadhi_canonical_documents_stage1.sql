@@ -1096,6 +1096,11 @@ begin
     return jsonb_build_object('reservation_id',r.reservation_id,'integrity_status',r.integrity_status,
       'document_asset_id',r.document_asset_id,'already_checked',true,'verified_sha256',r.verified_sha256,
       'verified_size_bytes',r.verified_size_bytes); end if;
+  -- Cutover freeze: the byte check is the one operation that must stay possible while the freeze is active (it is the owner-supervised acceptance step),
+  -- but only for an approved product copy and only by an approver. No other check can exist yet: reservations cannot be created while frozen.
+  if coalesce((select f.frozen from regulatory.eaushadhi_canonical_freeze f), false)
+     and not (r.document_kind = 'APPROVED_PRODUCT_COPY' and coalesce(regulatory.eaushadhi_has_role_v1(p_actor, 'APPROVER'), false)) then
+    raise exception using errcode='55000', message='CANONICAL_FREEZE_ACTIVE: during the switch-over only an approver may check the approved product copy; please try again shortly'; end if;
   if p_object_id is distinct from r.storage_object_id then
     raise exception 'object id differs from registered object' using errcode='40001'; end if;
   select (o.metadata->>'size')::bigint, o.version into v_obj_size, v_obj_version

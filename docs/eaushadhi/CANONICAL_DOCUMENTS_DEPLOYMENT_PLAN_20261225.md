@@ -1,4 +1,6 @@
-# Coordinated Stage 1 deployment, Stage 2 client switch and rollback boundary (2026-12-25, revision 2)
+# Coordinated Stage 1 deployment, Stage 2 client switch and rollback boundary (2026-12-25, revision 3)
+
+> Supporting document. The single authoritative current status is `CANONICAL_DOCUMENTS_CONSOLIDATED_RECEIPT_20261225.md`; if the two ever differ, the receipt wins.
 
 **No step below is authorised.** Each numbered step needs its own explicit approval; the 30-minute figure is a target for the freeze, never a reason to skip a checkpoint.
 
@@ -25,7 +27,7 @@ The planned commit point is (b) for 262. Boundaries (a) and (c) can occur earlie
 
 Pre-existing reservations: the migration's pre-flight **aborts** if any reservation is still `RESERVED` (a flow mid-way); production holds none (read-only check 2026-12-25: one `REGISTERED/VERIFIED_BYTES` report reservation). Registrations of earlier reservations cannot happen because none are open.
 
-**Left open on purpose (the selective lift for the owner-supervised 262 acceptance):** reading everything, and the Edge verifier → `rpc_eaushadhi_qc_report_record_byte_check_v1`. The migration backfills the existing approved copy of 262 as a `REGISTERED / UNVERIFIED_BYTES` reservation, so the acceptance operation needs **no new reservation or upload**: the owner presses "Verify document" on the 262 Documents card (new web client) which calls the Edge verifier. Nothing else is needed, so nothing else is opened.
+**Left open on purpose, and narrowed (the selective lift for the owner-supervised 262 acceptance):** reading everything, and the Edge verifier → `rpc_eaushadhi_qc_report_record_byte_check_v1`, **which while the freeze is active records only an approved product copy and only for an approver** (`APPROVER` role grant; production holds two active grants, read-only check 2026-12-25). Anyone else, or a stability report, is refused with `CANONICAL_FREEZE_ACTIVE` and nothing changes (rehearsed in the preservation script: refused attempt leaves the copy `UNVERIFIED_BYTES`). Because reservations cannot be created while frozen, the only record that can exist for the verifier to check is Product 262's backfilled approved copy, so the exception is selective by construction and by role. The migration backfills the existing approved copy of 262 as a `REGISTERED / UNVERIFIED_BYTES` reservation, so the acceptance operation needs **no new reservation or upload**: the owner presses "Verify document" on the 262 Documents card (new web client) which calls the Edge verifier. Nothing else is needed, so nothing else is opened.
 
 **Verified at three points:** (1) after the migration, `select regulatory.eaushadhi_canonical_freeze_state_v1()` shows `frozen: true`, and a read-only call of a gated RPC with an unusable argument returns `CANONICAL_FREEZE_ACTIVE` (proof the gate is live, nothing is created); (2) the Documents card reads `canonical_freeze` from `rpc_eaushadhi_document_state_v1` and shows a plain "document system is being switched over" notice instead of a raw error; (3) before the lift, the six rollback-boundary facts are re-queried read-only (no new preparation/identity/designation/reservation; one approved-copy reservation, verified).
 
@@ -72,3 +74,22 @@ Consequences: **deploy order is SQL first, Edge second** (S0→S1→S3, never th
 
 ## 6. Pre-conditions to complete before step 1
 Audit report; hosted Linux PG16/17 green at the exact head (including rollback rehearsal and preservation); Stage 2 web client built, contract-tested and read-only checked; owner decisions recorded (Electron release, jpg/png, deployment lock); separate approvals for the migration, the Edge deployment, the freeze lift, and the later bucket change.
+
+## 7. The exact boundary-crossing operation, and the interval before the freeze is lifted
+
+**First crossing (planned):** the Edge function `eaushadhi-qc-report-verify` calls `rpc_eaushadhi_qc_report_record_byte_check_v1` on the backfilled approved-copy reservation of Product 262, moving it from `UNVERIFIED_BYTES` to `VERIFIED_BYTES` (or `BYTES_MISMATCH`). That single call changes the asset row (`SOURCE → VERIFIED`) and appends one event, which is exactly what `ROLLBACK_REFUSED: an approved copy has been verified` detects. Nothing else in the planned flow can cross earlier: every other boundary-(a) operation is closed by the database freeze, and boundary (c) by the deployment lock.
+
+**Interval between the byte check and the lift.** After the check the rollback is already refused (the boundary is crossed), so a concurrent client cannot "use" the interval to do something the rollback would have protected: nothing is left to protect. The freeze nevertheless stays on until the owner lifts it, so the interval is still read-only for everything except further approver byte checks (none can exist). The lift is `service_role` only, needs a note of at least 10 characters, is refused while any approved copy awaits verification (authoritative server evidence, never a client report), and cannot be undone. A client that reports success does not lift anything.
+
+**Stale sessions and old clients.** A stale PWA or an old Electron worker meets the same database gates as any client (see the matrix in the Stage 2 contract); none has a way around a trigger or a gate. Outstanding reservations: the migration aborts if any is `RESERVED`. Background operations: portal-run arming is gated; Product Details and Composition runs write neither documents nor preparations and cannot cross a rollback boundary.
+
+## 8. Roll-forward procedure (after the boundary)
+
+1. **Do not run the rollback script** (it refuses by itself). Keep the freeze on; it costs nothing and blocks only document and QC mutations with a plain message.
+2. Classify the defect: **client only** → redeploy the previous or fixed web build (cache refresh); **Edge only** → redeploy the fixed function, or the retained v3 source (fixture) — v3 works on the new SQL (state S1) but cannot verify new-naming reports; **SQL** → a new forward migration (never an edit), rehearsed on PG16/17 with the preservation and regression suites, applied only with a fresh approval; **data** → corrected through the existing RPCs so the append-only ledgers keep the history.
+3. Re-run the read-only checkpoints (freeze state, document state of 262, readiness view fingerprint) before lifting.
+4. Lift only after the fix is verified and the owner approves.
+
+## 9. File-format and bucket audit (read-only, 2026-12-25)
+
+Bucket `eaushadhi-evidence` today: limit 20 MiB, MIME PDF/JPEG/PNG. Contents: **2 objects, both `application/pdf`, 904,982 and 1,723,549 bytes** (both below 2 MiB). `document_asset`: one approved copy and one stability report, both PDF, both active. There is no support-document table in the database, and the only storage policies naming the bucket are this module's four (`eaushadhi_evidence_select/insert/update/delete`). **No existing legitimate evidence is invalidated by restricting the bucket to PDF and 2 MiB.** Recommended canonical resolution: apply the restriction in the same change window as the migration (after step 6, never before: a restriction before the byte check adds a second failure mode to the acceptance step), and keep JPEG/PNG out of the canonical flow. No exception was found. The restriction is a separate approval; nothing was changed.

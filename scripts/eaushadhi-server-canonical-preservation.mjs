@@ -102,9 +102,16 @@ eq('the migration leaves the write freeze active', kv(`select (regulatory.eausha
 const liftEarly = psql(url, ['-At', '-c', `select regulatory.eaushadhi_canonical_freeze_lift_v1('premature lift attempt in the rehearsal')`]);
 if (liftEarly.status === 0 || !/FREEZE_LIFT_REFUSED/.test(liftEarly.stderr || '')) fail('the freeze lift was NOT refused while an approved copy awaits byte verification');
 else console.log('ok   the freeze lift is refused while the approved copy awaits byte verification');
+// who may record the byte check while frozen: an approver only. A holder of the document-editor responsibility without the approver role is refused, and nothing changes.
+psql(url, ['-c', `insert into auth.users(id) values ('00000000-0000-4000-8000-0000000000e1'), ('00000000-0000-4000-8000-0000000000e2') on conflict do nothing`]);
+psql(url, ['-c', `insert into regulatory.eaushadhi_role_grant(user_id, role, granted_by) values ('00000000-0000-4000-8000-0000000000e1', 'APPROVER', null)`]);
+const refusedNonApprover = psql(url, ['-At', '-c', `select regulatory.eaushadhi_qc_report_record_byte_check_v1('${resv}'::uuid, '00000000-0000-4000-8000-0000000000e2'::uuid, '${asset[3]}'::uuid, '${asset[4]}', '${asset[2]}', ${asset[1]}, true)`]);
+if (refusedNonApprover.status === 0 || !/CANONICAL_FREEZE_ACTIVE/.test(refusedNonApprover.stderr || '')) fail('a non-approver could record the approved-copy byte check while the freeze was active');
+else console.log('ok   a non-approver cannot record the byte check while the freeze is active');
+eq('...and the refused attempt left the copy unverified', kv(`select integrity_status from regulatory.eaushadhi_qc_report_reservation where reservation_id = '${resv}'`), 'UNVERIFIED_BYTES');
 const rc = psql(url, ['-At', '-c', `select regulatory.eaushadhi_qc_report_record_byte_check_v1('${resv}'::uuid, '00000000-0000-4000-8000-0000000000e1'::uuid, '${asset[3]}'::uuid, '${asset[4]}', '${asset[2]}', ${asset[1]}, true)->>'integrity_status'`]);
 if (rc.status !== 0) fail('byte check rehearsal: ' + rc.stderr);
-else console.log('ok   the owner-supervised byte verification works while the freeze is active (it is the one ungated operation)');
+else console.log('ok   the owner-supervised byte verification (an approver) works while the freeze is active');
 const liftOk = psql(url, ['-At', '-c', `select regulatory.eaushadhi_canonical_freeze_lift_v1('rehearsal acceptance: approved copy verified')->>'frozen'`]);
 if (liftOk.status !== 0 || (liftOk.stdout || '').trim() !== 'false') fail('the freeze could not be lifted after the byte verification: ' + (liftOk.stderr || ''));
 else console.log('ok   the freeze lifts exactly once, after the byte verification');
