@@ -1,4 +1,4 @@
-# Canonical documents — consolidated receipt (revision 3): Stage 1 server and complete Stage 2 client (2026-12-25)
+# Canonical documents — consolidated receipt (revision 4): Stage 1 server and complete Stage 2 client (2026-12-25)
 
 > **This is the one authoritative current status of the canonical-documents workstream.** The Stage 1 receipt, the deployment plan and the Stage 2 contract are supporting documents and audit evidence; where they differ from this receipt, this receipt wins. Older receipts (native-preparation, support-document-read, WP closures) are historical audit evidence only.
 
@@ -8,8 +8,8 @@ Nothing in this receipt has been merged, applied to production, deployed or publ
 
 | Order | Pull request | Branch | Code head (documents-only commits may follow) | Reconciliation with `origin/main` |
 |---|---|---|---|---|
-| 1 | **#683** server | `claude/eaushadhi-canonical-documents-server` | `bd819cb5e4de830b3044af88b35f208f9d097ce7` | `main` is still `9e241a0e`; branch is 10 ahead, 0 behind. No conflict possible. Commits after the code head are documents only (`git diff bd819cb5 HEAD --stat -- supabase scripts` is empty). |
-| 2 | **#685** client (web + Electron worker, carries R9–R20) | `claude/eaushadhi-canonical-documents-client` | `8fdb141532dbed452a88ee25f77bd902b7ef0f84` | Cut from the R9–R20 tip; `main` had 32 newer commits. Merged `origin/main` in `e125ff0a`; the only conflict was `CHANGELOG_DECISIONS.md` (both entries kept). No unrelated accepted change was altered. The branch includes R9–R20 because that lineage was never pushed or merged. |
+| 1 | **#683** server | `claude/eaushadhi-canonical-documents-server` | `dbf0a87908685584a8303fd278fb7d882b115d8f` | `main` is still `9e241a0e`; branch is 10 ahead, 0 behind. No conflict possible. Commits after the code head are documents only (`git diff bd819cb5 HEAD --stat -- supabase scripts` is empty). |
+| 2 | **#685** client (web + Electron worker, carries R9–R20) | `claude/eaushadhi-canonical-documents-client` | `61ae5a4a3823aa024a44e01f9ccc3317cbaf2811` | Cut from the R9–R20 tip; `main` had 32 newer commits. Merged `origin/main` in `e125ff0a`; the only conflict was `CHANGELOG_DECISIONS.md` (both entries kept). No unrelated accepted change was altered. The branch includes R9–R20 because that lineage was never pushed or merged. |
 | 3 | **#684** specification | `claude/eaushadhi-canonical-documents-plan-review` | `7370d39f` (this corrects the earlier recorded `2a522345`; that was revision 7 before the status pointer was added) | `main` unchanged; documents only. |
 | — | held R9–R20 lineage | `claude/eaushadhi-live-finetune` | `de55b8b8`, untouched, unpushed | — |
 
@@ -23,9 +23,9 @@ Client commits on top of R9–R20: `4b3019eb` documents web, `f9808b2d` Electron
 
 ## 2. Fingerprints
 
-- Migration `supabase/migrations/20261225100000_eaushadhi_canonical_documents_stage1.sql`: SHA-256 `9fadebde13d722bd762bbda90d3d4c04584ebd489e03647681bd6ddf3284cc83` (revision 3: the byte-check exception is narrowed to Product 262's backfilled copy, and freeze triggers refuse new Product Details and Composition run rows). It is unapplied everywhere: production ledger head is `20261224150000`, `origin/main` is still `9e241a0e`, and no other branch carries a `2026122[5-9]` migration. Correcting it in place was therefore allowed.
-- Rollback `docs/eaushadhi/canonical-documents-rollback/rollback_stage1_pre_data_only.sql`: SHA-256 `0ccd667d5a2215b5a2278c77a269682e91a2131c65e355fc336350010e48e769` (regenerated: it now also drops the two freeze triggers; rehearsal proves exact pre-image restoration).
-- Acceptance suites: 24 (168 assertions, K11a/K11b new) and 25 (36). Full regression 1044 assertions.
+- Migration `supabase/migrations/20261225100000_eaushadhi_canonical_documents_stage1.sql`: SHA-256 `89113a7e93d969ee42f7d1b7b9b9bbef4153bf5a80a4bc2c65a8c9148f241585` (revision 4: the lift now positively requires the verified Product 262 acceptance copy; one shared check-eligibility rule; earlier in revision 3 the byte-check exception was narrowed to Product 262's backfilled copy and freeze triggers refuse new Product Details and Composition run rows; previous SHA `9fadebde…`). It is unapplied everywhere: production ledger head is `20261224150000`, `origin/main` is still `9e241a0e`, and no other branch carries a `2026122[5-9]` migration. Correcting it in place was therefore allowed.
+- Rollback `docs/eaushadhi/canonical-documents-rollback/rollback_stage1_pre_data_only.sql`: SHA-256 `536bf7a1e1e98ab02bb76c4630818122fdaded543829e8732e9bdb10b22241d7` (regenerated twice since `0ccd667d…`: it drops the two freeze triggers and the two new functions; rehearsal proves exact pre-image restoration).
+- Acceptance suites: 24 (181 assertions: K11a/K11b, K12a–K12j, K12c2/c3) and 25 (36). Full regression 1057 assertions.
 - Edge verifier source on this branch: SHA-256 `b5b4bf2c42d9eaddd11a790a1288abb61e7ee35b95aa0a3860152c8b2ebddf24` (one verifier for both document kinds). It differs from the currently deployed v3 source (`2509399bba08f5957e4c…`, which is what `main` holds); v3 is retained as a fixture and works on the new SQL (state S1).
 - Drift guard (strict where `supabase_migrations` exists): 18 function bodies by `md5(pg_get_functiondef)` plus the readiness view `32b5b709be580feb9397ade7ceb450fd` (production). Production values confirmed read-only this session: view `32b5b709…`, worklist `b103621ac673cf65e985190fea021baa`.
 
@@ -35,7 +35,7 @@ Client commits on top of R9–R20: `4b3019eb` documents web, `f9808b2d` Electron
 
 ## 4. Evidence
 
-- Regression, sequential, PG16 then PG17, at the final code head: 34 suites, **1044 assertions, 0 failures** on both.
+- Regression, sequential, PG16 then PG17, at the final code head `dbf0a879`: 34 suites, **1057 assertions, 0 failures** on both. Rollback rehearsal, preservation and the integration harness (34 checks) pass on both versions; the committed rollback script equals the regenerated one on PG17.
 - Canonical preservation (Product 262 evidence, separate approved-copy fingerprint, freeze lifecycle, unchanged readiness for existing data): PASS on PG16 and PG17.
 - Rollback and re-application rehearsal: forward migration with the strict guard; six refusal scenarios leave no trace; rollback gives exact pre-image equality (catalog, ACLs, views, rows, storage, ledger); a second rollback is refused; re-application equals the first; a second rollback is exact again. PASS on PG16 and PG17; the committed script equals the generated one.
 - Edge tests: 14/14 (including S1: old Edge on the new target shape works; S2: new Edge on a legacy target returns 409 and downloads nothing).
@@ -105,6 +105,8 @@ Client commits on top of R9–R20: `4b3019eb` documents web, `f9808b2d` Electron
 6. *Lift the freeze* (service role, acceptance note). Then the first real mutations: use **one** product the owner really needs (for example the first Classical product to be set to N/A) as the acceptance case. These are real records, reversible through reopen, never bulk.
 7. *Only afterwards* the separate bucket restriction approval (§9).
 
+**Failed byte check on the acceptance copy (controlled roll-forward, no bypass).** If the single check of Product 262's approved copy comes back as a mismatch, the reservation is `BYTES_MISMATCH`, the asset `FAILED` and the copy is no longer current; the rollback script refuses (the boundary is crossed) and `eaushadhi_canonical_freeze_lift_v1` refuses too, because it now requires the positive verification of exactly that copy (revision 4; before this correction a failed check removed the copy from the "still awaiting" test and would have allowed the lift). The system stays in its paused, read-only state, which is safe. Recovery is a reviewed forward migration written only if it happens and approved by the owner: after the stored object and the cause are established by read-only checks, it restores that one reservation, asset and product-document row to their pre-check state with an audit event so that the check can be run again, or replaces the file through a reviewed reservation. The lift function is never edited to accept a failed copy, and there is no general-purpose override. This path is documented, not rehearsed against production.
+
 ## 8. Remaining limitations and open items
 
 1. The integration harness is not the hosted stack (§7); a hosted-environment rehearsal is unavailable without paid infrastructure.
@@ -167,3 +169,24 @@ No migration, Edge deployment, storage write, bucket change, role change, enforc
 One untracked local folder, `dist-ea-stage2-candidate` in the client worktree (the unsigned local Electron build), could not be deleted: Windows reports a file inside it as in use, no process of mine holds it, and I did not terminate anything else. It is untracked and uncommitted; delete it with `Remove-Item -Recurse -Force D:\claude-sessions\sasv-wt-ea-client\dist-ea-stage2-candidate` once the lock clears (a restart will do).
 
 Only processes started for this work are stopped: the temporary PostgreSQL 16 and 17 instances (ports 55416, 55417) and the preview servers. Other worktrees and the `ind641-pg` instances are untouched.
+
+## 15. Independent-review correction pass (revision 4): disposition of every finding
+
+| Finding | Disposition |
+|---|---|
+| **A. Freeze lift accepted a failed check** | **Fixed.** New `regulatory.eaushadhi_canonical_acceptance_verified_v1()` is the positive acceptance predicate: exactly one backfilled Product 262 approved-copy reservation, `REGISTERED` and `VERIFIED_BYTES`, with a `BYTES_VERIFIED` event and no mismatch event, verified digest equal to the claimed and the asset digest, size agreeing with storage, asset `VERIFIED`/active with matching bucket, path and integrity metadata, still the current document of product 262, and the storage object id, version and size unchanged. The lift calls it first (the old "awaiting" test is kept as a second guard). Suite 24: missing (K12a), another product's copy (K12b/b2), unchecked (K12c), failed (K12d/e/f), changed digest (K12h), replaced object (K12i), non-current copy (K12j) all refuse; the exact verified copy lifts (K12g, K12); second lift refused (K13). Preservation: a failed check on the real copy refuses the lift and leaves the copy untouched; two simultaneous lifts give one success and one `FREEZE_NOT_ACTIVE`. Recovery path: §7. |
+| Stale comments calling the recorder ungated | **Fixed** in the migration, the preservation script and this receipt. |
+| **B. Support documents during the freeze** | **Rehearsed** in the rollback script: re-apply, register and byte-check a support document for another product while frozen, then roll back. The rollback succeeds, the support document, its link and its `VERIFIED` state are byte-identical afterwards, and the catalog equals the pre-image. |
+| **B. Two production RPCs only in harness fixtures** | **Reconciled without touching applied history.** They are in the production ledger history with no repository file, so a migration would create a duplicate active definition. One verbatim copy now lives in `supabase/tests/eaushadhi/fixtures/production_unversioned_rpcs_20261225.sql` (read from production with SELECT; md5 `7b32f142…`, `47b8faac…`, `11c90634…` asserted when loaded) and the harness loads that file instead of keeping a private copy. A repository migration is needed only if their behaviour is ever changed. |
+| **C1. Check controls vs the narrowed exception** | **Fixed.** The server now says who may check what: `regulatory.eaushadhi_canonical_check_allowed_v1` is the one rule, used by the recorder and returned by the document state as `can_check` on the approved copy and on each study's latest report. The screens draw "Check file" only when `can_check` is true; the old client assumption "checking is never frozen" is gone. Suite 24 K12c2/c3. |
+| **C2. Paused state during cutover** | **Fixed.** While the freeze is active the QC Register is read-only with one status line: no save, verify, reopen, add-study, designate, choose-report or check actions, and inputs are disabled. The approved-copy card keeps its own upload pause note and shows the check only when the server allows it. |
+| **C3. Designation reason** | **Fixed.** Choosing a portal-entry study opens a short panel with a required reason (at least 10 characters, same as the other reasoned actions); the generic default is gone and the API refuses a short reason. |
+| **C4. Unsaved study changes** | **Fixed.** Selecting another study or adding one asks first (the app's own confirm dialog); product switching, going back and closing the page use the existing leave-protection, which now includes the QC Register. |
+| **C5. Laboratory lookup** | **Fixed.** A failed lookup says so and offers Try again; an empty list says no laboratories are set up; an already saved laboratory stays visible. |
+| **C6. Byte-check outcome** | **Fixed.** A failed or unfinished check is shown as a failure (error toast, no success toast), the evidence state is re-read, and an upload whose check did not verify no longer reports success. |
+| **D. PEC guard** | Unchanged: only `electron/eaushadhi-worker/` is exempt; every other `electron/` path and the package files stay protected. |
+| **E. R-REG, R-DATE** | Recorded as the working positions, pending the owner: R-REG remains an open verification requirement (portal behaviour is not statutory evidence); R-DATE: evidence-backed dates are kept and no automatic adjustment exists. |
+
+**Browser coverage for these corrections** (desktop, tablet, phone, no horizontal overflow): `eaushadhi-client-qc-register-browser.mjs` now also proves the designation reason, the unsaved-change prompts (Keep editing and Discard), laboratory failure/recovery/empty, the failed byte-check outcome and the paused state. The mock server in that test proves client behaviour only; the server rules are proven by suite 24.
+
+**Integration boundary is unchanged:** the 34-check harness runs the migrated database and the real Edge and client code against emulated PostgREST, Storage and JWTs. It is not hosted Supabase acceptance.
