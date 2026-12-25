@@ -9,7 +9,6 @@ export const PORTAL_DISEASES_MAX = 100;
 export const STANDARD_WORDING = Object.freeze({
   fldClassNotes: "Classification checked against the licensed product record and the portal's lists.",
   fldReviewNotes: "Product details checked against the approved product copy.",
-  fldPortalDiseasesReason: "Portal text adapted from the approved Diseases / Conditions to meet portal limits.",
   fldPortalRemarks: "Product details submitted as per the approved product copy.",
 });
 
@@ -243,29 +242,6 @@ function termPills(box, terms) {
   render();
 }
 
-// ---- optional notes stay folded until asked for ----------------------------------------------------------------
-function optionalNote(box) {
-  const field = box?.closest(".form-field");
-  if (!field || field.dataset.note === "true") return;
-  field.dataset.note = "true";
-  if (opened.has(box.id)) return;
-  field.classList.add("ea-note-closed");
-  const toggle = el("button", "ea-note-toggle", box.value.trim() ? "Show note" : "Add note (optional)");
-  toggle.type = "button";
-  toggle.addEventListener("click", (event) => {
-    event.stopPropagation();
-    opened.add(box.id);
-    field.classList.remove("ea-note-closed");
-    toggle.remove();
-    if (!box.value.trim() && !box.disabled && !box.readOnly && box.dataset.wording === "allowed") {
-      box.value = STANDARD_WORDING[box.id] || "";
-      fire(box);
-    }
-    box.focus();
-  });
-  field.prepend(toggle);
-}
-
 function portalCounter(host) {
   const box = host.querySelector("#fldPortalDiseases");
   if (!box || box.dataset.counter === "true") return;
@@ -277,6 +253,54 @@ function portalCounter(host) {
     counter.classList.toggle("is-over", length > PORTAL_DISEASES_MAX);
   };
   box.after(counter);
+  box.addEventListener("input", sync);
+  sync();
+}
+
+// ---- portal text: built from the Diseases text, saved only by its own buttons -------------------------------
+/** The portal takes plain letters and at most 100 characters: accents are dropped and only whole entries are kept. */
+export function toPortalText(text) {
+  const entries = String(text || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .split(/[,;\n]+/).map((t) => t.replace(/[^A-Za-z0-9 :/@.'-]/g, "").trim()).filter(Boolean);
+  let out = "";
+  let omitted = 0;
+  for (const entry of entries) {
+    const next = out ? `${out}, ${entry}` : entry;
+    if (next.length <= PORTAL_DISEASES_MAX && !omitted) out = next;
+    else omitted += 1;
+  }
+  return { text: out, omitted };
+}
+
+function portalText(details, saved) {
+  const source = details.querySelector("#fldDiseases");
+  const box = details.querySelector("#fldPortalDiseases");
+  if (!box || box.dataset.linked === "true") return;
+  box.dataset.linked = "true";
+  const note = el("span", "ea-fact ea-fact--warn");
+  box.after(note);
+  const draftButton = details.querySelector("#btnSavePortalDiseases")?.closest(".ea-btn-wrap");
+  const sync = () => {
+    const { omitted } = toPortalText(source?.value);
+    note.textContent = omitted ? `${omitted} left out to fit ${PORTAL_DISEASES_MAX} characters` : "";
+    note.hidden = !omitted;
+    // "Save draft" is offered only when there is something that is not yet saved
+    if (draftButton) draftButton.hidden = !box.value.trim() || box.value.trim() === saved.trim();
+  };
+  let auto = toPortalText(source?.value).text;
+  const fill = () => {
+    const next = toPortalText(source.value).text;
+    if (!box.readOnly && !box.disabled && (!box.value.trim() || box.value === auto) && box.value !== next) {
+      box.value = next;
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    auto = next;
+    sync();
+  };
+  if (source) {
+    source.addEventListener("input", fill);
+    if (!box.value.trim() && source.value.trim()) fill();
+  }
   box.addEventListener("input", sync);
   sync();
 }
@@ -294,7 +318,10 @@ function actionButtons(host, notify) {
   for (const button of host.querySelectorAll(".ux6-section-actions .action-row button")) {
     if (button.dataset.enhanced === "true") continue;
     button.dataset.enhanced = "true";
-    const name = button.textContent.trim();
+    const name = { btnVerifyPortalDiseases: "Approve", btnSavePortalDiseases: "Save draft" }[button.id] || button.textContent.trim();
+    // the reason is on the button itself; no second line is added under it
+    button.dataset.reasonElsewhere = "true";
+    for (const line of button.parentElement.querySelectorAll(".why-disabled")) line.remove();
     button.textContent = "";
     button.insertAdjacentHTML("afterbegin", `<svg class="ea-btn-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${ICONS[iconFor(button.id)]}</svg>`);
     button.append(el("span", "ea-btn-text", name));
@@ -369,17 +396,16 @@ export function refreshQuickButtons({ details, actions, states = [] }) {
   details.prepend(bar);
 }
 
-export function enhanceProductDetails({ details, actions, productId, states = [], terms = [], notify = () => {} }) {
+export function enhanceProductDetails({ details, actions, productId, states = [], terms = [], savedPortalText = "", notify = () => {} }) {
   if (!details?.querySelector || typeof document === "undefined") return;
   forgetIfOtherProduct(productId);
   details.classList.add("ea-enhanced");
   details.querySelectorAll("select").forEach(searchableSelect);
   suggestInput(details.querySelector("#fldTitle"), COMPOSITION_TITLES);
   termPills(details.querySelector("#fldDiseases"), terms);
-  optionalNote(details.querySelector("#fldClassNotes"));
-  optionalNote(details.querySelector("#fldReviewNotes"));
   portalCounter(details);
   actionButtons(details, notify);
+  portalText(details, savedPortalText);
   refreshQuickButtons({ details, actions, states });
 }
 

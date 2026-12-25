@@ -5,7 +5,7 @@ import { showToast } from "./toast.js";
 import { createProgrammeUi } from "./eaushadhi-programme-ui.js";
 import { createDocumentApi, describeApprovedCopy, validateDocumentFile, TONE_CLASS } from "./eaushadhi-documents.js";
 import { createStabilityReportUi } from "./eaushadhi-documents-ui.js";
-import { enhancePharmActions, enhanceProductDetails, refreshQuickButtons, PORTAL_DISEASES_MAX, STANDARD_WORDING } from "./eaushadhi-details-enhance.js";
+import { enhancePharmActions, enhanceProductDetails, refreshQuickButtons, PORTAL_DISEASES_MAX, STANDARD_WORDING, toPortalText } from "./eaushadhi-details-enhance.js";
 import { createQcRegisterApi } from "./eaushadhi-qc-register.js";
 import { createQcRegisterUi } from "./eaushadhi-qc-register-ui.js";
 import {
@@ -674,13 +674,8 @@ function setHintEl(id, text) {
 }
 
 function syncPortalFieldsUi() {
-  const button = $("btnSavePortalFields");
-  if (!button) return;
-  const reason = portalFieldsSaveReason(state.portalFieldsDraft, portalFieldsEditable());
-  button.dataset.forceDisabled = reason ? "true" : "false";
-  button.disabled = Boolean(reason) || !canWrite() || state.busy;
-  if (reason) button.title = reason;
-  else button.removeAttribute("title");
+  // Portal dossier fields have no verify action; autosave status only.
+  if (state.portalFieldsSaveStatus === "saved") $("portalFieldsPending")?.remove();
 }
 
 function portalFieldsEditable() {
@@ -767,12 +762,10 @@ function newPortalTextDraft(row) {
   const fresh = portalTextDraftFromRow(row);
   return {
     ...fresh,
-    editableText: portalTextEditableValue(fresh),
+    editableText: portalTextEditableValue(fresh) || toPortalText(fresh.canonicalText).text,
     reason:
       safeText(fresh.portalReviewNotes) ||
-      (portalTextReasonRequired()
-        ? DEFAULT_IN_PROGRESS_PORTAL_REASON
-        : (fresh.portalReviewStatus || "PENDING") === "PENDING" ? STANDARD_WORDING.fldPortalDiseasesReason : ""),
+      (portalTextReasonRequired() ? DEFAULT_IN_PROGRESS_PORTAL_REASON : ""),
   };
 }
 
@@ -1783,7 +1776,12 @@ function renderOverview() {
  * saves nothing; it is written with the next save or approval of that card.
  */
 function applyStandardWording(draft, baseline, key, wording, allowed) {
-  if (!allowed || !draft || safeText(draft[key]) || safeText(baseline?.[key])) return;
+  const written = (value) => {
+    const text = safeText(value);
+    const machine = text.startsWith("Organisational e-Aushadhi prefill") && !text.includes("\n");
+    return text && !machine;
+  };
+  if (!allowed || !draft || written(draft[key]) || written(baseline?.[key])) return;
   draft[key] = wording;
   if (baseline) baseline[key] = wording;
 }
@@ -1847,7 +1845,7 @@ function detailsCardStates() {
     stage("e-Aushadhi Portal Text", portalStatus, Boolean(safeText(state.portalTextRow?.selected_portal_text))),
     safeText(fields.remarks) && safeText(fields.portal_shelfmonth_route)
       ? card("Portal entry fields", "done", "Saved")
-      : card("Portal entry fields", "todo", "Not saved"),
+      : card("Portal entry fields", "todo", "Saves on approval"),
     stage("Controlled declarations", review.review_status, answered),
   ];
 }
@@ -1883,6 +1881,16 @@ function paintStageChip(autosaveId) {
   if (chipEl) chipEl.textContent = humanStatus(status);
 }
 
+/** The portal entry fields have no approval of their own, so values not yet saved go in with any approval on the tab. */
+async function savePendingPortalFields() {
+  if (!portalFieldsEditable() || safeText(state.dossierPortalFields?.portal_shelfmonth_route)) return;
+  try {
+    await persistPortalFields();
+  } catch (err) {
+    handleAutosaveError(err, "portalFields"); // the approval itself still goes ahead
+  }
+}
+
 function paintQuickButtons() {
   refreshQuickButtons({ details: $("tab-details"), actions: $("tab-actions"), states: detailsCardStates() });
 }
@@ -1908,6 +1916,7 @@ function decorateDetails() {
     productId: state.selectedProductId,
     states: detailsCardStates(),
     terms: state.indicationTerms || [],
+    savedPortalText: state.portalTextRow?.selected_portal_text || "",
     notify: (message) => showToast(message, "info", 5200),
   });
   void loadIndicationTerms();
@@ -1920,25 +1929,6 @@ function decorateActions() {
     notify: (message) => showToast(message, "info", 5200),
   });
   paintQuickButtons();
-}
-
-/** Why the portal entry fields cannot be saved just now; empty when they can. */
-function portalFieldsSaveReason(draft, editable) {
-  if (!editable) return "These fields are locked.";
-  if (!safeText(draft?.remarks)) return "Enter the portal remarks first.";
-  if (!safeText(draft?.portalShelfmonthRoute)) return "Choose the shelf-life route first.";
-  const saved = state.dossierPortalFields || {};
-  if (safeText(draft.remarks) === safeText(saved.remarks) && safeText(draft.portalShelfmonthRoute) === safeText(saved.portal_shelfmonth_route)) {
-    return "Already saved.";
-  }
-  return "";
-}
-
-function portalFieldsSaveButtonHtml(draft, editable) {
-  const reason = portalFieldsSaveReason(draft, editable);
-  return `<button type="button" class="icon-btn with-label primary ea-btn ea-btn--primary" id="btnSavePortalFields" data-edit-action="true"${
-    reason ? ` data-force-disabled="true" title="${escapeHtml(reason)}"` : ""
-  }>Save</button>`;
 }
 
 function portalShelfmonthOptionsHtml(selectedValue) {
@@ -2018,6 +2008,10 @@ function renderDetails() {
   const classStatus = normalizeReviewStatus(
     state.classification?.review_status ?? classDraft.reviewStatus,
   ) || "PENDING";
+  applyStandardWording(state.classificationDraft, state.classificationBaseline, "reviewNotes",
+    STANDARD_WORDING.fldClassNotes, wordingAllowed("classification", state.classification?.review_status));
+  applyStandardWording(state.detailsDraft, state.detailsBaseline, "reviewNotes",
+    STANDARD_WORDING.fldReviewNotes, wordingAllowed("details", review.review_status));
   applyStandardWording(state.portalFieldsDraft, state.portalFieldsBaseline, "portalShelfmonthRoute",
     "RegularAsPerClause", portalEditable);
   applyStandardWording(state.portalFieldsDraft, state.portalFieldsBaseline, "remarks",
@@ -2099,7 +2093,7 @@ function renderDetails() {
       </div>
       <div class="form-field">
         <label for="fldClassNotes">Review Notes</label>
-        <textarea id="fldClassNotes" class="sasv-control" rows="1" data-wording="${wordingAllowed("classification", state.classification?.review_status) ? "allowed" : ""}" data-edit-action="true" data-classification-field="notes"${classDisable}>${escapeHtml(classDraft.reviewNotes || "")}</textarea>
+        <textarea id="fldClassNotes" class="sasv-control" rows="1" data-edit-action="true" data-classification-field="notes"${classDisable}>${escapeHtml(classDraft.reviewNotes || "")}</textarea>
       </div>
 
     </div>
@@ -2171,8 +2165,8 @@ function renderDetails() {
             : ""
         }
       </div>
-      <div class="form-field">
-        <label for="fldPortalDiseasesReason">Reason${portalReasonRequired ? " (required)" : ""}</label>
+      <div class="form-field${portalReasonRequired ? "" : " ea-hidden"}">
+        <label for="fldPortalDiseasesReason">Reason for this correction${portalReasonRequired ? " (required)" : ""}</label>
         <textarea id="fldPortalDiseasesReason" class="sasv-control" rows="2" data-edit-action="true">${escapeHtml(portalTextDraft.reason || "")}</textarea>
       </div>
       </div>
@@ -2184,13 +2178,13 @@ function renderDetails() {
       <div class="ux6-section-head">
         <div class="section-title-row">
           <h3 class="section-title">Portal entry fields</h3>
-          ${tipHtml("Portal entry fields", "These are typed into the government portal. Press Save once both are right; they can be changed until portal entry begins.")}
+          ${tipHtml("Portal entry fields", "These are typed into the government portal. A change saves by itself; the standard values are saved with your next approval.")}
           ${portalEditable ? "" : factHtml("Locked: portal entry has begun", { tone: "warn" })}
         </div>
-        <div class="ux6-section-actions">
-          ${autosaveHtml(state.portalFieldsSaveStatus, "portalFieldsAutosave")}
-          <div class="action-row">${portalFieldsSaveButtonHtml(portalDraft, portalEditable)}</div>
-        </div>
+        ${portalEditable && !safeText(state.dossierPortalFields?.portal_shelfmonth_route)
+          ? factHtml("Saves with your next approval", { id: "portalFieldsPending" })
+          : ""}
+        ${autosaveHtml(state.portalFieldsSaveStatus, "portalFieldsAutosave")}
       </div>
       <div class="form-grid ux6-entry-grid">
       <div class="form-field">
@@ -2244,7 +2238,7 @@ function renderDetails() {
       ${combinedDeclarationControl(draft)}
       <div class="form-field">
         <label for="fldReviewNotes">Review notes</label>
-        <textarea id="fldReviewNotes" class="sasv-control" rows="1" data-wording="${wordingAllowed("details", review.review_status) ? "allowed" : ""}" data-edit-action="true"${disable}>${escapeHtml(draft.reviewNotes || "")}</textarea>
+        <textarea id="fldReviewNotes" class="sasv-control" rows="1" data-edit-action="true"${disable}>${escapeHtml(draft.reviewNotes || "")}</textarea>
       </div>
       </div>
 
@@ -10118,8 +10112,7 @@ async function submitDetails(verify) {
   state.pendingApproval = { stage: "details", itemKey: "" };
   state.approvalNotice = null;
   await runMutation(async () => {
-    // the portal entry fields have no approval of their own: an unsaved default goes in with the details approval
-    if (portalFieldsEditable() && !safeText(state.dossierPortalFields?.portal_shelfmonth_route)) await persistPortalFields();
+    await savePendingPortalFields();
     await persistDetails(true);
     showToast("Product details approved.", "success");
     await reloadSelected();
@@ -10559,6 +10552,7 @@ async function submitClassification(verify) {
   state.pendingApproval = { stage: "classification", itemKey: "" };
   state.approvalNotice = null;
   await runMutation(async () => {
+    await savePendingPortalFields();
     await persistClassification(true);
     showToast("Portal Classification approved.", "success");
     await reloadSelected({ preserveDrafts: false });
@@ -10781,6 +10775,7 @@ async function submitActions(verify) {
   state.pendingApproval = { stage: "actions", itemKey: "" };
   state.approvalNotice = null;
   await runMutation(async () => {
+    await savePendingPortalFields();
     await persistActions(true);
     showToast("Pharmacological actions approved.", "success");
     await reloadSelected();
@@ -12147,11 +12142,6 @@ function wireEvents() {
   });
 
   $("tab-details")?.addEventListener("click", (event) => {
-    if (event.target.closest("#btnSavePortalFields")) {
-      syncPortalFieldsDraftFromForm();
-      queuePortalFieldsAutosave(true);
-      return;
-    }
     if (event.target.id === "btnVerifyDetails") submitDetails(true);
     if (event.target.id === "btnReopenDetails") openReopen("details", event.target);
     if (event.target.id === "btnVerifyPortalDiseases") void submitPortalText(true);

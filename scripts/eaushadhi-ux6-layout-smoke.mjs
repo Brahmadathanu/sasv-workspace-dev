@@ -145,7 +145,7 @@ try {
     check(await page.locator('#portalClassificationCard .status-chip').evaluate((el) => Boolean(el.closest('.ux6-section-head'))), `${label}: stage badge stays in action heading`);
     // Compare DOM focus sequence with actual visual positions, then exercise Tab.
     const ids = await page.locator('#tab-details').evaluate((host) => {
-      const els = [...host.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])')];
+      const els = [...host.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])')].filter((e) => e.getClientRects().length); // a hidden box cannot be focused
       const visual = [...els].sort((a, b) => { const x = a.getBoundingClientRect(), y = b.getBoundingClientRect(); return Math.abs(x.top - y.top) < 2 ? x.left - y.left : x.top - y.top; });
       return { dom: els.map((e) => e.id), visual: visual.map((e) => e.id) };
     });

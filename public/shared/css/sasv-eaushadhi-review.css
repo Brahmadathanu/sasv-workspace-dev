@@ -5856,3 +5856,83 @@ body.sasv-eaushadhi-review .ea-note-toggle {
 /* overview: the card name keeps its room beside the status words */
 #tab-overview .eap-lane-body .eap-chk-state { white-space: nowrap; }
 #tab-overview .eap-lane-body .eap-chk-main { overflow-wrap: anywhere; }
+
+/* ---- owner tweaks: light quick buttons, filled secondary buttons, compact narrow screens, dark toasts ---- */
+body.sasv-eaushadhi-review #tab-details > .ea-steps-bar {
+  position: static;
+  overflow: visible;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 4px;
+  background: transparent;
+}
+body.sasv-eaushadhi-review #tab-details .ea-step-pill,
+body.sasv-eaushadhi-review #tab-details .ea-step-pill.is-todo,
+body.sasv-eaushadhi-review #tab-details .ea-step-pill.is-waiting,
+body.sasv-eaushadhi-review #tab-details .ea-step-pill.is-done,
+body.sasv-eaushadhi-review #tab-details .ea-step-pill.is-attention {
+  min-height: 32px;
+  border: 1px solid var(--sasv-border);
+  background: var(--sasv-surface);
+  box-shadow: none;
+  outline: none;
+  font-weight: 400;
+}
+body.sasv-eaushadhi-review #tab-details .ea-step-pill:hover { background: var(--sasv-action-primary-soft); transform: none; }
+body.sasv-eaushadhi-review #tab-details .ea-step-pill:focus-visible { outline: 2px solid var(--sasv-action-primary); outline-offset: 1px; }
+body.sasv-eaushadhi-review #tab-details .ea-step-pill.is-next { border-color: var(--sasv-action-primary); }
+body.sasv-eaushadhi-review #tab-details .ea-step-mark { width: 16px; height: 16px; font-size: 10px; background: var(--sasv-surface-soft); color: var(--sasv-text-secondary); }
+body.sasv-eaushadhi-review #tab-details .is-waiting .ea-step-mark { background: var(--sasv-warning-bg); color: var(--sasv-warning); }
+body.sasv-eaushadhi-review #tab-details .is-done .ea-step-mark { background: var(--sasv-success-bg); color: var(--sasv-success); }
+body.sasv-eaushadhi-review #tab-details .is-attention .ea-step-mark { color: var(--sasv-danger); }
+
+body.sasv-eaushadhi-review #workspacePanel .ea-btn--secondary {
+  border: 1px solid color-mix(in srgb, var(--sasv-action-primary) 40%, var(--sasv-surface));
+  background: color-mix(in srgb, var(--sasv-action-primary) 14%, var(--sasv-surface));
+  color: var(--sasv-text);
+}
+body.sasv-eaushadhi-review #workspacePanel .ea-btn--secondary:disabled { border-color: var(--sasv-border); background: var(--sasv-surface-soft); color: var(--sasv-text-muted); }
+body.sasv-eaushadhi-review .ea-enhanced .why-disabled,
+body.sasv-eaushadhi-review #tab-details .ea-hidden,
+body.sasv-eaushadhi-review .ea-fact[hidden] { display: none !important; }
+body.sasv-eaushadhi-review #tab-details .form-grid:has(> .ea-hidden) > .form-field:first-child { grid-column: 1 / -1; }
+
+body.sasv-eaushadhi-review .sasv-toast {
+  border: 0;
+  border-left: 3px solid var(--sasv-action-primary);
+  background: #25313c;
+  color: #fff;
+}
+body.sasv-eaushadhi-review .sasv-toast * { color: inherit; }
+body.sasv-eaushadhi-review .sasv-toast--danger { border-left-color: #f08a80; }
+body.sasv-eaushadhi-review .sasv-toast--warning { border-left-color: #f0b860; }
+body.sasv-eaushadhi-review .sasv-toast--success { border-left-color: #6fcf97; }
+
+@media (max-width: 760px) {
+  body.sasv-eaushadhi-review #workspacePanel .product-header h2 { font-size: 16px; }
+  body.sasv-eaushadhi-review #workspacePanel .eap-strip { font-size: 11px; }
+  body.sasv-eaushadhi-review #tab-details { font-size: 12px; }
+  body.sasv-eaushadhi-review #tab-details .section-title,
+  body.sasv-eaushadhi-review #tab-details .ux6-section-head .section-title { font-size: 12.5px; }
+  body.sasv-eaushadhi-review #tab-details label,
+  body.sasv-eaushadhi-review #tab-details .meta-label { font-size: 10.5px; }
+  body.sasv-eaushadhi-review #tab-details .sasv-control { min-height: 32px; font-size: 12.5px; }
+  body.sasv-eaushadhi-review #tab-details .status-chip,
+  body.sasv-eaushadhi-review #tab-details .ea-fact,
+  body.sasv-eaushadhi-review #tab-details .ea-tag { padding-block: 0; font-size: 10px; }
+  body.sasv-eaushadhi-review #tab-details .section-card > .ux6-section-head { flex-wrap: nowrap; align-items: center; gap: 6px; }
+  body.sasv-eaushadhi-review #tab-details .ux6-section-head > .section-title-row { flex: 1 1 0; gap: 2px 6px; }
+  body.sasv-eaushadhi-review #tab-details .ux6-section-actions { flex: 0 0 auto; flex-wrap: nowrap; }
+  body.sasv-eaushadhi-review #tab-details.ea-enhanced .ea-btn-wrap > button { min-width: 32px; min-height: 30px; }
+}
+
+/* clicks on the icon or label belong to the button itself: the page reads which button was pressed */
+body.sasv-eaushadhi-review .ea-btn-wrap > button > * { pointer-events: none; }
+
+/* narrow: the buttons take only their own width, so the card title keeps the rest of the line */
+@media (max-width: 760px) {
+  body.sasv-eaushadhi-review #tab-details .section-card > .ux6-section-head > .ux6-section-actions { flex: 0 0 auto; width: auto; max-width: 55%; }
+  body.sasv-eaushadhi-review #tab-details .section-card > .ux6-section-head > .section-title-row { flex: 1 1 auto; min-width: 0; }
+  body.sasv-eaushadhi-review #tab-details .ux6-section-actions > * { width: auto; }
+}
+body.sasv-eaushadhi-review .ea-btn-wrap[hidden] { display: none; }
