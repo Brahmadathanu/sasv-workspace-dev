@@ -5,6 +5,7 @@ import { showToast } from "./toast.js";
 import { createProgrammeUi } from "./eaushadhi-programme-ui.js";
 import { createDocumentApi, describeApprovedCopy, validateDocumentFile, TONE_CLASS } from "./eaushadhi-documents.js";
 import { createStabilityReportUi } from "./eaushadhi-documents-ui.js";
+import { enhancePharmActions, enhanceProductDetails, refreshQuickButtons, PORTAL_DISEASES_MAX, STANDARD_WORDING, toPortalText, installHoverHints, portalChip } from "./eaushadhi-details-enhance.js";
 import { createQcRegisterApi } from "./eaushadhi-qc-register.js";
 import { createQcRegisterUi } from "./eaushadhi-qc-register-ui.js";
 import {
@@ -674,6 +675,7 @@ function setHintEl(id, text) {
 
 function syncPortalFieldsUi() {
   // Portal dossier fields have no verify action; autosave status only.
+  if (state.portalFieldsSaveStatus === "saved") $("portalFieldsPending")?.remove();
 }
 
 function portalFieldsEditable() {
@@ -760,7 +762,7 @@ function newPortalTextDraft(row) {
   const fresh = portalTextDraftFromRow(row);
   return {
     ...fresh,
-    editableText: portalTextEditableValue(fresh),
+    editableText: portalTextEditableValue(fresh) || toPortalText(fresh.canonicalText).text,
     reason:
       safeText(fresh.portalReviewNotes) ||
       (portalTextReasonRequired() ? DEFAULT_IN_PROGRESS_PORTAL_REASON : ""),
@@ -793,6 +795,9 @@ function portalTextBlockingReason() {
   }
   const text = safeText(draft.editableText);
   if (!text) return "Portal text is required.";
+  if (text.length > PORTAL_DISEASES_MAX) {
+    return `Portal text is ${text.length} characters; the portal accepts ${PORTAL_DISEASES_MAX}.`;
+  }
   if (!portalDiseasesCharsetOk(text)) {
     return "Portal text contains characters the portal rejects. Allowed: A-Z a-z 0-9 space , ; : / @ . ' -";
   }
@@ -812,7 +817,7 @@ function syncPortalTextUi() {
   });
   const hint = portalTextBlockingReason();
   const ok = !hint && canWrite();
-  ["btnVerifyPortalDiseases", "btnSavePortalDiseases"].forEach((id) => {
+  ["btnVerifyPortalDiseases"].forEach((id) => {
     const btn = $(id);
     if (!btn) return;
     btn.disabled = !ok || state.busy;
@@ -1152,6 +1157,11 @@ function patchAutosaveEl(id, status) {
     el.setAttribute("aria-live", "polite");
   } else if (status === "failed" || status === "stale") el.setAttribute("aria-live", "polite");
   else el.removeAttribute("aria-live");
+  if (status === "saved" && /^(details|classification|actions|portalFields|portalText)Autosave$/.test(String(id))) {
+    if (!document.querySelector(".sasv-toast")) showToast("Saved.", "success", 1800);
+    paintStageChip(id);
+    paintQuickButtons();
+  }
   if (id === "detailsAutosave") syncDetailsVerifyUi();
   if (id === "portalFieldsAutosave") syncPortalFieldsUi();
   if (id === "portalTextAutosave") syncPortalTextUi();
@@ -1655,7 +1665,7 @@ function renderWorkflowNav() {
 }
 
 /** The product's licensed classification path (category > sub-category > group > sub-group), for context beside the portal's own Type / Category / Sub Type fields. */
-function licensedClassificationHtml() {
+function licensedClassificationText() {
   const id = Number(state.selectedProductId);
   const wl = Array.isArray(state.worklist) ? state.worklist.find((r) => Number(r?.product_id) === id) : null;
   const q = state.queueRow || {};
@@ -1663,8 +1673,7 @@ function licensedClassificationHtml() {
   const parts = [wl?.category_name, wl?.subcategory_name, wl?.group_name || wl?.family, wl?.sub_group_name, wl ? "" : q.system_label, wl ? "" : q.medicine_class_label]
     .map((v) => String(v ?? "").trim())
     .filter((v) => v && !seen.has(v.toLowerCase()) && seen.add(v.toLowerCase()));
-  if (!parts.length) return "";
-  return `<p class="muted-note ux6-class-context" data-testid="licensed-classification"><strong>Licensed classification:</strong> ${parts.map(escapeHtml).join(" \u203a ")}. The portal asks for its own Type, Category and Sub Type below.</p>`;
+  return parts.join(" \u203a ");
 }
 
 function renderProductHeader() {
@@ -1727,8 +1736,8 @@ function combinedDeclarationControl(draft) {
     </div>
     ${
       yesUnavailable
-        ? `<p class="muted-note">${escapeHtml(COMBINED_RESTRICTED_YES_UNAVAILABLE_COPY)}</p>`
-        : `<p class="muted-note">At least one stored restricted-ingredient declaration is Yes. Choose No only when all five underlying declarations are confirmed No.</p>`
+        ? ""
+        : factHtml("A stored declaration is Yes: choose No only when all five are confirmed No", { tone: "warn" })
     }
   </div>`;
 }
@@ -1762,6 +1771,168 @@ function renderOverview() {
   programme?.paintWorkspace();
 }
 
+/**
+ * Standard wording shows in an empty box by default. It goes into the draft and its baseline alike, so opening a product
+ * saves nothing; it is written with the next save or approval of that card.
+ */
+function applyStandardWording(draft, baseline, key, wording, allowed) {
+  const written = (value) => {
+    const text = safeText(value);
+    const machine = text.startsWith("Organisational e-Aushadhi prefill") && !text.includes("\n");
+    return text && !machine;
+  };
+  if (!allowed || !draft || written(draft[key]) || written(baseline?.[key])) return;
+  draft[key] = wording;
+  if (baseline) baseline[key] = wording;
+}
+
+/** Changing a step that another person saved for review would block its approval, so it is left exactly as saved. */
+function wordingAllowed(stage, status) {
+  if (isVerifiedStatus(status)) return false;
+  if (normalizeReviewStatus(status) !== "IN_REVIEW") return true;
+  return stageRow(stage)?.saved_by_me === true;
+}
+
+/** A small fact beside a field label; nothing is shown when there is nothing to say. */
+function factHtml(text, { tone = "info", title = "", id = "" } = {}) {
+  if (!safeText(text)) return "";
+  return `<span class="ea-fact ea-fact--${tone}"${id ? ` id="${id}"` : ""}${title ? ` title="${escapeHtml(title)}"` : ""}>${escapeHtml(text)}</span>`;
+}
+
+/** The suggestion is worth showing only when it differs from what is selected. */
+function suggestionFact(label, suggestedId, selectedId) {
+  if (!safeText(label) || safeText(label) === "-" || /^no suggestion/i.test(label)) return "";
+  if (suggestedId != null && optionId(suggestedId) === optionId(selectedId)) return "";
+  return factHtml(`Suggested: ${label}`);
+}
+
+/** A short explanation behind a small "i", so the cards are not crowded with text. */
+function tipHtml(title, text) {
+  return `<button type="button" class="eap-info-btn ea-card-info" aria-label="About ${escapeHtml(title)}" aria-expanded="false" data-eap-info data-info-title="${escapeHtml(title)}" data-info-action="${escapeHtml(text)}"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 7.2v3.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" fill="none"/><circle cx="8" cy="5" r=".9" fill="currentColor"/></svg></button>`;
+}
+
+/** Stage states in plain words. */
+function humanStatus(status) {
+  const key = safeText(status).toUpperCase() || "PENDING";
+  return { PENDING: "Not saved", IN_REVIEW: "Awaiting approval", VERIFIED: "Approved", REVIEW_REQUIRED: "Needs review" }[key] || key;
+}
+
+/**
+ * Where each of the seven Product Details cards stands, in page order. The quick buttons and the Overview list both use
+ * this, so they cannot disagree.
+ */
+function detailsCardStates() {
+  const card = (title, state, label) => ({ title, state, label });
+  const stage = (title, status, filled) => {
+    const s = normalizeReviewStatus(status);
+    if (isVerifiedStatus(status)) return card(title, "done", "Approved");
+    if (s === "REVIEW_REQUIRED") return card(title, "attention", "Needs review");
+    if (filled && s === "IN_REVIEW") return card(title, "waiting", "To approve");
+    return card(title, "todo", filled ? "Filled in, not saved" : "To do");
+  };
+  const review = state.review || {};
+  const draft = state.detailsDraft || detailsDraftFromReview(state.review);
+  const cls = state.classificationDraft || classificationDraftFromReview(state.classification);
+  const fields = state.dossierPortalFields || {};
+  const answered = [draft.containsBhang, draft.containsOpium, draft.containsOtherNarcotic, draft.containsScheduleE1, draft.containsSelfGeneratedAlcohol]
+    .every((v) => v === true || v === false);
+  const portalStatus = state.portalTextRow?.portal_review_status || "PENDING";
+  return [
+    stage("Portal Classification", state.classification?.review_status, Boolean(cls.productTypeOptionId && cls.productCategoryOptionId)),
+    stage("Regulatory purpose", review.review_status, Boolean(draft.permissionPurposeTermId)),
+    // one card, two approvals: it shows whichever of the two is further from done
+    [
+      stage("Product description", review.review_status, Boolean(safeText(draft.compositionTitle) && safeText(draft.diseasesConditions))),
+      stage("Product description", portalStatus === "REVIEW_REQUIRED" ? "IN_REVIEW" : portalStatus, Boolean(safeText(state.portalTextRow?.selected_portal_text))),
+    ].sort((a, b) => ["attention", "todo", "waiting", "done"].indexOf(a.state) - ["attention", "todo", "waiting", "done"].indexOf(b.state))[0],
+    stage("Pharmacological action", state.actionsReviewStatus, (state.actionsDraft || []).some((a) => safeText(a))),
+    safeText(fields.remarks) && safeText(fields.portal_shelfmonth_route)
+      ? card("Portal entry fields", "done", "Saved")
+      : card("Portal entry fields", "todo", "Saves on approval"),
+    stage("Controlled declarations", review.review_status, answered),
+  ];
+}
+
+/** Active disease and condition terms, offered for picking. Free wording is still allowed. */
+async function loadIndicationTerms() {
+  if (state.indicationTerms) return;
+  state.indicationTerms = [];
+  try {
+    const { data, error } = await supabase.from("therapeutic_indication")
+      .select("ayurveda_sanskrit_term, modern_equivalent").eq("active", true).order("ayurveda_sanskrit_term").limit(1000);
+    if (error) throw error;
+    const seen = new Set();
+    state.indicationTerms = (data || [])
+      .map((row) => ({ value: safeText(row.ayurveda_sanskrit_term), label: safeText(row.ayurveda_sanskrit_term), hint: safeText(row.modern_equivalent) }))
+      .filter((row) => row.label && !seen.has(row.label.toLowerCase()) && seen.add(row.label.toLowerCase()));
+    if (state.indicationTerms.length && isProductMode() && state.tab === "details") renderDetails();
+  } catch (err) {
+    console.error("[eaushadhi] indication terms unavailable", err);
+    state.indicationTerms = null;
+  }
+}
+
+/** An autosave does not redraw the card, so its stage label is brought up to date here. */
+function paintStageChip(autosaveId) {
+  const status = {
+    actionsAutosave: state.actionsReviewStatus,
+    classificationAutosave: state.classification?.review_status,
+    detailsAutosave: state.review?.review_status,
+  }[autosaveId];
+  if (!status) return;
+  const chipEl = document.getElementById(autosaveId)?.closest(".section-card")?.querySelector(".section-title-row .status-chip");
+  if (chipEl) chipEl.textContent = humanStatus(status);
+}
+
+/** The portal entry fields have no approval of their own, so values not yet saved go in with any approval on the tab. */
+async function savePendingPortalFields() {
+  if (!portalFieldsEditable() || safeText(state.dossierPortalFields?.portal_shelfmonth_route)) return;
+  try {
+    await persistPortalFields();
+  } catch (err) {
+    handleAutosaveError(err, "portalFields"); // the approval itself still goes ahead
+  }
+}
+
+function paintQuickButtons() {
+  refreshQuickButtons({ details: $("tab-details"), actions: $("tab-actions"), states: detailsCardStates() });
+}
+
+/** The pharmacological action panel sits inside Product Details, in the portal's order. It is moved out before the tab is redrawn. */
+function detachActionsPanel() {
+  const actions = $("tab-actions");
+  const details = $("tab-details");
+  if (actions && details?.contains(actions)) details.after(actions);
+}
+
+function placeActionsPanel() {
+  const actions = $("tab-actions");
+  const slot = $("detailsActionsSlot");
+  if (actions && slot && !slot.contains(actions)) slot.append(actions);
+}
+
+function decorateDetails() {
+  placeActionsPanel();
+  enhanceProductDetails({
+    details: $("tab-details"),
+    actions: $("tab-actions"),
+    productId: state.selectedProductId,
+    states: detailsCardStates(),
+    terms: state.indicationTerms || [],
+    notify: (message) => showToast(message, "info", 5200),
+  });
+  void loadIndicationTerms();
+}
+
+function decorateActions() {
+  enhancePharmActions({
+    actions: $("tab-actions"),
+    productId: state.selectedProductId,
+    notify: (message) => showToast(message, "info", 5200),
+  });
+  paintQuickButtons();
+}
+
 function portalShelfmonthOptionsHtml(selectedValue) {
   const selected = safeText(selectedValue);
   const options = [
@@ -1792,9 +1963,6 @@ function renderDetails() {
   const portalTextHint = portalTextBlockingReason();
   const portalReasonRequired = portalTextReasonRequired();
   const portalTextAvailable = state.portalTextRow != null;
-  const suggested = review.suggested_permission_purpose_label
-    ? `Suggested: ${review.suggested_permission_purpose_label}`
-    : "";
   const disable = locked
     ? ' disabled aria-disabled="true" data-force-disabled="true"'
     : "";
@@ -1842,12 +2010,22 @@ function renderDetails() {
   const classStatus = normalizeReviewStatus(
     state.classification?.review_status ?? classDraft.reviewStatus,
   ) || "PENDING";
+  applyStandardWording(state.classificationDraft, state.classificationBaseline, "reviewNotes",
+    STANDARD_WORDING.fldClassNotes, wordingAllowed("classification", state.classification?.review_status));
+  applyStandardWording(state.detailsDraft, state.detailsBaseline, "reviewNotes",
+    STANDARD_WORDING.fldReviewNotes, wordingAllowed("details", review.review_status));
+  applyStandardWording(state.portalFieldsDraft, state.portalFieldsBaseline, "portalShelfmonthRoute",
+    "RegularAsPerClause", portalEditable);
+  applyStandardWording(state.portalFieldsDraft, state.portalFieldsBaseline, "remarks",
+    STANDARD_WORDING.fldPortalRemarks, portalEditable);
+  detachActionsPanel();
   host.innerHTML = `
     <div class="section-card${classLocked ? " is-verified" : ""}" id="portalClassificationCard">
       <div class="ux6-section-head">
       <div class="section-title-row" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         <h3 class="section-title" style="margin:0">Portal Classification</h3>
-        ${chip(reviewStatusChipClass(classStatus), displayText(classStatus, "PENDING"))}
+        ${chip(reviewStatusChipClass(classStatus), humanStatus(classStatus))}
+        ${tipHtml("Portal Classification", "The portal asks for its own Type, Category and Sub Type. " + CLASSIFICATION_SUBTYPE_INDEPENDENCE_NOTE)}
       </div>
       <div class="ux6-section-actions">
       ${autosaveHtml(state.classificationSaveStatus, "classificationAutosave")}
@@ -1879,14 +2057,13 @@ function renderDetails() {
       </div>
       </div>
       ${classLocked ? lockNoteHtml() : ""}
-      ${licensedClassificationHtml()}
       <div class="form-grid ux6-classification-grid">
       <div class="form-field">
         <label for="fldClassProductType">Product Type</label>
         <select id="fldClassProductType" class="sasv-control" data-edit-action="true" data-classification-field="type"${classDisable}>
           ${classificationOptionHtml(state.classificationOptions.PRODUCT_TYPE, classDraft.productTypeOptionId)}
         </select>
-        <span class="muted-note">Suggested Product Type: ${escapeHtml(classSuggestions.productType)}</span>
+        ${suggestionFact(classSuggestions.productType, state.classification?.suggested_product_type_option_id, classDraft.productTypeOptionId)}
       </div>
       <div class="form-field">
         <label for="fldClassCategory">Category / Dosage Form</label>
@@ -1896,10 +2073,10 @@ function renderDetails() {
             domain: "PRODUCT_CATEGORY",
           })}
         </select>
-        <span class="muted-note">Suggested Category: ${escapeHtml(classSuggestions.productCategory)}</span>
+        ${suggestionFact(classSuggestions.productCategory, state.classification?.suggested_product_category_option_id, classDraft.productCategoryOptionId)}
         ${
           categoryUnloaded
-            ? `<span class="muted-note" id="classCategoryUnloadedNote">${escapeHtml(CLASSIFICATION_OPTIONS_UNLOADED_COPY)}</span>`
+            ? factHtml(CLASSIFICATION_OPTIONS_UNLOADED_COPY, { tone: "warn", id: "classCategoryUnloadedNote" })
             : ""
         }
       </div>
@@ -1908,18 +2085,17 @@ function renderDetails() {
         <select id="fldClassSubtype" class="sasv-control" data-edit-action="true" data-classification-field="subtype"${childDisable}>
           ${classificationSubtypeOptionHtml(classDraft, { optionsUnloaded: subtypeUnloaded })}
         </select>
-        <span class="muted-note">Portal Sub Type: ${escapeHtml(classSuggestions.productSubtype)}</span>
-        <span class="muted-note">${escapeHtml(CLASSIFICATION_SUBTYPE_INDEPENDENCE_NOTE)}</span>
+        ${suggestionFact(classSuggestions.productSubtype, state.classification?.suggested_product_subtype_option_id, classDraft.productSubtypeOptionId)}
         ${
           subtypeUnloaded
-            ? `<span class="muted-note" id="classSubtypeUnloadedNote">${escapeHtml(CLASSIFICATION_OPTIONS_UNLOADED_COPY)}</span>`
+            ? factHtml(CLASSIFICATION_OPTIONS_UNLOADED_COPY, { tone: "warn", id: "classSubtypeUnloadedNote" })
             : ""
         }
       </div>
       </div>
       <div class="form-field">
         <label for="fldClassNotes">Review Notes</label>
-        <textarea id="fldClassNotes" class="sasv-control" rows="2" data-edit-action="true" data-classification-field="notes"${classDisable}>${escapeHtml(classDraft.reviewNotes || "")}</textarea>
+        <textarea id="fldClassNotes" class="sasv-control" rows="1" data-edit-action="true" data-classification-field="notes"${classDisable}>${escapeHtml(classDraft.reviewNotes || "")}</textarea>
       </div>
 
     </div>
@@ -1930,33 +2106,15 @@ function renderDetails() {
       <div class="form-field">
         <label for="fldPurpose">Permission Purpose</label>
         <select id="fldPurpose" class="sasv-control" data-edit-action="true"${disable}>${optionHtml(state.catalogs.permissionPurposeOptions, draft.permissionPurposeTermId)}</select>
-        <span class="muted-note">${escapeHtml(suggested)}</span>
+        ${suggestionFact(review.suggested_permission_purpose_label, review.suggested_permission_purpose_term_id, draft.permissionPurposeTermId)}
       </div>
     </div>
     <div class="section-card${locked ? " is-verified" : ""}">
-      <h3 class="section-title">Product description</h3>
-      <div class="form-field">
-        <label for="fldTitle">Composition Title</label>
-        <input id="fldTitle" class="sasv-control" data-edit-action="true" value="${escapeHtml(draft.compositionTitle || "")}"${disable} />
-      </div>
-      <div class="form-field">
-        <label for="fldDiseases">Diseases / Conditions</label>
-        <textarea id="fldDiseases" class="sasv-control" rows="3" data-edit-action="true"${disable}${
-          canonicalLocked ? " readonly" : ""
-        }>${escapeHtml(draft.diseasesConditions || "")}</textarea>
-        ${
-          canonicalLocked
-            ? `<span class="muted-note">Canonical text is locked after portal entry began (${escapeHtml(normalizeEntryStatus(state.queueRow?.entry_status))}). Correct the portal projection below instead.</span>`
-            : ""
-        }
-      </div>
-    </div>
-    </div>
-    <div class="section-card${isVerifiedStatus(portalTextStatus) || portalTextEntryLocked() ? " is-locked" : ""}" id="portalDiseasesCard">
       <div class="ux6-section-head">
-      <div class="section-title-row" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-        <h3 class="section-title" style="margin:0">e-Aushadhi Portal Text</h3>
-        ${chip(portalTextChipClass, displayText(portalTextStatus, "PENDING"))}
+      <div class="section-title-row">
+        <h3 class="section-title">Product description</h3>
+        ${chip(portalTextChipClass, humanStatus(portalTextStatus === "REVIEW_REQUIRED" ? "IN_REVIEW" : portalTextStatus))}
+        ${tipHtml("Portal text", "It fills itself from Diseases / Conditions, and approving it approves only this text. Only this version is typed into the government portal, which accepts up to 100 characters. The entered Diseases / Conditions text is kept as it is.")}
       </div>
       ${portalTextAvailable ? `<div class="ux6-section-actions">
       ${autosaveHtml(state.portalTextSaveStatus, "portalTextAutosave")}
@@ -1964,71 +2122,87 @@ function renderDetails() {
         <button type="button" class="icon-btn with-label primary ea-btn ea-btn--primary" id="btnVerifyPortalDiseases" data-edit-action="true" data-reason-elsewhere="true"${
           portalTextHint ? ` data-force-disabled="true" title="${escapeHtml(portalTextHint)}"` : ""
         }>Accept &amp; Verify Portal Text</button>
-        <button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnSavePortalDiseases" data-edit-action="true" data-reason-elsewhere="true"${
-          portalTextHint ? ` data-force-disabled="true" title="${escapeHtml(portalTextHint)}"` : ""
-        }>Save for Review</button>
       </div>
       <p class="disabled-reason" id="portalDiseasesHint"${portalTextHint ? "" : " hidden"}>${escapeHtml(portalTextHint)}</p>
       </div>` : ""}
       </div>
-      <p class="muted-note">Portal-safe projection of Diseases / Conditions. The canonical text above is preserved; only this projection is typed into the Government portal.</p>
+      <div class="form-field">
+        <label for="fldTitle">Composition Title</label>
+        <input id="fldTitle" class="sasv-control" data-edit-action="true" value="${escapeHtml(draft.compositionTitle || "")}"${disable} />
+      </div>
+      <div class="form-field">
+        <label for="fldDiseases">Diseases / Conditions</label>
+        <textarea id="fldDiseases" class="sasv-control" rows="2" data-edit-action="true"${disable}${
+          canonicalLocked ? " readonly" : ""
+        }>${escapeHtml(draft.diseasesConditions || "")}</textarea>
+        ${
+          canonicalLocked
+            ? factHtml("Locked: correct the portal text below", { tone: "warn", title: `Portal entry has begun (${normalizeEntryStatus(state.queueRow?.entry_status)}).` })
+            : ""
+        }
+      </div>
+      <div id="portalDiseasesCard" class="ea-portal-text${isVerifiedStatus(portalTextStatus) || portalTextEntryLocked() ? " is-locked" : ""}">
       ${
         portalTextAvailable
           ? `
+      <div class="form-grid ux6-entry-grid">
       <div class="form-field">
         <label for="fldPortalDiseases">Portal Diseases / Conditions</label>
-        <textarea id="fldPortalDiseases" class="sasv-control" rows="3" data-edit-action="true" placeholder="Portal-safe text">${escapeHtml(portalTextDraft.editableText || "")}</textarea>
-        ${safeText(portalTextDraft.canonicalText || draft.diseasesConditions) ? `<span class="muted-note">Entered Diseases / Conditions: ${escapeHtml(displayText(portalTextDraft.canonicalText || draft.diseasesConditions))}</span>` : ""}
+        <textarea id="fldPortalDiseases" class="sasv-control" rows="2" data-edit-action="true" placeholder="Portal-safe text">${escapeHtml(portalTextDraft.editableText || "")}</textarea>
         ${
-          safeText(portalTextDraft.suggestedPortalText)
-            ? `<span class="muted-note">Suggested: ${escapeHtml(portalTextDraft.suggestedPortalText)}</span>`
+          safeText(portalTextDraft.canonicalText || draft.diseasesConditions) !== safeText(portalTextDraft.editableText)
+            ? factHtml(`Entered text: ${safeText(portalTextDraft.canonicalText || draft.diseasesConditions)}`)
             : ""
         }
-        ${safeText(portalTextDraft.generationVersion) ? `<span class="muted-note">Generation version: ${escapeHtml(displayText(portalTextDraft.generationVersion))}</span>` : ""}
+        ${
+          safeText(portalTextDraft.suggestedPortalText) !== safeText(portalTextDraft.editableText)
+            ? factHtml(safeText(portalTextDraft.suggestedPortalText) ? `Suggested: ${portalTextDraft.suggestedPortalText}` : "")
+            : ""
+        }
       </div>
-      <div class="form-field">
-        <label for="fldPortalDiseasesReason">Reason${portalReasonRequired ? " (required)" : ""}</label>
+      <div class="form-field${portalReasonRequired ? "" : " ea-hidden"}">
+        <label for="fldPortalDiseasesReason">Reason for this correction${portalReasonRequired ? " (required)" : ""}</label>
         <textarea id="fldPortalDiseasesReason" class="sasv-control" rows="2" data-edit-action="true">${escapeHtml(portalTextDraft.reason || "")}</textarea>
       </div>
+      </div>
 `
-          : `<p class="muted-note">Portal projection is not available for this product yet.</p>`
+          : factHtml("Portal text is not available for this product yet", { tone: "warn" })
       }
+      </div>
     </div>
+    </div>
+    <div id="detailsActionsSlot"></div>
     <div class="section-card${portalTextEntryLocked() ? " is-locked" : ""}">
-      <h3 class="section-title">Portal entry fields</h3>
-      <p class="muted-note">The remarks and shelf-life route that are typed into the Government portal for this product. They are saved with the product and can be changed until portal entry begins.</p>
-      ${
-        portalEditable
-          ? ""
-          : `<p class="muted-note">Portal dossier fields lock once entry has begun (${escapeHtml(normalizeEntryStatus(state.queueRow?.entry_status))}).</p>`
-      }
+      <div class="ux6-section-head">
+        <div class="section-title-row">
+          <h3 class="section-title">Portal entry fields</h3>
+          ${tipHtml("Portal entry fields", "These are typed into the government portal. A change saves by itself; the standard values are saved with your next approval.")}
+          ${portalEditable ? "" : factHtml("Locked: portal entry has begun", { tone: "warn" })}
+        </div>
+        ${portalEditable && !safeText(state.dossierPortalFields?.portal_shelfmonth_route)
+          ? factHtml("Saves with your next approval", { id: "portalFieldsPending" })
+          : ""}
+        ${autosaveHtml(state.portalFieldsSaveStatus, "portalFieldsAutosave")}
+      </div>
       <div class="form-grid ux6-entry-grid">
       <div class="form-field">
         <label for="fldPortalRemarks">Portal Remarks</label>
         <textarea id="fldPortalRemarks" class="sasv-control" rows="2" data-edit-action="true" placeholder="Required before portal entry"${portalDisable}>${escapeHtml(portalDraft.remarks || "")}</textarea>
-        ${
-          safeText(portalDraft.remarks)
-            ? ""
-            : `<span class="muted-note">Unresolved: portal remarks are required.</span>`
-        }
       </div>
       <div class="form-field">
         <label for="fldPortalShelfmonthRoute">Shelf-life Route</label>
         <select id="fldPortalShelfmonthRoute" class="sasv-control" data-edit-action="true"${portalDisable}>
           ${portalShelfmonthOptionsHtml(portalDraft.portalShelfmonthRoute)}
         </select>
-        ${
-          safeText(portalDraft.portalShelfmonthRoute)
-            ? ""
-            : `<span class="muted-note">Unresolved: choose the exact portal shelf-life route.</span>`
-        }
       </div>
       </div>
-      ${autosaveHtml(state.portalFieldsSaveStatus, "portalFieldsAutosave")}
     </div>
     <div class="section-card${locked ? " is-verified" : ""}">
       <div class="ux6-section-head">
-      <h3 class="section-title">Controlled declarations</h3>
+      <div class="section-title-row">
+        <h3 class="section-title">Controlled declarations</h3>
+        ${tipHtml("Controlled declarations", "SASV in-scope products are recorded as No. An unanswered item stays Not reviewed. Changes save automatically; approve when correct.")}
+      </div>
       <div class="ux6-section-actions">
       ${autosaveHtml(state.detailsSaveStatus, "detailsAutosave")}
       ${stageSaverHtml("details")}
@@ -2058,11 +2232,12 @@ function renderDetails() {
       }
       </div>
       </div>
-      <p class="muted-note">SASV in-scope products are recorded as No. Null remains Not reviewed and never defaults to No. Changes save automatically. Verify when the section is correct.</p>
+      <div class="form-grid ux6-entry-grid">
       ${combinedDeclarationControl(draft)}
-      <div class="form-field" style="margin-top:10px">
-        <label for="fldReviewNotes">Review notes</label>
-        <textarea id="fldReviewNotes" class="sasv-control" rows="2" data-edit-action="true"${disable}>${escapeHtml(draft.reviewNotes || "")}</textarea>
+      <div class="form-field">
+        <label for="fldReviewNotes">Review notes (for your team, not sent to the portal)</label>
+        <textarea id="fldReviewNotes" class="sasv-control" rows="1" data-edit-action="true"${disable}>${escapeHtml(draft.reviewNotes || "")}</textarea>
+      </div>
       </div>
 
     </div>`;
@@ -2074,6 +2249,7 @@ function renderDetails() {
   }
   syncPortalTextUi();
   applyPermissionUi();
+  decorateDetails();
 }
 
 function renderCompositionLegacy() {
@@ -3660,10 +3836,42 @@ function renderActions() {
   const actionsDecision = combineApproval(actionsVerifyOk, actionsVerifyHint, "actions");
   host.innerHTML = `
     <div class="section-card${locked ? " is-verified" : ""}">
-      <h3 class="section-title">Pharmacological action</h3>
-      ${locked ? lockNoteHtml() : `<p class="muted-note">Select every applicable action from the server vocabulary. Additional exact wording can be added. Changes save automatically. Verify when the complete set is correct.</p>`}
+      <div class="ux6-section-head">
+      <div class="section-title-row">
+        <h3 class="section-title">Pharmacological action</h3>
+        ${chip(reviewStatusChipClass(state.actionsReviewStatus), humanStatus(state.actionsReviewStatus))}
+        ${tipHtml("Pharmacological action", "Choose every action that applies, from the portal's own list. Changes save automatically; approve when the set is complete.")}
+      </div>
+      <div class="ux6-section-actions">
       ${autosaveHtml(state.actionsSaveStatus, "actionsAutosave")}
       ${stageSaverHtml("actions")}
+      <div class="action-row">
+        ${
+          locked
+            ? `${chip("success", "Verified")}
+        ${
+          preEntryReopenButton({
+            kind: "actions",
+            id: "btnReopenActions",
+            label: "Reopen Actions",
+          })
+        }`
+            : `<button type="button" class="icon-btn with-label primary ea-btn ea-btn--primary" id="btnVerifyActions" data-edit-action="true"${
+          actionsDecision.ok ? "" : " data-force-disabled=\"true\""
+        }${actionsDecision.code ? ` data-block-code="${escapeHtml(actionsDecision.code)}"` : ""}${
+          actionsDecision.reason ? ` title="${escapeHtml(actionsDecision.reason)}"` : ""
+        }>Approve</button>`
+        }
+      </div>
+      ${approvalNoticeHtml("actions")}
+      ${
+        locked
+          ? ""
+          : `<p class="disabled-reason" id="actionsVerifyHint"${actionsDecision.reason ? "" : " hidden"}>${escapeHtml(actionsDecision.reason)}</p>`
+      }
+      </div>
+      </div>
+      ${locked ? lockNoteHtml() : ""}
       ${
         vocab.length
           ? `<div class="action-vocab-list" role="group" aria-label="Pharmacological action vocabulary">
@@ -3700,33 +3908,9 @@ function renderActions() {
       </div>`
           : ""
       }
-      <div class="action-row">
-        ${
-          locked
-            ? `${chip("success", "Verified")}
-        ${
-          preEntryReopenButton({
-            kind: "actions",
-            id: "btnReopenActions",
-            label: "Reopen Actions",
-          })
-        }`
-            : `<button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnAddAction" data-edit-action="true">Add custom action</button>
-        <button type="button" class="icon-btn with-label primary ea-btn ea-btn--primary" id="btnVerifyActions" data-edit-action="true"${
-          actionsDecision.ok ? "" : " data-force-disabled=\"true\""
-        }${actionsDecision.code ? ` data-block-code="${escapeHtml(actionsDecision.code)}"` : ""}${
-          actionsDecision.reason ? ` title="${escapeHtml(actionsDecision.reason)}"` : ""
-        }>Approve</button>`
-        }
-      </div>
-      ${approvalNoticeHtml("actions")}
-      ${
-        locked
-          ? ""
-          : `<p class="disabled-reason" id="actionsVerifyHint"${actionsDecision.reason ? "" : " hidden"}>${escapeHtml(actionsDecision.reason)}</p>`
-      }
     </div>`;
   applyPermissionUi();
+  decorateActions();
 }
 
 function evidenceCard(title, met, pendingCopy) {
@@ -9926,6 +10110,7 @@ async function submitDetails(verify) {
   state.pendingApproval = { stage: "details", itemKey: "" };
   state.approvalNotice = null;
   await runMutation(async () => {
+    await savePendingPortalFields();
     await persistDetails(true);
     showToast("Product details approved.", "success");
     await reloadSelected();
@@ -10060,7 +10245,8 @@ async function autosaveDetails() {
   }
   detailsInflight = true;
   try {
-    await persistDetails(false);
+    await onReviewRow(() => persistDetails(false));
+    await autosavePortalText();
   } catch (err) {
     handleAutosaveError(err, "details");
   } finally {
@@ -10085,6 +10271,49 @@ function queueDetailsAutosave(immediate) {
 
 async function flushDetailsAutosave() {
   if (flushDebounced(autosaveTimers, "details")) await autosaveDetails();
+}
+
+// Details and portal text are two saves of one database row, so they are made one after the other.
+let reviewRowChain = Promise.resolve();
+function onReviewRow(save) {
+  const next = reviewRowChain.then(save);
+  reviewRowChain = next.catch(() => {});
+  return next;
+}
+
+/** Saves the portal text by itself once it differs from what is stored. Approval stays a separate, deliberate step. */
+function autosavePortalText() {
+  const productId = state.selectedProductId;
+  return onReviewRow(async () => {
+    if (productId !== state.selectedProductId || !canWrite()) return;
+    // once portal entry has begun, a correction is made only by approving it
+    if (normalizeEntryStatus(state.queueRow?.entry_status) !== "NOT_STARTED") return;
+    syncPortalTextDraftFromForm();
+    const draft = state.portalTextDraft;
+    const details = state.detailsDraft;
+    if (!draft || !details || portalTextBlockingReason()) return;
+    const diseases = safeText(state.detailsBaseline?.diseasesConditions);
+    if (!diseases || diseases !== safeText(details.diseasesConditions)) return; // Diseases is saved first
+    if (safeText(draft.editableText) === safeText(state.portalTextRow?.selected_portal_text)) return;
+    try {
+      // saving Diseases moves the shared row on, so read where it stands now
+      const fresh = await fetchProductPortalText(productId);
+      await persistPortalText(false, fresh?.row_version);
+    } catch (err) {
+      handleAutosaveError(err, "portalText");
+    }
+  });
+}
+
+function queuePortalTextAutosave(immediate) {
+  if (immediate) {
+    flushDebounced(autosaveTimers, "portalText");
+    void autosavePortalText();
+    return;
+  }
+  scheduleDebounced(autosaveTimers, "portalText", AUTOSAVE_DEBOUNCE_MS, () => {
+    void autosavePortalText();
+  });
 }
 
 async function persistPortalFields() {
@@ -10181,21 +10410,35 @@ async function refreshPortalTextFromServer(result) {
   state.portalTextDraft = newPortalTextDraft(state.portalTextRow);
 }
 
-async function persistPortalText(verify) {
+async function persistPortalText(verify, rowVersion) {
   const draft = state.portalTextDraft;
   if (!draft) return null;
   state.portalTextSaveStatus = "saving";
   patchAutosaveEl("portalTextAutosave", "saving");
   const result = await saveProductPortalText({
     productId: state.selectedProductId,
-    expectedRowVersion: draft.rowVersion,
+    expectedRowVersion: rowVersion ?? draft.rowVersion,
     portalText: safeText(draft.editableText),
     verify,
     reason: safeText(draft.reason) || null,
   });
   await refreshPortalTextFromServer(result);
+  // the next Details save must start from the row as it is now
+  if (result?.row_version != null) {
+    if (state.detailsDraft) state.detailsDraft.rowVersion = result.row_version;
+    if (state.detailsBaseline) state.detailsBaseline.rowVersion = result.row_version;
+  }
   state.portalTextSaveStatus = "saved";
   patchAutosaveEl("portalTextAutosave", "saved");
+  if (!verify) {
+    // saved on the way, without a re-render: the chip and quick buttons catch up here
+    const chipEl = $("portalDiseasesCard")?.closest(".section-card")?.querySelector(".section-title-row .status-chip");
+    if (chipEl) {
+      chipEl.replaceChildren();
+      portalChip(chipEl, humanStatus("IN_REVIEW"));
+    }
+    paintQuickButtons();
+  }
   return result;
 }
 
@@ -10208,7 +10451,11 @@ async function submitPortalText(verify) {
   }
   await runMutation(async () => {
     try {
-      await persistPortalText(verify);
+      flushDebounced(autosaveTimers, "portalText");
+      await reviewRowChain;
+      syncPortalTextDraftFromForm();
+      const fresh = await fetchProductPortalText(state.selectedProductId);
+      await persistPortalText(verify, fresh?.row_version);
     } catch (err) {
       const stale = err instanceof EaushadhiRpcError && err.kind === ERROR_KIND.STALE;
       state.portalTextSaveStatus = stale ? "stale" : "failed";
@@ -10365,6 +10612,7 @@ async function submitClassification(verify) {
   state.pendingApproval = { stage: "classification", itemKey: "" };
   state.approvalNotice = null;
   await runMutation(async () => {
+    await savePendingPortalFields();
     await persistClassification(true);
     showToast("Portal Classification approved.", "success");
     await reloadSelected({ preserveDrafts: false });
@@ -10587,6 +10835,7 @@ async function submitActions(verify) {
   state.pendingApproval = { stage: "actions", itemKey: "" };
   state.approvalNotice = null;
   await runMutation(async () => {
+    await savePendingPortalFields();
     await persistActions(true);
     showToast("Pharmacological actions approved.", "success");
     await reloadSelected();
@@ -11494,6 +11743,7 @@ function handleCompositionLineClick(event) {
 }
 
 function wireEvents() {
+  installHoverHints(document);
   mountModuleActionIcons({
     home: $("homeBtn"),
   });
@@ -11956,7 +12206,6 @@ function wireEvents() {
     if (event.target.id === "btnVerifyDetails") submitDetails(true);
     if (event.target.id === "btnReopenDetails") openReopen("details", event.target);
     if (event.target.id === "btnVerifyPortalDiseases") void submitPortalText(true);
-    if (event.target.id === "btnSavePortalDiseases") void submitPortalText(false);
     if (event.target.id === "btnVerifyClassification") void submitClassification(true);
     if (event.target.id === "btnReopenClassification") openReopen("classification", event.target);
     const boolBtn = event.target.closest("[data-bool-value]");
@@ -12032,8 +12281,8 @@ function wireEvents() {
       return;
     }
     if (["fldPortalDiseases", "fldPortalDiseasesReason"].includes(event.target.id)) {
-      // Portal projection has no autosave: it is saved only by its explicit buttons.
       syncPortalTextDraftFromForm();
+      if (event.target.id === "fldPortalDiseases") queuePortalTextAutosave(false);
       return;
     }
     if (isVerifiedStatus(state.review?.review_status)) {
@@ -12278,12 +12527,20 @@ function wireEvents() {
       return;
     }
     const vocab = state.catalogs.pharmacologicalActionOptions || [];
-    state.actionsDraft = composeActionsDraft(
+    const next = composeActionsDraft(
       vocab,
       toggleVocabActionDraft(state.actionsDraft, el.dataset.actionVocabToggle, el.checked),
     );
+    const stored = state.actionsBaseline.some((item) => safeText(item)) || state.actionsSaveStatus === "saving";
+    if (!next.some((item) => safeText(item)) && stored) {
+      el.checked = true;
+      showToast("At least one action is required. Choose another one first, then remove this.", "info", 5200);
+      return;
+    }
+    state.actionsDraft = next;
     syncActionsVerifyUi();
-    queueActionsAutosave(true);
+    if (next.some((item) => safeText(item))) queueActionsAutosave(true);
+    decorateActions();
   });
   $("tab-actions")?.addEventListener("focusout", (event) => {
     if (event.target.dataset.actionText == null) return;
@@ -12713,6 +12970,8 @@ function programmeHost() {
       void loadReviewHome().catch(() => {});
     },
     getStageReview: () => (Array.isArray(state.stageReview) ? state.stageReview : []),
+    getDetailsCards: () => detailsCardStates(),
+    getLicensedClassification: () => licensedClassificationText(),
     toast: (message, tone) => showToast(message, tone || "info", 4200),
   };
 }
