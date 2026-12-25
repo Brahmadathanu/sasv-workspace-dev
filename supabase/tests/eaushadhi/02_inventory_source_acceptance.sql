@@ -30,9 +30,11 @@ select test.ok('E2 identity conflicts are not complete or portal ready', not exi
   select 1 from regulatory.v_eaushadhi_server_readiness_v1 where product_id in (202,203,204,205,206) and (is_complete or portal_ready)));
 -- E3: product with no source data at all
 select test.seed_product(210, 'No Source Product');
-select test.eq('E3 source_status NO_SOURCE', test.row(210)->>'source_status', 'NO_SOURCE');
-select test.eq('E3 stage preparation NO_SOURCE (pd/cp/qc)', (test.row(210)->>'pd_prep')||(test.row(210)->>'cp_prep')||(test.row(210)->>'qc_prep'), 'NO_SOURCENO_SOURCENO_SOURCE');
-select test.ok('E3 missing sources are explicit blockers', test.has_blocker(210,'COMPOSITION_SOURCE_MISSING') and test.has_blocker(210,'QC_PREPARATION_MISSING') and test.has_blocker(210,'SOURCE_RESOLUTION_MISSING'));
+-- EA-NATIVE-PREP intentional change: an unprepared licensed product is NOT_STARTED (it was NO_SOURCE while an import or a verified source resolution was a precondition)
+select test.eq('E3 source_status NOT_STARTED', test.row(210)->>'source_status', 'NOT_STARTED');
+select test.eq('E3 stage preparation NOT_STARTED (pd/cp/qc)', (test.row(210)->>'pd_prep')||(test.row(210)->>'cp_prep')||(test.row(210)->>'qc_prep'), 'NOT_STARTEDNOT_STARTEDNOT_STARTED');
+select test.ok('E3 missing information is an explicit blocker, and no import or source resolution is demanded', test.has_blocker(210,'COMPOSITION_NOT_ENTERED') and test.has_blocker(210,'QC_PREPARATION_MISSING')
+  and not test.has_blocker(210,'SOURCE_RESOLUTION_MISSING') and not test.has_blocker(210,'COMPOSITION_SOURCE_MISSING'));
 -- E4: partially populated source record
 select test.seed_product(211, 'Partial Source Product');
 select test.seed_resolution(211);

@@ -2,7 +2,7 @@
 -- inspection of the production project on 2026-12-20. Bodies are verbatim except where noted. Loaded with
 -- check_function_bodies = off because plpgsql/sql bodies reference tables created afterwards.
 set check_function_bodies = off;
-create extension if not exists pg_trgm with schema public;
+create extension if not exists pg_trgm with schema extensions;
 
 -- external-reviewer quarantine support (RLS restrictive policy + DML guard trigger depend on these)
 create table if not exists public.external_reviewer_access_subject (user_id uuid primary key);
