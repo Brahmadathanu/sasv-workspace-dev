@@ -5936,3 +5936,9 @@ body.sasv-eaushadhi-review .ea-btn-wrap > button > * { pointer-events: none; }
   body.sasv-eaushadhi-review #tab-details .ux6-section-actions > * { width: auto; }
 }
 body.sasv-eaushadhi-review .ea-btn-wrap[hidden] { display: none; }
+
+/* the portal text lives in Product description, which takes the wider column */
+@media (min-width: 761px) {
+  body.sasv-eaushadhi-review #tab-details .ux6-details-pair { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+}
+body.sasv-eaushadhi-review #tab-details .ea-portal-text { margin-top: 10px; }

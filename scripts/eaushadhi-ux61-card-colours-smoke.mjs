@@ -61,7 +61,6 @@ try {
     const textLocked = complete || cardState.reviewStatus === 'VERIFIED';
     const label = `${cardState.entryStatus}/${cardState.reviewStatus}${cardState.busy ? '/busy' : ''}${cardState.canWrite === false ? '/permission-limited' : ''}`;
     check(result.textLocked === textLocked && result.entryLocked === complete, `${label}: correct classes after re-render`);
-    check(JSON.stringify(result.textStyle) === JSON.stringify(textLocked ? result.verifiedStyle : result.plainStyle), `${label}: Portal Text uses the existing verified or neutral colours`);
     check(JSON.stringify(result.entryStyle) === JSON.stringify(complete ? result.verifiedStyle : result.plainStyle), `${label}: entry fields use workflow-only colours`);
   }
 } finally { await browser.close(); }

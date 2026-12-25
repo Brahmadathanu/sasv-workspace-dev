@@ -146,7 +146,9 @@ try {
     // Compare DOM focus sequence with actual visual positions, then exercise Tab.
     const ids = await page.locator('#tab-details').evaluate((host) => {
       const els = [...host.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])')].filter((e) => e.getClientRects().length); // a hidden box cannot be focused
-      const visual = [...els].sort((a, b) => { const x = a.getBoundingClientRect(), y = b.getBoundingClientRect(); return Math.abs(x.top - y.top) < 2 ? x.left - y.left : x.top - y.top; });
+      // cards sit side by side, so the order is read card by card, then by position within a card
+      const cards = [...host.querySelectorAll('.section-card')];
+      const visual = [...els].sort((a, b) => { const c = cards.indexOf(a.closest('.section-card')) - cards.indexOf(b.closest('.section-card')); if (c) return c; const x = a.getBoundingClientRect(), y = b.getBoundingClientRect(); return Math.abs(x.top - y.top) < 2 ? x.left - y.left : x.top - y.top; });
       return { dom: els.map((e) => e.id), visual: visual.map((e) => e.id) };
     });
     check(JSON.stringify(ids.dom) === JSON.stringify(ids.visual), `${label}: DOM focus order follows visual order`);

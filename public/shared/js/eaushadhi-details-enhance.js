@@ -8,7 +8,7 @@ export const PORTAL_DISEASES_MAX = 100;
 
 export const STANDARD_WORDING = Object.freeze({
   fldClassNotes: "Classification checked against the licensed product record and the portal's lists.",
-  fldReviewNotes: "Product details checked against the approved product copy.",
+  fldReviewNotes: "Internal check: title, diseases and declarations verified before approval.",
   fldPortalRemarks: "Product details submitted as per the approved product copy.",
 });
 
@@ -318,7 +318,7 @@ function actionButtons(host, notify) {
   for (const button of host.querySelectorAll(".ux6-section-actions .action-row button")) {
     if (button.dataset.enhanced === "true") continue;
     button.dataset.enhanced = "true";
-    const name = { btnVerifyPortalDiseases: "Approve", btnSavePortalDiseases: "Save draft" }[button.id] || button.textContent.trim();
+    const name = { btnVerifyPortalDiseases: "Approve portal text", btnSavePortalDiseases: "Save draft" }[button.id] || button.textContent.trim();
     // the reason is on the button itself; no second line is added under it
     button.dataset.reasonElsewhere = "true";
     for (const line of button.parentElement.querySelectorAll(".why-disabled")) line.remove();
@@ -406,6 +406,9 @@ export function enhanceProductDetails({ details, actions, productId, states = []
   portalCounter(details);
   actionButtons(details, notify);
   portalText(details, savedPortalText);
+  // the chip in Product description speaks for the portal text only; say so where there is room
+  const chip = details.querySelector("#portalDiseasesCard")?.closest(".section-card")?.querySelector(".section-title-row .status-chip");
+  if (chip && !window.matchMedia(NARROW).matches && !chip.textContent.startsWith("Portal text")) chip.textContent = `Portal text: ${chip.textContent.trim().toLowerCase()}`;
   refreshQuickButtons({ details, actions, states });
 }
 

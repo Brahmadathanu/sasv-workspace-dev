@@ -1840,9 +1840,12 @@ function detailsCardStates() {
   return [
     stage("Portal Classification", state.classification?.review_status, Boolean(cls.productTypeOptionId && cls.productCategoryOptionId)),
     stage("Regulatory purpose", review.review_status, Boolean(draft.permissionPurposeTermId)),
-    stage("Product description", review.review_status, Boolean(safeText(draft.compositionTitle) && safeText(draft.diseasesConditions))),
+    // one card, two approvals: it shows whichever of the two is further from done
+    [
+      stage("Product description", review.review_status, Boolean(safeText(draft.compositionTitle) && safeText(draft.diseasesConditions))),
+      stage("Product description", portalStatus, Boolean(safeText(state.portalTextRow?.selected_portal_text))),
+    ].sort((a, b) => ["attention", "todo", "waiting", "done"].indexOf(a.state) - ["attention", "todo", "waiting", "done"].indexOf(b.state))[0],
     stage("Pharmacological action", state.actionsReviewStatus, (state.actionsDraft || []).some((a) => safeText(a))),
-    stage("e-Aushadhi Portal Text", portalStatus, Boolean(safeText(state.portalTextRow?.selected_portal_text))),
     safeText(fields.remarks) && safeText(fields.portal_shelfmonth_route)
       ? card("Portal entry fields", "done", "Saved")
       : card("Portal entry fields", "todo", "Saves on approval"),
@@ -2108,7 +2111,25 @@ function renderDetails() {
       </div>
     </div>
     <div class="section-card${locked ? " is-verified" : ""}">
-      <h3 class="section-title">Product description</h3>
+      <div class="ux6-section-head">
+      <div class="section-title-row">
+        <h3 class="section-title">Product description</h3>
+        ${chip(portalTextChipClass, humanStatus(portalTextStatus))}
+        ${tipHtml("Portal text", "It fills itself from Diseases / Conditions, and approving it approves only this text. Only this version is typed into the government portal, which accepts up to 100 characters. The entered Diseases / Conditions text is kept as it is.")}
+      </div>
+      ${portalTextAvailable ? `<div class="ux6-section-actions">
+      ${autosaveHtml(state.portalTextSaveStatus, "portalTextAutosave")}
+      <div class="action-row">
+        <button type="button" class="icon-btn with-label primary ea-btn ea-btn--primary" id="btnVerifyPortalDiseases" data-edit-action="true" data-reason-elsewhere="true"${
+          portalTextHint ? ` data-force-disabled="true" title="${escapeHtml(portalTextHint)}"` : ""
+        }>Accept &amp; Verify Portal Text</button>
+        <button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnSavePortalDiseases" data-edit-action="true" data-reason-elsewhere="true"${
+          portalTextHint ? ` data-force-disabled="true" title="${escapeHtml(portalTextHint)}"` : ""
+        }>Save for Review</button>
+      </div>
+      <p class="disabled-reason" id="portalDiseasesHint"${portalTextHint ? "" : " hidden"}>${escapeHtml(portalTextHint)}</p>
+      </div>` : ""}
+      </div>
       <div class="form-field">
         <label for="fldTitle">Composition Title</label>
         <input id="fldTitle" class="sasv-control" data-edit-action="true" value="${escapeHtml(draft.compositionTitle || "")}"${disable} />
@@ -2124,29 +2145,7 @@ function renderDetails() {
             : ""
         }
       </div>
-    </div>
-    </div>
-    <div id="detailsActionsSlot"></div>
-    <div class="section-card${isVerifiedStatus(portalTextStatus) || portalTextEntryLocked() ? " is-locked" : ""}" id="portalDiseasesCard">
-      <div class="ux6-section-head">
-      <div class="section-title-row" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-        <h3 class="section-title" style="margin:0">e-Aushadhi Portal Text</h3>
-        ${chip(portalTextChipClass, humanStatus(portalTextStatus))}
-        ${tipHtml("e-Aushadhi Portal Text", "Only this version is typed into the government portal, which accepts up to 100 characters. The entered Diseases / Conditions text is kept as it is.")}
-      </div>
-      ${portalTextAvailable ? `<div class="ux6-section-actions">
-      ${autosaveHtml(state.portalTextSaveStatus, "portalTextAutosave")}
-      <div class="action-row">
-        <button type="button" class="icon-btn with-label primary ea-btn ea-btn--primary" id="btnVerifyPortalDiseases" data-edit-action="true" data-reason-elsewhere="true"${
-          portalTextHint ? ` data-force-disabled="true" title="${escapeHtml(portalTextHint)}"` : ""
-        }>Accept &amp; Verify Portal Text</button>
-        <button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnSavePortalDiseases" data-edit-action="true" data-reason-elsewhere="true"${
-          portalTextHint ? ` data-force-disabled="true" title="${escapeHtml(portalTextHint)}"` : ""
-        }>Save for Review</button>
-      </div>
-      <p class="disabled-reason" id="portalDiseasesHint"${portalTextHint ? "" : " hidden"}>${escapeHtml(portalTextHint)}</p>
-      </div>` : ""}
-      </div>
+      <div id="portalDiseasesCard" class="ea-portal-text${isVerifiedStatus(portalTextStatus) || portalTextEntryLocked() ? " is-locked" : ""}">
       ${
         portalTextAvailable
           ? `
@@ -2173,7 +2172,10 @@ function renderDetails() {
 `
           : factHtml("Portal text is not available for this product yet", { tone: "warn" })
       }
+      </div>
     </div>
+    </div>
+    <div id="detailsActionsSlot"></div>
     <div class="section-card${portalTextEntryLocked() ? " is-locked" : ""}">
       <div class="ux6-section-head">
         <div class="section-title-row">
@@ -2237,7 +2239,7 @@ function renderDetails() {
       <div class="form-grid ux6-entry-grid">
       ${combinedDeclarationControl(draft)}
       <div class="form-field">
-        <label for="fldReviewNotes">Review notes</label>
+        <label for="fldReviewNotes">Review notes (for your team, not sent to the portal)</label>
         <textarea id="fldReviewNotes" class="sasv-control" rows="1" data-edit-action="true"${disable}>${escapeHtml(draft.reviewNotes || "")}</textarea>
       </div>
       </div>
