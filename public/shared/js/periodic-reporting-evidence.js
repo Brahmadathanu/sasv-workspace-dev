@@ -352,7 +352,7 @@ export const PRIORITY_CONTRACT = "MATERIAL_PRIORITY_V1";
 export function interimStatus(doc) {
   const ev = independentEvidence(doc);
   if (ev.status !== "STALE") return { interim: false, label: "", reason: "" };
-  return { interim: true, label: "Interim report: material evidence not current", reason: readinessNote(ev.readiness) || "Material evidence is not current." };
+  return { interim: true, label: "Interim material position: material evidence not current", reason: readinessNote(ev.readiness) || "Material evidence is not current." };
 }
 /** Requirement quantities (R3): the on-demand section "material_quantities", read once per report. Every block is the procurement planner's own reading for one material (gross requirement,
  *  stock, mrp net, outstanding indents, net after indents, MOQ) with an explicit state; the queue basis is a separate measure and is never added to or netted against it. A quantity the server

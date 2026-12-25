@@ -118,9 +118,9 @@ test("interim report: exports say so when the material evidence is not current, 
   const cur = await get(), stale = plain(cur);
   assert.equal(E.interimStatus(cur).interim, false);
   const ev = stale.sections.material_shortages.data.independent_material_evidence; ev.state = "STALE_SOURCE_CHANGED"; ev.freshness = { freshness_state: "STALE_SOURCE_CHANGED", evidence_current: false, calculated_at: "2026-12-24T01:00:00+05:30", source_changed_at: "2026-12-24T09:00:00+05:30", source_changed_detail: { changed_inputs: ["snapshots.public.tally_rm_stock_snapshot"] }, next_eligible_attempt_at: "2026-12-24T09:10:00+05:30" };
-  const im = E.interimStatus(stale); assert.equal(im.interim, true); assert.match(im.label, /^Interim report/); assert.match(im.reason, /not current/);
-  assert.match(text(briefingHtml(stale, { exporter })), /Interim report: material evidence not current/); assert.doesNotMatch(text(briefingHtml(cur, { exporter })), /Interim report/);
-  assert.match(pdfOf(buildReportPdf({ doc: stale, annexures: buildAnnexures(stale), exporter })), /INTERIM REPORT: MATERIAL EVIDENCE NOT CURRENT/); assert.doesNotMatch(pdfOf(buildReportPdf({ doc: cur, annexures: buildAnnexures(cur), exporter })), /INTERIM REPORT/);
+  const im = E.interimStatus(stale); assert.equal(im.interim, true); assert.match(im.label, /^Interim material position/); assert.match(im.reason, /not current/);
+  assert.match(text(briefingHtml(stale, { exporter })), /Interim material position: material evidence not current/); assert.doesNotMatch(text(briefingHtml(cur, { exporter })), /Interim material position/);
+  assert.match(pdfOf(buildReportPdf({ doc: stale, annexures: buildAnnexures(stale), exporter })), /INTERIM MATERIAL POSITION: MATERIAL EVIDENCE NOT CURRENT/); assert.doesNotMatch(pdfOf(buildReportPdf({ doc: cur, annexures: buildAnnexures(cur), exporter })), /INTERIM MATERIALRT/);
   const r = readinessOf(ev.freshness); assert.match(r.detail, /Changed: raw-material stock\./); assert.match(r.detail, /The next refresh can start at/);
 });
 test("server request outcomes are reported as the server states them", () => {
