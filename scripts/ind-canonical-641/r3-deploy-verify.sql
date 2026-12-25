@@ -49,7 +49,7 @@ SELECT CASE WHEN :'phase' IN ('post2','pre3','post3') THEN pg_temp.c('P2: sectio
   (pg_get_functiondef('periodic_private.section_v1(jsonb,jsonb,text,integer,integer,boolean)'::regprocedure) LIKE '%material_quantities%'
    AND pg_get_functiondef('periodic_private.render(jsonb,jsonb)'::regprocedure) NOT LIKE '%material_quantities%')::text) END;
 SELECT CASE WHEN :'phase' IN ('post2','pre3','post3') THEN pg_temp.c('P2: the owner reads quantities (not withheld, not zero-filled), states and counts are present','true',
-  (SELECT (r->>'state' IN ('ESTABLISHED','PARTIAL') AND r->'data'->>'contract'='MATERIAL_REQUIREMENT_QUANTITIES_V1' AND (r->'data'->'counts'->'RM'->>'materials')::int>0
+  (SELECT (r->'data'->>'state' IN ('ESTABLISHED','PARTIAL') AND r->'data'->>'contract'='MATERIAL_REQUIREMENT_QUANTITIES_V1' AND (r->'data'->'counts'->'RM'->>'materials')::int>0
            AND r->'data'->>'readiness_run_id' IS NOT NULL)::text
    FROM (SELECT periodic_private.section_v1((SELECT c FROM ctx),periodic_private.access_v1(),'material_quantities',200,0,false) r) x)) END;
 SELECT CASE WHEN :'phase' IN ('post2','pre3','post3') THEN pg_temp.c('P2: source consistency - the quantities state the same assessment run the control row holds','true',

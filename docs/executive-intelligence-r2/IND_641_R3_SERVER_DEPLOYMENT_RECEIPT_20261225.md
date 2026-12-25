@@ -35,7 +35,7 @@ The owner accepted the three refinements in principle (all eight hosted workflow
 **Other closures.** Version check: the ledger's latest version is `20261224150000`; the three new versions (`20261225100000`, `110000`, `120000`) are later than every applied and every repository migration, and there is no intervening production deployment (re-checked 2026-12-25: all six pre-image md5s still equal the pins). Rollback definitions: `app_private.r3_rollback_defs` is closed to PUBLIC, anon and authenticated (asserted in acceptance for that table, the event history and the control row); about 7 definitions, under 100 KB; retained 30 days after final owner acceptance and then retired by `scripts/ind-canonical-641/r3-rollback-defs-cleanup.sql` (refuses before 30 days or without an explicit acknowledgement; separate authorisation). New fail-closed verification script `scripts/ind-canonical-641/r3-deploy-verify.sql` (see section 7).
 
 
-> **P1 DEPLOYED 2026-12-25 07:23 UTC and ACCEPTED** (see `IND_641_R3_P1_PRODUCTION_ACCEPTANCE_RECEIPT_20261225.md`). P2 and P3 remain NOT applied; every statement below about them is unchanged.
+> **P1 DEPLOYED 2026-12-25 07:23 UTC and ACCEPTED** (see `IND_641_R3_P1_PRODUCTION_ACCEPTANCE_RECEIPT_20261225.md`). **P2 DEPLOYED 2026-12-25 08:35 UTC** (see `IND_641_R3_P2_PRODUCTION_ACCEPTANCE_RECEIPT_20261225.md`). P3 remains NOT applied.
 
 ## 1. Migrations, rollbacks and exact pins
 

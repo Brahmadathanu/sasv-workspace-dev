@@ -4,7 +4,9 @@ This is the **single active status document** for the IND (Indirect Materials an
 All other `IND_*` documents in this folder are **historical evidence** and carry no active instructions. Where one of them disagrees with this page, this page wins.
 Issue #641 remains **open**.
 
-## 0. R3 server package (25 Dec 2026): P1 DEPLOYED and ACCEPTED; P2 and P3 prepared, NOT applied
+## 0. R3 server package (25 Dec 2026): P1 and P2 DEPLOYED; P3 prepared, NOT applied
+
+**P2 (`20261225110000`, on-demand canonical RM and PM requirement quantities) was deployed on 2026-12-25 under separate owner authorisation:** `IND_641_R3_P2_PRODUCTION_ACCEPTANCE_RECEIPT_20261225.md` (ledger 964 rows, latest `20261225110000`; full 873-material reconciliation with 0 mismatches; section 4.8 s against the 12 s threshold; WITHHELD without quantity or planner run for unauthorised accounts; P3 absent). One disclosed deviation (a defect in the `post2` checker, corrected and re-run to `R3_VERIFY_ALL_OK`) awaits the owner's confirmation (receipt section 4). **P1 operational acceptance remains open until the next ETL window (2026-12-26 about 05:50 to 09:20 IST) is observed.**
 
 **P1 (`20261225100000`, content-aware readiness) was deployed to production on 2026-12-25 under separate owner authorisation and accepted:** `IND_641_R3_P1_PRODUCTION_ACCEPTANCE_RECEIPT_20261225.md` (ledger now 963 rows, latest `20261225100000`; `post1` verification `R3_VERIFY_ALL_OK`; no rollback threshold reached; monitoring items in its section 7). P2 (`20261225110000`) and P3 (`20261225120000`) remain prepared only and each needs its own authorisation. The paragraph below describes the whole package as prepared.
 
@@ -40,7 +42,7 @@ The deployment procedures in the historical documents (apply, rollback, probe) w
 
 ## 3. What is and is not deployed
 
-- **Production database:** everything in the IND server stream is applied (ledger through `20261224150000`), plus R3 part P1 `20261225100000`. R3 P2 and P3 are not applied.
+- **Production database:** everything in the IND server stream is applied (ledger through `20261224150000`), plus R3 parts P1 `20261225100000` and P2 `20261225110000`. R3 P3 is not applied.
 - **Repository `main`:** does **not** yet contain any IND migration or script. The files exist only on the PR #677 branch (and the EI server files on #675 / `zen-cori`).
   Merging is a paperwork step for the server files: it must never cause an application.
 - **Client:** `public/shared` changes (22 files) live on the #675 lineage. They are an EI client stream that has not been accepted by the owner. They are not part of the IND server acceptance.
