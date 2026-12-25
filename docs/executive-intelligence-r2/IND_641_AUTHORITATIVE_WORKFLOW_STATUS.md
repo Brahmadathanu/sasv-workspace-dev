@@ -1,12 +1,44 @@
-# Issue #641, IND workflow: authoritative status (2026-12-24)
+# Issue #641, IND workflow: authoritative status (2026-12-25)
 
 This is the **single active status document** for the IND (Indirect Materials and Utilities plus Fuel) workflow of issue #641.
 All other `IND_*` documents in this folder are **historical evidence** and carry no active instructions. Where one of them disagrees with this page, this page wins.
 Issue #641 remains **open**.
 
+## NEXT SESSION STARTS HERE: design review checkpoint (25 December 2026)
+
+**Status: implementation paused by the owner. The final presentation refinement is NOT accepted.** Do not implement, merge, publish, change production data or close issue #641 from this checkpoint.
+
+### Next step
+1. A new session uses **Opus 5.6 in planning mode** to evaluate independently and propose the final design and information arrangement for the screen, PDF and infographic. It proposes; it does not implement.
+2. The owner and ChatGPT review the proposal.
+3. Implementation follows separately with **Sonnet 5.6**.
+
+### Outstanding owner observations (to be resolved by the proposal)
+1. **Materials Inventory is still far too extensive**, both on screen and in the PNG infographic.
+2. **Scopes may be read as associated when they are not.** Batch-level material deficits are shown beside aggregate open indent quantities and additional procurement, which belong to a different planning scope.
+3. **The Vendor-wise Buying List (`vendor_wise_buying_list` export) and the canonical procurement calculations behind it must be examined** before the final management presentation is decided. The export is `VENDOR_WISE_BUYING_LIST_<date>.pdf` from the Procurement Execution Console (`public/shared/js/procurement-execution-console.js`, tab `vendor-buylist`). It has not yet been examined for this issue.
+4. **The long material-assessment qualification paragraph below the infographic cards** should be reconsidered: prefer a compact assessment-date indicator in the relevant card heading and keep only qualifications that are genuinely necessary.
+5. **Screen, PDF and infographic need one coordinated, management-oriented information design review.**
+
+### State to preserve
+- **Release token:** `b367883151fffbd80d4c9e935c3c088f4e92bc4e` (preview https://deploy-preview-682--sasv-utilities-hub.netlify.app/shared/executive-mis-dashboard.html#periodic). Later commits change documents only.
+- **Accepted functionality** (owner, on token `2ce249fe574cc29b065482d3f76dce35b4cc4096`): daily, weekly and monthly reporting; RM and PM quantities, indent coverage and additional procurement; PDF and infographic consistency; Records to complete; mobile usability. The procurement quantities are accepted as recorded by the canonical planner. Observations 2 and 3 above concern how they are presented and need examination; they do not authorise any recalculation.
+- **Refinement delivered but not accepted:** `IND_641_FINAL_PRESENTATION_REFINEMENT_RECEIPT_20261225.md` (measurements, design targets not met, items not verified).
+- **Production migrations:** P1 `20261225100000`, P2 `20261225110000`, P3 `20261225120000` are deployed (ledger 965 at P3 acceptance). Nothing further is authorised.
+- **PR #682:** draft and unmerged; client not published.
+- **CI:** all hosted checks passed at `5f57b53e`. Known intermittent failures, each passing on re-run without a code change: an EI test skipped when the runner lacks PostgreSQL binaries (`reporting`), a readiness SQL assertion hitting the refresh throttle (`isolated`), and the installed-PWA service-worker test (`client`).
+- **Local tests:** periodic-reporting client suite 297 of 297 at the release token.
+
+### Still pending or open
+- **P1 ETL operational acceptance:** owner scheduled it for 26 December 09:40 IST and will provide the result (`scripts/ind-canonical-641/r3-p1-etl-observe.sql`, read-only).
+- **Procurement-record integrity follow-up:** older open indent balances and the purchase-order snapshot (see "Owner decision" below).
+- **Not authorised:** merge, client publication, Electron release, Tally agent release or installation, `db push`, migration-ledger repair, issue closure.
+- **Other items recorded in this document and its receipts remain as stated there**; this checkpoint closes none of them.
+- **Not verified in the refinement:** Records to complete on a phone with live data; exports on a physical phone or through WhatsApp.
+
 ## 0. R3 (25 Dec 2026): P1, P2 and P3 DEPLOYED; awaiting final owner acceptance
 
-**Current state (supersedes the older paragraphs below):** the owner functionally accepted release token `2ce249fe` and requested a final presentation refinement; it is complete at `b367883151fffbd80d4c9e935c3c088f4e92bc4e` and awaits owner acceptance: `IND_641_FINAL_PRESENTATION_REFINEMENT_RECEIPT_20261225.md`. Merge and publication are not authorised. The P1 ETL observation remains separate. Issue #641 stays open.
+**Current state (supersedes the older paragraphs below):** the owner functionally accepted release token `2ce249fe` and requested a final presentation refinement; it is complete at `b367883151fffbd80d4c9e935c3c088f4e92bc4e` and was not accepted (see the checkpoint above): `IND_641_FINAL_PRESENTATION_REFINEMENT_RECEIPT_20261225.md`. Merge and publication are not authorised. The P1 ETL observation remains separate. Issue #641 stays open.
 
 **Earlier state (before the refinement):** P1, P2 and P3 are in production and server acceptance is approved; feature freeze. PR #682 is draft and unmerged, up to date with `main` `341b619d`; release token `2ce249fe574cc29b065482d3f76dce35b4cc4096`, all hosted checks passed. Open: the P1 ETL-window observation (26 December after 09:30 IST), the owner's consolidated PWA acceptance (indent balances accepted as recorded; see the decision below), then separately authorised merge and client publication. Package: section 9 of `IND_641_R3_P3_PRODUCTION_ACCEPTANCE_RECEIPT_20261225.md`. Issue #641 stays open.
 
