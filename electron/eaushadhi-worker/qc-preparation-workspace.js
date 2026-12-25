@@ -50,7 +50,8 @@ const QC_FACT_ITEM_KEYS = new Set(["supported_by_report", "source_reference", "e
 const QC_PREPARATION_SOURCE_KEY = "manual-qc:262:primary";
 const QC_DATE_BASIS = "OPERATOR_REVIEWED_CROSS_SECTIONAL_MANUFACTURING_SPAN";
 const QC_CANONICAL_REPORT_FILENAME = "EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V01.pdf";
-const QC_CANONICAL_REPORT_FILENAME_RE = /^EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V[0-9]{2}\.pdf$/;
+// accepts the canonical server naming and (TEMPORARY, until the post-cutover cleanup) the pre-migration P0262 form; only ever a hint
+const QC_CANONICAL_REPORT_FILENAME_RE = /^(?:EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V[0-9]{2}|EAUSHADHI_P[0-9]{1,6}_[A-Z0-9_]{1,80}_STABILITY_REPORT_S[0-9]{2}_V[0-9]{2})\.pdf$/;
 const QC_OTHER_PROTOCOL_TEXT_RE = /^[a-zA-Z0-9()-_ .]*$/;
 const QC_BATCH_TOKEN_RE = /^[A-Za-z0-9./_-]+$/;
 const QC_BATCH_TEXT_RE = /^[A-Za-z0-9./_-]+(,[A-Za-z0-9./_-]+)*$/;

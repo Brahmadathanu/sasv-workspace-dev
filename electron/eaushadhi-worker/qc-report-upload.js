@@ -12,7 +12,21 @@ const QC_REPORT_REGISTER_RPC = "rpc_eaushadhi_qc_report_register_v1";
 const QC_REPORT_VERIFY_FUNCTION = "eaushadhi-qc-report-verify";
 const QC_PREPARATION_SOURCE_KEY = "manual-qc:262:primary";
 const QC_REPORT_BUCKET = "eaushadhi-evidence";
-const QC_REPORT_FILENAME_RE = /^EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V[0-9]{2}\.pdf$/;
+// Canonical server naming (EA-CANON Stage 1): EAUSHADHI_P<id>_<NAME>_STABILITY_REPORT_S<study>_V<version>.pdf under stability-report/<product>/<prep>/.
+// TEMPORARY: the pre-migration P0262 form is still accepted so this worker also runs against a server that has not been migrated yet.
+// Remove the legacy alternative (and legacyPathFor) in the post-cutover cleanup commit. The server remains the authority for names and paths.
+const QC_REPORT_CANONICAL_FILENAME_RE = /^EAUSHADHI_P[0-9]{1,6}_[A-Z0-9_]{1,80}_STABILITY_REPORT_S[0-9]{2}_V[0-9]{2}\.pdf$/;
+const QC_REPORT_LEGACY_FILENAME_RE = /^EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V[0-9]{2}\.pdf$/;
+const QC_REPORT_FILENAME_RE = {
+  test: (value) => QC_REPORT_CANONICAL_FILENAME_RE.test(value) || QC_REPORT_LEGACY_FILENAME_RE.test(value),
+};
+function reportPathMatches(path, preparationId, fileName) {
+  if (QC_REPORT_CANONICAL_FILENAME_RE.test(fileName)) {
+    const productId = Number(fileName.match(/^EAUSHADHI_P([0-9]+)_/)?.[1]);
+    return path === `stability-report/${productId}/${preparationId}/${fileName}`;
+  }
+  return path === `qc-test-report/262/${preparationId}/${fileName}`;
+}
 const QC_REPORT_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const QC_REPORT_SHA_RE = /^[0-9a-f]{64}$/;
 const QC_REPORT_MAX_BYTES = 2 * 1024 * 1024;
@@ -106,7 +120,7 @@ function assertReusedReservation(reservation, preparationId) {
   if (
     typeof fileName !== "string"
     || !QC_REPORT_FILENAME_RE.test(fileName)
-    || path !== `qc-test-report/262/${preparationId}/${fileName}`
+    || !reportPathMatches(path, preparationId, fileName)
   ) {
     throw workerError(ERROR_KINDS.CONTRACT_INCOMPLETE, "QC test report reservation was not accepted.");
   }
@@ -120,7 +134,7 @@ function assertReservation(reservation, preparationId) {
     reservation?.bucket !== QC_REPORT_BUCKET
     || typeof fileName !== "string"
     || !QC_REPORT_FILENAME_RE.test(fileName)
-    || path !== `qc-test-report/262/${preparationId}/${fileName}`
+    || !reportPathMatches(path, preparationId, fileName)
     || reservation?.extension !== "pdf"
   ) {
     throw workerError(ERROR_KINDS.CONTRACT_INCOMPLETE, "QC test report reservation was not accepted.");
