@@ -97,8 +97,17 @@ if (!objv) {
   q(`insert into storage.objects(bucket_id, name, version, metadata) select 'eaushadhi-evidence', storage_path, 'v1', jsonb_build_object('size', coalesce(file_size_bytes, 1000), 'mimetype', 'application/pdf') from regulatory.document_asset where storage_path like 'approved-product-copy/262/%'`);
 }
 const asset = kv(`select a.id||'|'||coalesce(a.file_size_bytes, 1000)||'|'||a.content_sha256||'|'||o.id||'|'||o.version from regulatory.document_asset a join storage.objects o on o.name = a.storage_path where a.storage_path like 'approved-product-copy/262/%'`).split('|');
+// the freeze (section 4b of the migration): active after the migration, the lift is refused while the approved copy awaits verification, and the verification itself is NOT gated
+eq('the migration leaves the write freeze active', kv(`select (regulatory.eaushadhi_canonical_freeze_state_v1()->>'frozen')`), 'true');
+const liftEarly = psql(url, ['-At', '-c', `select regulatory.eaushadhi_canonical_freeze_lift_v1('premature lift attempt in the rehearsal')`]);
+if (liftEarly.status === 0 || !/FREEZE_LIFT_REFUSED/.test(liftEarly.stderr || '')) fail('the freeze lift was NOT refused while an approved copy awaits byte verification');
+else console.log('ok   the freeze lift is refused while the approved copy awaits byte verification');
 const rc = psql(url, ['-At', '-c', `select regulatory.eaushadhi_qc_report_record_byte_check_v1('${resv}'::uuid, '00000000-0000-4000-8000-0000000000e1'::uuid, '${asset[3]}'::uuid, '${asset[4]}', '${asset[2]}', ${asset[1]}, true)->>'integrity_status'`]);
 if (rc.status !== 0) fail('byte check rehearsal: ' + rc.stderr);
+else console.log('ok   the owner-supervised byte verification works while the freeze is active (it is the one ungated operation)');
+const liftOk = psql(url, ['-At', '-c', `select regulatory.eaushadhi_canonical_freeze_lift_v1('rehearsal acceptance: approved copy verified')->>'frozen'`]);
+if (liftOk.status !== 0 || (liftOk.stdout || '').trim() !== 'false') fail('the freeze could not be lifted after the byte verification: ' + (liftOk.stderr || ''));
+else console.log('ok   the freeze lifts exactly once, after the byte verification');
 const asset1After = JSON.parse(kv(`select to_jsonb(a)::text from regulatory.document_asset a where id = ${asset[0]}`));
 const asset1Orig = JSON.parse(asset1Before);
 const changed = Object.keys(asset1After).filter((k) => JSON.stringify(asset1After[k]) !== JSON.stringify(asset1Orig[k])).sort();

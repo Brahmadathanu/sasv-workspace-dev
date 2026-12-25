@@ -58,7 +58,8 @@ begin
       ('public','rpc_eaushadhi_register_approved_product_copy','6e688d67b0d329e28047734f680a8d4d'),
       ('public','rpc_eaushadhi_qc_report_byte_check_target_v1','b08e613eb22372ca8b7523fe217b5e66'),
       ('public','rpc_eaushadhi_qc_report_reserve_v1','79fbdb2652ce6d80ac44dff2ec0616d2'),
-      ('public','rpc_eaushadhi_qc_prep_run_arm_v1','18e9db0abf89fb97bd4a61bde86b291a')
+      ('public','rpc_eaushadhi_qc_prep_run_arm_v1','18e9db0abf89fb97bd4a61bde86b291a'),
+      ('public','rpc_eaushadhi_worklist_v1','b103621ac673cf65e985190fea021baa')
     ) as t(sch, fn, expected) loop
       select count(*), min(p.oid::text)::oid into v_n, v_oid from pg_proc p where p.proname = r.fn and p.pronamespace = r.sch::regnamespace;
       if v_n <> 1 then raise exception 'canonical-documents drift guard: % function(s) named %.%', v_n, r.sch, r.fn; end if;
@@ -67,10 +68,17 @@ begin
         raise exception 'canonical-documents drift guard: %.% md5 % differs from the audited production body %', r.sch, r.fn, v_md5, r.expected;
       end if;
     end loop;
+    -- the readiness view is guarded by its production definition (the schema qualification of digest depends on the session search_path)
+    if md5(replace(pg_get_viewdef('regulatory.v_eaushadhi_server_readiness_v1'::regclass), 'extensions.digest(', 'digest(')) <> '32b5b709be580feb9397ade7ceb450fd' then
+      raise exception 'canonical-documents drift guard: regulatory.v_eaushadhi_server_readiness_v1 differs from the audited production definition';
+    end if;
   end if;
   -- data-shape guards (apply everywhere)
   if exists (select 1 from regulatory.document_asset where document_type not in ('CONSOLIDATED_LICENSE_SCAN','APPROVED_PRODUCT_COPY','QC_TEST_REPORT','PORTAL_UPLOAD_ARTIFACT','OTHER')) then
     raise exception 'canonical-documents pre-flight: unexpected document_type values';
+  end if;
+  if exists (select 1 from regulatory.eaushadhi_qc_report_reservation where status = 'RESERVED') then
+    raise exception 'canonical-documents pre-flight: an outstanding report reservation exists (a flow is mid-way); wait for it to finish';
   end if;
   if exists (select 1 from regulatory.eaushadhi_qc_report_reservation where preparation_id is null) then
     raise exception 'canonical-documents pre-flight: reservation without a preparation already exists';
@@ -273,11 +281,39 @@ create trigger eaushadhi_qc_entry_head_guard before insert or update or delete o
 create trigger eaushadhi_qc_entry_head_no_truncate before truncate on regulatory.eaushadhi_qc_entry_head
   for each statement execute function regulatory.eaushadhi_qc_append_only_guard();
 
+-- 4b. THE CONTROLLED TEMPORARY WRITE FREEZE ---------------------------------------------------------------------------------------------------
+-- Purpose: from the instant this migration commits until the owner-supervised byte verification of the existing approved copy (the commit point of the
+-- rollback boundary), every mutation that could cross the pre-data rollback boundary (a new preparation, a changed designation, a new reservation, a portal run)
+-- is refused by the database itself, whatever client sends it. The byte verification (recorder) is deliberately NOT gated: it is the one operation the freeze
+-- exists to protect. Removal condition: lifted once by eaushadhi_canonical_freeze_lift_v1 (one-way, refused while any approved copy awaits byte verification);
+-- the table, its three functions and their gate calls are removed in Stage 3. It carries no business truth.
+create table regulatory.eaushadhi_canonical_freeze (
+  singleton boolean primary key default true check (singleton),
+  frozen boolean not null,
+  reason text not null,
+  frozen_at timestamptz not null default now(),
+  lifted_at timestamptz,
+  lifted_note text,
+  check ((frozen and lifted_at is null and lifted_note is null) or (not frozen and lifted_at is not null and length(btrim(lifted_note)) >= 10))
+);
+insert into regulatory.eaushadhi_canonical_freeze(frozen, reason)
+values (true, 'Stage 1 cutover: new preparations, designation changes, new reservations and portal runs are paused until the existing approved copy is byte-verified');
+create or replace function regulatory.eaushadhi_canonical_freeze_guard() returns trigger language plpgsql set search_path to 'pg_temp' as $f$
+begin
+  if tg_op <> 'UPDATE' or old.frozen is not true or new.frozen is not false then
+    raise exception using errcode = '55000', message = 'FREEZE_IMMUTABLE: the freeze can only be lifted once, through eaushadhi_canonical_freeze_lift_v1'; end if;
+  return new;
+end $f$;
+create trigger eaushadhi_canonical_freeze_guard before update or delete on regulatory.eaushadhi_canonical_freeze
+  for each row execute function regulatory.eaushadhi_canonical_freeze_guard();
+create trigger eaushadhi_canonical_freeze_no_truncate before truncate on regulatory.eaushadhi_canonical_freeze
+  for each statement execute function regulatory.eaushadhi_canonical_freeze_guard();
+
 -- the same external-reviewer quarantine, RLS and owner-only privilege profile as every other QC table
 do $q$
 declare t text;
 begin
-  foreach t in array array['eaushadhi_product_study_counter','eaushadhi_qc_study_identity','eaushadhi_qc_entry_designation_log','eaushadhi_qc_entry_head'] loop
+  foreach t in array array['eaushadhi_product_study_counter','eaushadhi_qc_study_identity','eaushadhi_qc_entry_designation_log','eaushadhi_qc_entry_head','eaushadhi_canonical_freeze'] loop
     execute format('alter table regulatory.%I enable row level security', t);
     execute format('create policy external_reviewer_private_quarantine on regulatory.%I as restrictive to authenticated using (not (select public.app_is_external_reviewer())) with check (not (select public.app_is_external_reviewer()))', t);
     execute format('create trigger external_reviewer_reject_dml before insert or update or delete or truncate on regulatory.%I for each statement execute function public.app_external_reviewer_reject_dml()', t);
@@ -330,10 +366,19 @@ select r.reservation_id, 'REGISTERED', jsonb_build_object('document_asset_id', r
 -- 7. CLASS, PROTOCOL MATRIX, DESIGNATION HELPERS ---------------------------------------------------------------------------------------
 -- Lock order used by every writer below (designation, reservation, registration, verification, run arming):
 --   product advisory lock (eaushadhi_product_lock_v1)  ->  head row (FOR SHARE; FOR UPDATE for supersession)  ->  preparation  ->  reservation.
+-- ONE class derivation. The readiness view derives its classification column from licensed_product_scope by the same rule (a conflicting
+-- licensed classification is NULL); this function reads that table directly so the readiness view itself can call the N/A helpers without
+-- recursion. Acceptance asserts equality with the view column for every product.
+create or replace function regulatory.eaushadhi_class_code_v1(p_classification text) returns text
+language sql immutable set search_path to 'pg_temp' as $f$
+  select case lower(btrim(coalesce(p_classification, ''))) when 'proprietary' then 'PROPRIETARY' when 'classical' then 'CLASSICAL' end
+$f$;
+
 create or replace function regulatory.eaushadhi_product_class_v1(p_product_id integer) returns text
 language sql stable security definer set search_path to 'regulatory', 'pg_temp' as $f$
-  select case lower(btrim(coalesce(r.classification, ''))) when 'proprietary' then 'PROPRIETARY' when 'classical' then 'CLASSICAL' end
-    from regulatory.v_eaushadhi_server_readiness_v1 r where r.product_id = p_product_id
+  select case when count(distinct lower(btrim(coalesce(l.subcategory_name, '')))) > 1 then null
+              else regulatory.eaushadhi_class_code_v1(min(l.subcategory_name)) end
+    from regulatory.licensed_product_scope l where l.product_id = p_product_id
 $f$;
 
 create or replace function regulatory.eaushadhi_qc_protocol_code_v1(p_payload jsonb) returns text
@@ -356,6 +401,46 @@ language sql immutable set search_path to 'pg_temp' as $f$
     'reasons', case when p_protocol_code is distinct from 'NOT_APPLICABLE' or p_class = 'CLASSICAL' then '[]'::jsonb
                     when p_class = 'PROPRIETARY' then '["QC_PROTOCOL_NA_NOT_ALLOWED_FOR_PROPRIETARY"]'::jsonb
                     else '["QC_PROTOCOL_CLASS_INVALID"]'::jsonb end)
+$f$;
+
+-- the freeze gate, state and one-way lift (section 4b)
+create or replace function regulatory.eaushadhi_canonical_freeze_assert_v1(p_what text) returns void
+language plpgsql stable security definer set search_path to 'regulatory', 'pg_temp' as $f$
+begin
+  if exists (select 1 from regulatory.eaushadhi_canonical_freeze where frozen) then
+    raise exception using errcode = '55000', message = format('CANONICAL_FREEZE_ACTIVE: %s is paused while the document system is being switched over; please try again shortly', p_what); end if;
+end $f$;
+
+create or replace function regulatory.eaushadhi_canonical_freeze_state_v1() returns jsonb
+language sql stable security definer set search_path to 'regulatory', 'pg_temp' as $f$
+  select coalesce((select jsonb_build_object('frozen', f.frozen, 'frozen_at', f.frozen_at, 'lifted_at', f.lifted_at) from regulatory.eaushadhi_canonical_freeze f),
+                  jsonb_build_object('frozen', false, 'frozen_at', null, 'lifted_at', null))
+$f$;
+
+create or replace function regulatory.eaushadhi_canonical_freeze_lift_v1(p_note text) returns jsonb
+language plpgsql security definer set search_path to 'regulatory', 'pg_temp' as $f$
+declare f regulatory.eaushadhi_canonical_freeze%rowtype;
+begin
+  if length(btrim(coalesce(p_note, ''))) < 10 then raise exception using errcode = '22023', message = 'INVALID_INPUT: a lift note of at least 10 characters (the acceptance evidence) is required'; end if;
+  select * into f from regulatory.eaushadhi_canonical_freeze where singleton for update;
+  if not found or not f.frozen then raise exception using errcode = '55000', message = 'FREEZE_NOT_ACTIVE: there is no active freeze to lift'; end if;
+  if exists (select 1 from regulatory.eaushadhi_qc_report_reservation r where r.document_kind = 'APPROVED_PRODUCT_COPY' and r.status = 'REGISTERED' and r.integrity_status = 'UNVERIFIED_BYTES') then
+    raise exception using errcode = '55000', message = 'FREEZE_LIFT_REFUSED: an approved copy still awaits byte verification (the owner-supervised acceptance is not complete)'; end if;
+  update regulatory.eaushadhi_canonical_freeze set frozen = false, lifted_at = now(), lifted_note = btrim(p_note) where singleton;
+  return regulatory.eaushadhi_canonical_freeze_state_v1();
+end $f$;
+
+-- the one N/A determination: a valid N/A is a Classical product whose payload carries the N/A protocol. Used by the preparation RPCs, the
+-- readiness view, the worklist and the document state, so no consumer reconstructs it.
+create or replace function regulatory.eaushadhi_qc_is_na_v1(p_class_code text, p_payload jsonb) returns boolean
+language sql stable security definer set search_path to 'regulatory', 'pg_temp' as $f$
+  select coalesce((r->>'not_applicable')::boolean and (r->>'valid')::boolean, false)
+    from (select regulatory.eaushadhi_qc_protocol_requirements_v1(p_class_code, regulatory.eaushadhi_qc_protocol_code_v1(p_payload)) r) x
+$f$;
+
+create or replace function regulatory.eaushadhi_qc_na_payload_valid_v1(p_payload jsonb) returns boolean
+language sql stable security definer set search_path to 'regulatory', 'pg_temp' as $f$
+  select coalesce((regulatory.eaushadhi_qc_preparation_review_v1(p_payload)->>'source_verified_eligible')::boolean, false)
 $f$;
 
 create or replace function regulatory.eaushadhi_qc_protocol_assert_v1(p_product_id integer, p_payload jsonb) returns void
@@ -402,6 +487,7 @@ create or replace function regulatory.eaushadhi_qc_designate_entry_preparation_v
 returns jsonb language plpgsql security definer set search_path to 'regulatory', 'pg_temp' as $f$
 declare h regulatory.eaushadhi_qc_entry_head%rowtype; v_new integer;
 begin
+  perform regulatory.eaushadhi_canonical_freeze_assert_v1('changing the designated preparation');
   if p_actor is null or p_product_id is null or p_preparation_id is null or p_expected_seq is null or p_expected_seq < 1
      or length(btrim(coalesce(p_reason, ''))) < 10 or length(btrim(p_reason)) > 2000 then
     raise exception using errcode = '22023', message = 'INVALID_INPUT: product, preparation, expected designation number and a reason of at least 10 characters are required';
@@ -438,6 +524,7 @@ create or replace function regulatory.eaushadhi_qc_preparation_save_v1(p_prepara
  returns jsonb language plpgsql security definer set search_path to 'public', 'regulatory', 'extensions', 'pg_temp' as $f$
 declare v_row regulatory.eaushadhi_qc_preparation%rowtype; v_review jsonb; h regulatory.eaushadhi_qc_entry_head%rowtype; v_study integer;
 begin
+  perform regulatory.eaushadhi_canonical_freeze_assert_v1('saving a QC preparation');
   if p_actor is null or p_product_id is null or p_product_id<=0 or
      nullif(btrim(p_source_key),'') is null or length(p_source_key)>160 or
      p_payload is null or jsonb_typeof(p_payload)<>'object' then
@@ -521,7 +608,7 @@ begin
   if p.preparation_status <> 'VERIFIED' then v_reasons := array_append(v_reasons, 'NOT_SOURCE_VERIFIED');
   elsif encode(extensions.digest(convert_to(p.draft_payload::text, 'UTF8'), 'sha256'), 'hex') is distinct from p.verified_payload_hash then
     v_reasons := array_append(v_reasons, 'PAYLOAD_DRIFT_SINCE_VERIFY'); end if;
-  if (regulatory.eaushadhi_qc_preparation_review_v1(p.draft_payload)->>'source_verified_eligible')::boolean is distinct from true then
+  if not regulatory.eaushadhi_qc_na_payload_valid_v1(p.draft_payload) then
     v_reasons := array_append(v_reasons, 'NA_PAYLOAD_INVALID'); end if;
   return jsonb_build_object('status', case when cardinality(v_reasons) > 0 then 'NOT_READY' else 'READY' end,
     'reasons', to_jsonb(v_reasons), 'flags', '[]'::jsonb, 'preparation_id', p.preparation_id, 'preparation_row_version', p.row_version,
@@ -550,6 +637,7 @@ create or replace function regulatory.eaushadhi_qc_report_reserve_v1(p_product_i
  returns jsonb language plpgsql security definer set search_path to 'public', 'regulatory', 'extensions', 'pg_temp' as $f$
 declare v_prep regulatory.eaushadhi_qc_preparation%rowtype; v_version integer; v_file text; v_path text; v_study integer; v_new regulatory.eaushadhi_qc_report_reservation%rowtype;
 begin
+  perform regulatory.eaushadhi_canonical_freeze_assert_v1('reserving a report');
  if p_actor is null or p_preparation_id is null or p_expected_row_version is null then
    raise exception using errcode='22023',message='QC reservation identity required';
  end if;
@@ -650,6 +738,7 @@ create or replace function regulatory.eaushadhi_approved_copy_reserve_v1(p_produ
  returns jsonb language plpgsql security definer set search_path to 'public', 'regulatory', 'extensions', 'pg_temp' as $f$
 declare v_latest integer; v_open regulatory.eaushadhi_qc_report_reservation%rowtype; v_version integer; v_file text; v_path text; v_new regulatory.eaushadhi_qc_report_reservation%rowtype;
 begin
+  perform regulatory.eaushadhi_canonical_freeze_assert_v1('reserving an approved copy');
  if p_actor is null or p_product_id is null or p_product_id <= 0 or p_expected_latest_version is null or p_expected_latest_version < 0 then
    raise exception using errcode='22023',message='Approved-copy reservation needs a product and the latest registered version the caller saw';
  end if;
@@ -753,6 +842,7 @@ create or replace function regulatory.eaushadhi_qc_preparation_verify_v2(p_prepa
 declare v_row regulatory.eaushadhi_qc_preparation%rowtype; r regulatory.eaushadhi_qc_report_reservation%rowtype;
   v_review jsonb; v_hash text; v_evt bigint; v_binding bigint; v_fact text[]; v_obj_ok boolean; v_product integer; v_code text; v_req jsonb;
 begin
+  perform regulatory.eaushadhi_canonical_freeze_assert_v1('verifying a QC preparation');
   if p_actor is null or p_preparation_id is null or p_expected_row_version is null then
     raise exception using errcode='22023', message='Actor, draft ID and version required'; end if;
   select product_id into v_product from regulatory.eaushadhi_qc_preparation where preparation_id=p_preparation_id;
@@ -1058,6 +1148,7 @@ declare v_actor uuid; p regulatory.eaushadhi_qc_preparation%rowtype; pj jsonb; r
 begin
   v_actor := public.rpc_eaushadhi_require_permission(true);
   if p_product_id <> 262 then raise exception using errcode='42501', message='QC prep run V1 is restricted to Product 262'; end if;
+  perform regulatory.eaushadhi_canonical_freeze_assert_v1('arming a portal run');
   -- lock order: product -> head -> preparation (shared with designation, reservation, registration and verification)
   perform regulatory.eaushadhi_product_lock_v1(p_product_id);
   perform regulatory.eaushadhi_qc_assert_designated_v1(p_product_id, p_preparation_id);
@@ -1132,6 +1223,7 @@ AS $function$
 declare v_row regulatory.eaushadhi_qc_preparation%rowtype; b regulatory.eaushadhi_qc_evidence_binding%rowtype;
   v_sup bigint; v_note text := btrim(coalesce(p_reason_note,'')); v_na boolean;
 begin
+  perform regulatory.eaushadhi_canonical_freeze_assert_v1('reopening a QC preparation');
   if p_actor is null or p_preparation_id is null or p_expected_row_version is null then
     raise exception using errcode='22023', message='Actor, draft ID and version required'; end if;
   select * into v_row from regulatory.eaushadhi_qc_preparation where preparation_id=p_preparation_id for update;
@@ -1173,8 +1265,1638 @@ begin
      'supersession_id', v_sup);
 end $function$;
 
+-- 17e. the programme readiness view and the worklist read the one canonical N/A determination (a verified Classical N/A satisfies the QC requirement without a report or binding)
+create or replace view regulatory.v_eaushadhi_server_readiness_v1 as
+ WITH univ AS (
+         SELECT product_dossier.product_id
+           FROM regulatory.product_dossier
+          WHERE (product_dossier.scope_decision = 'IN_SCOPE'::text)
+        UNION
+         SELECT licensed_product_scope.product_id
+           FROM regulatory.licensed_product_scope
+        ), lic AS (
+         SELECT l.product_id,
+            (count(DISTINCT COALESCE(lower(btrim(l.subcategory_name)), ''::text)) > 1) AS class_conflict,
+            (count(DISTINCT COALESCE(lower(btrim(l.category_name)), ''::text)) > 1) AS system_conflict,
+            min(l.subcategory_name) AS classification,
+            min(l.category_name) AS system_of_medicine
+           FROM regulatory.licensed_product_scope l
+          GROUP BY l.product_id
+        ), base AS (
+         SELECT u.product_id,
+            ((d.product_id IS NULL) OR (d.scope_decision = 'IN_SCOPE'::text)) AS in_dossier_scope,
+            (l.product_id IS NOT NULL) AS in_licensed_scope,
+            COALESCE(l.class_conflict, false) AS lic_class_conflict,
+            COALESCE(l.system_conflict, false) AS lic_system_conflict,
+            (p.id IS NOT NULL) AS product_exists,
+            p.item AS product_item,
+            d.portal_product_name,
+            d.dossier_status,
+            d.row_version AS dossier_row_version,
+                CASE
+                    WHEN l.system_conflict THEN NULL::text
+                    ELSE l.system_of_medicine
+                END AS system_of_medicine,
+                CASE
+                    WHEN l.class_conflict THEN NULL::text
+                    ELSE l.classification
+                END AS classification,
+            count(*) FILTER (WHERE (p.id IS NOT NULL)) OVER (PARTITION BY (lower(btrim(p.item)))) AS name_count
+           FROM (((univ u
+             LEFT JOIN regulatory.product_dossier d ON ((d.product_id = u.product_id)))
+             LEFT JOIN lic l ON ((l.product_id = u.product_id)))
+             LEFT JOIN products p ON ((p.id = u.product_id)))
+        ), dr AS (
+         SELECT v_product_dossier_readiness.product_id,
+            v_product_dossier_readiness.blocking_reasons
+           FROM regulatory.v_product_dossier_readiness
+        ), wf AS (
+         SELECT eaushadhi_product_workflow.product_id,
+            eaushadhi_product_workflow.review_status,
+            eaushadhi_product_workflow.entry_status,
+            eaushadhi_product_workflow.row_version,
+            eaushadhi_product_workflow.verified_by,
+            eaushadhi_product_workflow.verified_at,
+            eaushadhi_product_workflow.entry_started_by,
+            eaushadhi_product_workflow.entry_started_at,
+            eaushadhi_product_workflow.entered_by,
+            eaushadhi_product_workflow.entered_at,
+            eaushadhi_product_workflow.portal_verified_by,
+            eaushadhi_product_workflow.portal_verified_at,
+            eaushadhi_product_workflow.submitted_by,
+            eaushadhi_product_workflow.submitted_at,
+            eaushadhi_product_workflow.portal_product_ref,
+            eaushadhi_product_workflow.workflow_notes,
+            eaushadhi_product_workflow.created_at,
+            eaushadhi_product_workflow.created_by,
+            eaushadhi_product_workflow.updated_at,
+            eaushadhi_product_workflow.updated_by
+           FROM regulatory.eaushadhi_product_workflow
+        ), gate AS (
+         SELECT eaushadhi_portal_entry_gate.product_id,
+            eaushadhi_portal_entry_gate.enabled
+           FROM regulatory.eaushadhi_portal_entry_gate
+        ), doc AS (
+         SELECT pd.product_id,
+            bool_or((pd.document_purpose = 'APPROVED_PRODUCT_COPY'::text)) AS copy_present,
+            bool_or(((pd.document_purpose = 'APPROVED_PRODUCT_COPY'::text) AND a.is_active AND (a.content_sha256 IS NOT NULL))) AS copy_ok,
+            bool_or((pd.document_purpose = 'SUPPORTING_DOCUMENT'::text)) AS support_present,
+            (array_agg(regulatory.eaushadhi_support_doc_state_v1(a.id) ORDER BY a.id DESC) FILTER (WHERE (pd.document_purpose = 'SUPPORTING_DOCUMENT'::text)))[1] AS support_state
+           FROM (regulatory.product_document pd
+             JOIN regulatory.document_asset a ON ((a.id = pd.document_asset_id)))
+          WHERE pd.is_current
+          GROUP BY pd.product_id
+        ), ar AS (
+         SELECT eaushadhi_product_action_review.product_id,
+            (count(*))::integer AS n,
+            (count(*) FILTER (WHERE (eaushadhi_product_action_review.review_status = 'VERIFIED'::text)))::integer AS v,
+            (count(*) FILTER (WHERE (eaushadhi_product_action_review.review_status = 'IN_REVIEW'::text)))::integer AS ir,
+            max(eaushadhi_product_action_review.updated_at) AS ts
+           FROM regulatory.eaushadhi_product_action_review
+          GROUP BY eaushadhi_product_action_review.product_id
+        ), pdc AS (
+         SELECT b.product_id AS pdc_pid,
+            ((pr.product_id IS NOT NULL) AND (NULLIF(btrim(COALESCE(pr.selected_composition_title, ''::text)), ''::text) IS NOT NULL) AND (NULLIF(btrim(COALESCE(pr.selected_diseases_conditions_text, ''::text)), ''::text) IS NOT NULL) AND (pr.selected_permission_purpose_term_id IS NOT NULL)) AS details_prepared,
+            ((cr.product_id IS NOT NULL) AND (cr.selected_product_type_option_id IS NOT NULL) AND (cr.selected_product_category_option_id IS NOT NULL) AND (((cr.selected_subtype_mode = 'OPTION'::text) AND (cr.selected_product_subtype_option_id IS NOT NULL)) OR ((cr.selected_subtype_mode = 'BLANK'::text) AND (cr.selected_product_subtype_option_id IS NULL)))) AS class_prepared,
+            (COALESCE(ar.n, 0) > 0) AS actions_prepared,
+            ((pr.review_status = 'VERIFIED'::text) AND (pr.diseases_conditions_portal_review_status = 'VERIFIED'::text) AND (NULLIF(btrim(COALESCE(pr.selected_diseases_conditions_portal_text, ''::text)), ''::text) IS NOT NULL)) AS details_verified,
+            (cr.review_status = 'VERIFIED'::text) AS class_verified,
+            ((COALESCE(ar.n, 0) > 0) AND (ar.v = ar.n)) AS actions_verified,
+            ((pr.review_status = 'IN_REVIEW'::text) OR (pr.diseases_conditions_portal_review_status = 'IN_REVIEW'::text)) AS details_in_review,
+            (cr.review_status = 'IN_REVIEW'::text) AS class_in_review,
+            (COALESCE(ar.ir, 0) > 0) AS actions_in_review,
+            ((COALESCE(pr.updated_at, '-infinity'::timestamp with time zone) > COALESCE(w_1.portal_verified_at, w_1.verified_at, 'infinity'::timestamp with time zone)) OR (COALESCE(cr.updated_at, '-infinity'::timestamp with time zone) > COALESCE(w_1.portal_verified_at, w_1.verified_at, 'infinity'::timestamp with time zone)) OR (COALESCE(ar.ts, '-infinity'::timestamp with time zone) > COALESCE(w_1.portal_verified_at, w_1.verified_at, 'infinity'::timestamp with time zone))) AS changed_after_anchor,
+            (pr.product_id IS NOT NULL) AS has_review_row
+           FROM ((((base b
+             LEFT JOIN regulatory.eaushadhi_product_review pr ON ((pr.product_id = b.product_id)))
+             LEFT JOIN regulatory.eaushadhi_product_classification_review cr ON ((cr.product_id = b.product_id)))
+             LEFT JOIN ar ON ((ar.product_id = b.product_id)))
+             LEFT JOIN wf w_1 ON ((w_1.product_id = b.product_id)))
+        ), wr AS (
+         SELECT DISTINCT ON (eaushadhi_worker_run.product_id) eaushadhi_worker_run.product_id,
+            eaushadhi_worker_run.run_id,
+            eaushadhi_worker_run.run_status,
+            eaushadhi_worker_run.last_save_outcome,
+            eaushadhi_worker_run.started_at
+           FROM regulatory.eaushadhi_worker_run
+          ORDER BY eaushadhi_worker_run.product_id, eaushadhi_worker_run.started_at DESC
+        ), cs AS (
+         SELECT eaushadhi_composition_stage.product_id,
+            eaushadhi_composition_stage.stage_status,
+            eaushadhi_composition_stage.row_version,
+            eaushadhi_composition_stage.content_hash,
+            eaushadhi_composition_stage.workflow_row_version,
+            eaushadhi_composition_stage.governed_line_count,
+            eaushadhi_composition_stage.portal_match_count,
+            eaushadhi_composition_stage.latest_evidence,
+            eaushadhi_composition_stage.portal_verified_by,
+            eaushadhi_composition_stage.portal_verified_at,
+            eaushadhi_composition_stage.created_by,
+            eaushadhi_composition_stage.created_at,
+            eaushadhi_composition_stage.updated_by,
+            eaushadhi_composition_stage.updated_at
+           FROM regulatory.eaushadhi_composition_stage
+        ), lt AS (
+         SELECT l.product_id,
+            l.source_composition_line_id,
+            l.review_status,
+            l.updated_at,
+            l.reviewed_at,
+            ((l.selected_ingredient_type_option_id IS NOT NULL) AND (l.selected_ingredient_form_option_id IS NOT NULL) AND (l.selected_part_used_option_id IS NOT NULL) AND (l.selected_measurement_option_id IS NOT NULL)) AS opts_ok,
+                CASE
+                    WHEN (l.selected_reference_work_term_id IS NOT NULL) THEN regulatory.eaushadhi_ref_mapping_state_v1(l.selected_reference_work_term_id)
+                    WHEN (NULLIF(btrim(COALESCE(s.raw_reference_text, ''::text)), ''::text) IS NOT NULL) THEN
+                    CASE
+                        WHEN (a.id IS NULL) THEN 'MISSING'::text
+                        WHEN (a.mapping_status <> 'VERIFIED'::text) THEN 'CANDIDATE'::text
+                        ELSE regulatory.eaushadhi_ref_mapping_state_v1(a.controlled_term_id)
+                    END
+                    ELSE 'MISSING'::text
+                END AS term_state,
+            c.portal_verified_at AS stage_portal_verified_at
+           FROM (((regulatory.eaushadhi_line_review l
+             LEFT JOIN regulatory.source_composition_line s ON ((s.id = l.source_composition_line_id)))
+             LEFT JOIN LATERAL ( SELECT ca.id,
+                    ca.mapping_status,
+                    ca.controlled_term_id
+                   FROM regulatory.controlled_term_alias ca
+                  WHERE ((ca.domain_code = 'REFERENCE_WORK'::text) AND (ca.alias_key = regulatory.normalize_controlled_term_alias(s.raw_reference_text)) AND (ca.mapping_status = ANY (ARRAY['DRAFT'::text, 'VERIFIED'::text])) AND ((ca.effective_from IS NULL) OR (ca.effective_from <= now())) AND ((ca.effective_to IS NULL) OR (ca.effective_to > now())))
+                  ORDER BY (ca.mapping_status = 'VERIFIED'::text) DESC, ca.id DESC
+                 LIMIT 1) a ON ((NULLIF(btrim(COALESCE(s.raw_reference_text, ''::text)), ''::text) IS NOT NULL)))
+             LEFT JOIN cs c ON ((c.product_id = l.product_id)))
+        ), lagg AS (
+         SELECT lt.product_id,
+            (count(*))::integer AS n,
+            (count(*) FILTER (WHERE (lt.review_status = 'VERIFIED'::text)))::integer AS v,
+            (count(*) FILTER (WHERE (lt.review_status = 'IN_REVIEW'::text)))::integer AS ir,
+            (count(*) FILTER (WHERE (lt.opts_ok AND (lt.term_state = 'VERIFIED'::text))))::integer AS complete_n,
+            (count(*) FILTER (WHERE (NOT lt.opts_ok)))::integer AS opts_missing,
+            (count(*) FILTER (WHERE (lt.term_state = 'VERIFIED'::text)))::integer AS tv,
+            (count(*) FILTER (WHERE (lt.term_state = 'CANDIDATE'::text)))::integer AS tc,
+            (count(*) FILTER (WHERE (lt.term_state = 'MISSING'::text)))::integer AS tm,
+            (count(*) FILTER (WHERE ((lt.review_status = 'VERIFIED'::text) AND (lt.updated_at > COALESCE(lt.stage_portal_verified_at, lt.reviewed_at, 'infinity'::timestamp with time zone)))))::integer AS changed_n
+           FROM lt
+          GROUP BY lt.product_id
+        ), cr_run AS (
+         SELECT DISTINCT ON (eaushadhi_composition_run.product_id) eaushadhi_composition_run.product_id,
+            eaushadhi_composition_run.run_id,
+            eaushadhi_composition_run.run_status,
+            eaushadhi_composition_run.armed_at
+           FROM regulatory.eaushadhi_composition_run
+          ORDER BY eaushadhi_composition_run.product_id, eaushadhi_composition_run.armed_at DESC
+        ), cr_active AS (
+         SELECT eaushadhi_composition_run.product_id,
+            eaushadhi_composition_run.run_id
+           FROM regulatory.eaushadhi_composition_run
+          WHERE (eaushadhi_composition_run.run_status = ANY (ARRAY['SAVE_ARMED'::text, 'SAVE_CONFIRMED'::text, 'SAVE_AMBIGUOUS'::text]))
+        ), qcp AS (
+         SELECT q.product_id,
+            q.preparation_id,
+            q.preparation_status,
+            q.row_version,
+            q.verified_payload_hash,
+            q.draft_payload,
+            q.updated_at,
+            regulatory.eaushadhi_try_date_v1((q.draft_payload ->> 'study_start_date'::text)) AS d_start,
+            regulatory.eaushadhi_try_date_v1((q.draft_payload ->> 'study_end_date'::text)) AS d_end,
+            regulatory.eaushadhi_try_date_v1((q.draft_payload ->> 'report_date'::text)) AS d_report,
+            COALESCE(NULLIF(btrim((q.draft_payload ->> 'date_basis'::text)), ''::text), ''::text) AS date_basis,
+            COALESCE((q.draft_payload ->> 'quality_control_mode'::text), ''::text) AS qc_mode,
+            ((q.draft_payload ? 'testing_protocol_term_id'::text) AND (NULLIF((q.draft_payload ->> 'testing_protocol_term_id'::text), ''::text) IS NOT NULL) AND (q.draft_payload ? 'shelf_life_months'::text) AND (NULLIF((q.draft_payload ->> 'shelf_life_months'::text), ''::text) IS NOT NULL) AND (jsonb_typeof((q.draft_payload -> 'batches'::text)) = 'array'::text) AND (jsonb_array_length((q.draft_payload -> 'batches'::text)) > 0)) AS fields_ok,
+            (EXISTS ( SELECT 1
+                   FROM regulatory.eaushadhi_qc_lab_basis lb
+                  WHERE ((lb.preparation_id = q.preparation_id) AND (lb.basis_status = 'PROVISIONALLY_APPROVED'::text)))) AS lab_basis_present,
+            ( SELECT bd.binding_id
+                   FROM regulatory.eaushadhi_qc_evidence_binding bd
+                  WHERE ((bd.preparation_id = q.preparation_id) AND (q.verified_payload_hash IS NOT NULL) AND (bd.verified_payload_hash = q.verified_payload_hash))
+                  ORDER BY bd.binding_id DESC
+                 LIMIT 1) AS binding_id,
+            regulatory.eaushadhi_qc_is_na_v1(regulatory.eaushadhi_class_code_v1(( SELECT b.classification FROM base b WHERE b.product_id = q.product_id)), q.draft_payload) AS is_na,
+            ((q.verified_payload_hash IS NOT NULL) AND (encode(extensions.digest(convert_to((q.draft_payload)::text, 'UTF8'::name), 'sha256'::text), 'hex'::text) <> q.verified_payload_hash)) AS payload_drift
+           FROM regulatory.eaushadhi_qc_preparation q
+        ), qcp2 AS (
+         SELECT p.product_id,
+            p.preparation_id,
+            p.preparation_status,
+            p.row_version,
+            p.verified_payload_hash,
+            p.draft_payload,
+            p.updated_at,
+            p.d_start,
+            p.d_end,
+            p.d_report,
+            p.date_basis,
+            p.qc_mode,
+            (CASE WHEN p.is_na THEN regulatory.eaushadhi_qc_na_payload_valid_v1(p.draft_payload) ELSE p.fields_ok END) AS fields_ok,
+            p.lab_basis_present,
+            p.binding_id,
+            p.is_na,
+            p.payload_drift,
+            (p.is_na OR ((p.d_start IS NOT NULL) AND (p.d_end IS NOT NULL) AND (p.d_report IS NOT NULL) AND (p.d_start <= p.d_end) AND (p.d_end <= p.d_report) AND (p.d_report <= CURRENT_DATE))) AS dates_ok,
+            (p.is_na OR ((p.date_basis <> ''::text) AND (upper(p.date_basis) !~ 'ANALYSIS'::text))) AS basis_ok,
+                CASE
+                    WHEN ((p.preparation_status = 'VERIFIED'::text) AND (p.is_na OR (p.binding_id IS NOT NULL)) AND (NOT p.payload_drift)) THEN (regulatory.eaushadhi_qc_readiness_v1(p.preparation_id) ->> 'status'::text)
+                    ELSE NULL::text
+                END AS readiness_status
+           FROM qcp p
+        ), qagg AS (
+         SELECT qcp2.product_id,
+            (count(*))::integer AS n,
+            (count(*) FILTER (WHERE (qcp2.preparation_status = 'VERIFIED'::text)))::integer AS v,
+            (count(*) FILTER (WHERE (qcp2.preparation_status = 'REVIEW_REQUIRED'::text)))::integer AS ir,
+            (count(*) FILTER (WHERE (qcp2.fields_ok AND qcp2.dates_ok AND qcp2.basis_ok AND ((qcp2.qc_mode <> 'OUT'::text) OR qcp2.lab_basis_present))))::integer AS complete_n,
+            (count(*) FILTER (WHERE (NOT qcp2.dates_ok)))::integer AS dates_bad,
+            (count(*) FILTER (WHERE (NOT qcp2.basis_ok)))::integer AS basis_bad,
+            (count(*) FILTER (WHERE ((qcp2.qc_mode = 'OUT'::text) AND (NOT qcp2.lab_basis_present))))::integer AS out_lab_missing,
+            (count(*) FILTER (WHERE ((qcp2.preparation_status = 'VERIFIED'::text) AND (qcp2.binding_id IS NULL) AND (NOT qcp2.is_na))))::integer AS unbound,
+            (count(*) FILTER (WHERE qcp2.payload_drift))::integer AS drift,
+            (count(*) FILTER (WHERE (qcp2.readiness_status = ANY (ARRAY['READY'::text, 'READY_PROVISIONAL'::text]))))::integer AS ready_n,
+            (count(*) FILTER (WHERE (qcp2.readiness_status = 'READY_PROVISIONAL'::text)))::integer AS provisional_n,
+            (array_agg(qcp2.readiness_status ORDER BY qcp2.readiness_status) FILTER (WHERE (qcp2.readiness_status IS NOT NULL)))[1] AS readiness_status,
+            max(qcp2.verified_payload_hash) AS hash,
+            max(qcp2.row_version) AS max_row_version
+           FROM qcp2
+          GROUP BY qcp2.product_id
+        ), qs AS (
+         SELECT eaushadhi_qc_stage.product_id,
+            eaushadhi_qc_stage.stage_status,
+            eaushadhi_qc_stage.row_version,
+            eaushadhi_qc_stage.content_hash,
+            eaushadhi_qc_stage.workflow_row_version,
+            eaushadhi_qc_stage.composition_stage_row_version,
+            eaushadhi_qc_stage.governed_record_count,
+            eaushadhi_qc_stage.portal_match_count,
+            eaushadhi_qc_stage.latest_evidence,
+            eaushadhi_qc_stage.portal_verified_by,
+            eaushadhi_qc_stage.portal_verified_at,
+            eaushadhi_qc_stage.created_by,
+            eaushadhi_qc_stage.created_at,
+            eaushadhi_qc_stage.updated_by,
+            eaushadhi_qc_stage.updated_at
+           FROM regulatory.eaushadhi_qc_stage
+        ), qr AS (
+         SELECT DISTINCT ON (eaushadhi_qc_prep_run.product_id) eaushadhi_qc_prep_run.product_id,
+            eaushadhi_qc_prep_run.run_id,
+            eaushadhi_qc_prep_run.run_status,
+            eaushadhi_qc_prep_run.save_outcome,
+            eaushadhi_qc_prep_run.armed_at
+           FROM regulatory.eaushadhi_qc_prep_run
+          ORDER BY eaushadhi_qc_prep_run.product_id, eaushadhi_qc_prep_run.armed_at DESC
+        ), qr_active AS (
+         SELECT eaushadhi_qc_prep_run.product_id,
+            eaushadhi_qc_prep_run.run_id
+           FROM regulatory.eaushadhi_qc_prep_run
+          WHERE (eaushadhi_qc_prep_run.run_status = ANY (ARRAY['SAVE_ARMED'::text, 'SAVE_CONFIRMED'::text, 'SAVE_AMBIGUOUS'::text, 'SAVE_UNAUTHORIZED'::text, 'SAVE_FOUND_UNAUTHORIZED'::text, 'ROW_MISMATCH'::text, 'DOCUMENT_MISMATCH'::text]))
+        ), qr_full AS (
+         SELECT DISTINCT eaushadhi_qc_prep_run.product_id
+           FROM regulatory.eaushadhi_qc_prep_run
+          WHERE (eaushadhi_qc_prep_run.run_status = 'FULLY_VERIFIED'::text)
+        ), s AS (
+         SELECT b.product_id,
+            b.in_dossier_scope,
+            b.in_licensed_scope,
+            b.lic_class_conflict,
+            b.lic_system_conflict,
+            b.product_exists,
+            b.product_item,
+            b.portal_product_name,
+            b.dossier_status,
+            b.dossier_row_version,
+            b.system_of_medicine,
+            b.classification,
+            b.name_count,
+            COALESCE(dr.blocking_reasons, '{}'::text[]) AS dossier_reasons,
+            true AS has_resolution,
+            0 AS src_lines,
+            w_1.review_status AS wf_review,
+            w_1.entry_status AS wf_entry,
+            w_1.row_version AS wf_rv,
+            w_1.verified_at AS wf_verified_at,
+            w_1.portal_verified_at AS wf_portal_verified_at,
+            COALESCE(g.enabled, false) AS gate_enabled,
+            COALESCE(doc.copy_present, false) AS copy_present,
+            COALESCE(doc.copy_ok, false) AS copy_ok,
+            COALESCE(doc.support_present, false) AS support_present,
+            ((doc.support_state = 'VERIFIED'::text) IS TRUE) AS support_ok,
+            COALESCE(doc.support_state, 'MISSING'::text) AS support_state,
+            (lower(btrim(COALESCE(b.classification, ''::text))) = 'proprietary'::text) AS is_proprietary,
+            pdc.details_prepared,
+            pdc.class_prepared,
+            pdc.actions_prepared,
+            pdc.details_verified,
+            pdc.class_verified,
+            pdc.actions_verified,
+            pdc.details_in_review,
+            pdc.class_in_review,
+            pdc.actions_in_review,
+            pdc.changed_after_anchor,
+            pdc.has_review_row,
+            wr.run_id AS wr_run_id,
+            wr.run_status AS wr_status,
+            wr.last_save_outcome AS wr_last_outcome,
+            COALESCE(lagg.n, 0) AS l_n,
+            COALESCE(lagg.v, 0) AS l_v,
+            COALESCE(lagg.ir, 0) AS l_ir,
+            COALESCE(lagg.complete_n, 0) AS l_complete,
+            COALESCE(lagg.opts_missing, 0) AS l_opts_missing,
+            COALESCE(lagg.tv, 0) AS l_tv,
+            COALESCE(lagg.tc, 0) AS l_tc,
+            COALESCE(lagg.tm, 0) AS l_tm,
+            COALESCE(lagg.changed_n, 0) AS l_changed,
+            cs.stage_status AS cs_status,
+            cs.row_version AS cs_rv,
+            cs.content_hash AS cs_hash,
+            cs.portal_verified_at AS cs_pv_at,
+            cs.governed_line_count AS cs_governed,
+            cs.portal_match_count AS cs_matched,
+            COALESCE(jsonb_array_length(
+                CASE
+                    WHEN (jsonb_typeof(((cs.latest_evidence -> 'planner'::text) -> 'duplicates'::text)) = 'array'::text) THEN ((cs.latest_evidence -> 'planner'::text) -> 'duplicates'::text)
+                    ELSE NULL::jsonb
+                END), 0) AS cs_dupes,
+            COALESCE(jsonb_array_length(
+                CASE
+                    WHEN (jsonb_typeof(((cs.latest_evidence -> 'planner'::text) -> 'conflicts'::text)) = 'array'::text) THEN ((cs.latest_evidence -> 'planner'::text) -> 'conflicts'::text)
+                    ELSE NULL::jsonb
+                END), 0) AS cs_conflicts,
+            cr_run.run_id AS cr_last_run_id,
+            cr_run.run_status AS cr_last_status,
+            cr_active.run_id AS cr_active_run_id,
+            COALESCE(qagg.n, 0) AS q_n,
+            COALESCE(qagg.v, 0) AS q_v,
+            COALESCE(qagg.ir, 0) AS q_ir,
+            COALESCE(qagg.complete_n, 0) AS q_complete,
+            COALESCE(qagg.dates_bad, 0) AS q_dates_bad,
+            COALESCE(qagg.basis_bad, 0) AS q_basis_bad,
+            COALESCE(qagg.out_lab_missing, 0) AS q_out_lab_missing,
+            COALESCE(qagg.unbound, 0) AS q_unbound,
+            COALESCE(qagg.drift, 0) AS q_drift,
+            COALESCE(qagg.ready_n, 0) AS q_ready,
+            COALESCE(qagg.provisional_n, 0) AS q_provisional,
+            qagg.readiness_status AS q_readiness_status,
+            qagg.hash AS q_hash,
+            qagg.max_row_version AS q_rv,
+            qs.stage_status AS qs_status,
+            qs.row_version AS qs_rv,
+            qs.portal_verified_at AS qs_pv_at,
+            qr.run_id AS qr_last_run_id,
+            qr.run_status AS qr_last_status,
+            qr.save_outcome AS qr_last_save_outcome,
+            qr_active.run_id AS qr_active_run_id,
+            (qr_full.product_id IS NOT NULL) AS qr_fully_verified
+           FROM (((((((((((((((base b
+             LEFT JOIN dr ON ((dr.product_id = b.product_id)))
+             LEFT JOIN wf w_1 ON ((w_1.product_id = b.product_id)))
+             LEFT JOIN gate g ON ((g.product_id = b.product_id)))
+             LEFT JOIN doc ON ((doc.product_id = b.product_id)))
+             LEFT JOIN pdc ON ((pdc.pdc_pid = b.product_id)))
+             LEFT JOIN wr ON ((wr.product_id = b.product_id)))
+             LEFT JOIN lagg ON ((lagg.product_id = b.product_id)))
+             LEFT JOIN cs ON ((cs.product_id = b.product_id)))
+             LEFT JOIN cr_run ON ((cr_run.product_id = b.product_id)))
+             LEFT JOIN cr_active ON ((cr_active.product_id = b.product_id)))
+             LEFT JOIN qagg ON ((qagg.product_id = b.product_id)))
+             LEFT JOIN qs ON ((qs.product_id = b.product_id)))
+             LEFT JOIN qr ON ((qr.product_id = b.product_id)))
+             LEFT JOIN qr_active ON ((qr_active.product_id = b.product_id)))
+             LEFT JOIN qr_full ON ((qr_full.product_id = b.product_id)))
+        ), x AS (
+         SELECT s.product_id,
+            s.in_dossier_scope,
+            s.in_licensed_scope,
+            s.lic_class_conflict,
+            s.lic_system_conflict,
+            s.product_exists,
+            s.product_item,
+            s.portal_product_name,
+            s.dossier_status,
+            s.dossier_row_version,
+            s.system_of_medicine,
+            s.classification,
+            s.name_count,
+            s.dossier_reasons,
+            s.has_resolution,
+            s.src_lines,
+            s.wf_review,
+            s.wf_entry,
+            s.wf_rv,
+            s.wf_verified_at,
+            s.wf_portal_verified_at,
+            s.gate_enabled,
+            s.copy_present,
+            s.copy_ok,
+            s.support_present,
+            s.support_ok,
+            s.support_state,
+            s.is_proprietary,
+            s.details_prepared,
+            s.class_prepared,
+            s.actions_prepared,
+            s.details_verified,
+            s.class_verified,
+            s.actions_verified,
+            s.details_in_review,
+            s.class_in_review,
+            s.actions_in_review,
+            s.changed_after_anchor,
+            s.has_review_row,
+            s.wr_run_id,
+            s.wr_status,
+            s.wr_last_outcome,
+            s.l_n,
+            s.l_v,
+            s.l_ir,
+            s.l_complete,
+            s.l_opts_missing,
+            s.l_tv,
+            s.l_tc,
+            s.l_tm,
+            s.l_changed,
+            s.cs_status,
+            s.cs_rv,
+            s.cs_hash,
+            s.cs_pv_at,
+            s.cs_governed,
+            s.cs_matched,
+            s.cs_dupes,
+            s.cs_conflicts,
+            s.cr_last_run_id,
+            s.cr_last_status,
+            s.cr_active_run_id,
+            s.q_n,
+            s.q_v,
+            s.q_ir,
+            s.q_complete,
+            s.q_dates_bad,
+            s.q_basis_bad,
+            s.q_out_lab_missing,
+            s.q_unbound,
+            s.q_drift,
+            s.q_ready,
+            s.q_provisional,
+            s.q_readiness_status,
+            s.q_hash,
+            s.q_rv,
+            s.qs_status,
+            s.qs_rv,
+            s.qs_pv_at,
+            s.qr_last_run_id,
+            s.qr_last_status,
+            s.qr_last_save_outcome,
+            s.qr_active_run_id,
+            s.qr_fully_verified,
+            ((
+                CASE
+                    WHEN s.details_prepared THEN 1
+                    ELSE 0
+                END +
+                CASE
+                    WHEN s.class_prepared THEN 1
+                    ELSE 0
+                END) +
+                CASE
+                    WHEN s.actions_prepared THEN 1
+                    ELSE 0
+                END) AS pd_complete,
+            ((
+                CASE
+                    WHEN s.details_verified THEN 1
+                    ELSE 0
+                END +
+                CASE
+                    WHEN s.class_verified THEN 1
+                    ELSE 0
+                END) +
+                CASE
+                    WHEN s.actions_verified THEN 1
+                    ELSE 0
+                END) AS pd_verified,
+            ((
+                CASE
+                    WHEN s.details_in_review THEN 1
+                    ELSE 0
+                END +
+                CASE
+                    WHEN s.class_in_review THEN 1
+                    ELSE 0
+                END) +
+                CASE
+                    WHEN s.actions_in_review THEN 1
+                    ELSE 0
+                END) AS pd_in_review,
+            (NOT (EXISTS ( SELECT 1
+                   FROM unnest(s.dossier_reasons) r(r)
+                  WHERE (r.r <> 'APPROVED_PRODUCT_COPY_MISSING'::text)))) AS pd_dossier_ok,
+            (COALESCE(s.cs_status, ''::text) = 'PORTAL_VERIFIED'::text) AS cp_pv,
+            ((COALESCE(s.qs_status, ''::text) = 'PORTAL_VERIFIED'::text) OR s.qr_fully_verified) AS qc_pv,
+            (COALESCE(s.wf_entry, ''::text) = ANY (ARRAY['PORTAL_VERIFIED'::text, 'SUBMITTED'::text])) AS pd_pv,
+            (s.product_exists AND s.in_dossier_scope AND s.in_licensed_scope AND (s.name_count <= 1) AND (NOT s.lic_class_conflict) AND (NOT s.lic_system_conflict)) AS id_ok,
+            (
+                CASE
+                    WHEN s.copy_ok THEN 1
+                    ELSE 0
+                END +
+                CASE
+                    WHEN (s.is_proprietary AND s.support_ok) THEN 1
+                    ELSE 0
+                END) AS att_complete,
+                CASE
+                    WHEN s.is_proprietary THEN 2
+                    ELSE 1
+                END AS att_required,
+            s.l_n AS cp_required
+           FROM s
+        ), y AS (
+         SELECT x.product_id,
+            x.in_dossier_scope,
+            x.in_licensed_scope,
+            x.lic_class_conflict,
+            x.lic_system_conflict,
+            x.product_exists,
+            x.product_item,
+            x.portal_product_name,
+            x.dossier_status,
+            x.dossier_row_version,
+            x.system_of_medicine,
+            x.classification,
+            x.name_count,
+            x.dossier_reasons,
+            x.has_resolution,
+            x.src_lines,
+            x.wf_review,
+            x.wf_entry,
+            x.wf_rv,
+            x.wf_verified_at,
+            x.wf_portal_verified_at,
+            x.gate_enabled,
+            x.copy_present,
+            x.copy_ok,
+            x.support_present,
+            x.support_ok,
+            x.support_state,
+            x.is_proprietary,
+            x.details_prepared,
+            x.class_prepared,
+            x.actions_prepared,
+            x.details_verified,
+            x.class_verified,
+            x.actions_verified,
+            x.details_in_review,
+            x.class_in_review,
+            x.actions_in_review,
+            x.changed_after_anchor,
+            x.has_review_row,
+            x.wr_run_id,
+            x.wr_status,
+            x.wr_last_outcome,
+            x.l_n,
+            x.l_v,
+            x.l_ir,
+            x.l_complete,
+            x.l_opts_missing,
+            x.l_tv,
+            x.l_tc,
+            x.l_tm,
+            x.l_changed,
+            x.cs_status,
+            x.cs_rv,
+            x.cs_hash,
+            x.cs_pv_at,
+            x.cs_governed,
+            x.cs_matched,
+            x.cs_dupes,
+            x.cs_conflicts,
+            x.cr_last_run_id,
+            x.cr_last_status,
+            x.cr_active_run_id,
+            x.q_n,
+            x.q_v,
+            x.q_ir,
+            x.q_complete,
+            x.q_dates_bad,
+            x.q_basis_bad,
+            x.q_out_lab_missing,
+            x.q_unbound,
+            x.q_drift,
+            x.q_ready,
+            x.q_provisional,
+            x.q_readiness_status,
+            x.q_hash,
+            x.q_rv,
+            x.qs_status,
+            x.qs_rv,
+            x.qs_pv_at,
+            x.qr_last_run_id,
+            x.qr_last_status,
+            x.qr_last_save_outcome,
+            x.qr_active_run_id,
+            x.qr_fully_verified,
+            x.pd_complete,
+            x.pd_verified,
+            x.pd_in_review,
+            x.pd_dossier_ok,
+            x.cp_pv,
+            x.qc_pv,
+            x.pd_pv,
+            x.id_ok,
+            x.att_complete,
+            x.att_required,
+            x.cp_required,
+            ((x.pd_complete = 3) AND x.pd_dossier_ok) AS pd_prepared,
+            ((x.l_n > 0) AND (x.l_complete = x.l_n) AND (NOT (EXISTS ( SELECT 1
+                   FROM regulatory.formulation_version rv
+                  WHERE ((rv.product_id = x.product_id) AND (rv.status = 'DRAFT'::text) AND (rv.authority_type = 'WORKING_DRAFT'::text)))))) AS cp_prepared,
+            ((x.q_n > 0) AND (x.q_complete = x.q_n)) AS qc_prepared,
+            ((COALESCE(x.wf_review, ''::text) = 'VERIFIED'::text) AND ((NOT (x.details_verified AND x.class_verified AND x.actions_verified)) OR x.changed_after_anchor)) AS pd_stale,
+            (x.cp_pv AND (x.l_changed > 0)) AS cp_changed_after_pv,
+            ((NOT x.cp_pv) AND (x.l_v > 0) AND (x.l_changed > 0)) AS cp_stale_pre_pv,
+            (x.q_drift > 0) AS qc_stale,
+                CASE
+                    WHEN (x.l_n = 0) THEN 'NOT_STARTED'::text
+                    WHEN (x.l_tm > 0) THEN 'MISSING_MAPPING'::text
+                    WHEN (x.l_tc > 0) THEN 'CANDIDATE_ONLY'::text
+                    ELSE 'VERIFIED'::text
+                END AS terminology_status
+           FROM x
+        ), y2 AS (
+         SELECT y.product_id,
+            y.in_dossier_scope,
+            y.in_licensed_scope,
+            y.lic_class_conflict,
+            y.lic_system_conflict,
+            y.product_exists,
+            y.product_item,
+            y.portal_product_name,
+            y.dossier_status,
+            y.dossier_row_version,
+            y.system_of_medicine,
+            y.classification,
+            y.name_count,
+            y.dossier_reasons,
+            y.has_resolution,
+            y.src_lines,
+            y.wf_review,
+            y.wf_entry,
+            y.wf_rv,
+            y.wf_verified_at,
+            y.wf_portal_verified_at,
+            y.gate_enabled,
+            y.copy_present,
+            y.copy_ok,
+            y.support_present,
+            y.support_ok,
+            y.support_state,
+            y.is_proprietary,
+            y.details_prepared,
+            y.class_prepared,
+            y.actions_prepared,
+            y.details_verified,
+            y.class_verified,
+            y.actions_verified,
+            y.details_in_review,
+            y.class_in_review,
+            y.actions_in_review,
+            y.changed_after_anchor,
+            y.has_review_row,
+            y.wr_run_id,
+            y.wr_status,
+            y.wr_last_outcome,
+            y.l_n,
+            y.l_v,
+            y.l_ir,
+            y.l_complete,
+            y.l_opts_missing,
+            y.l_tv,
+            y.l_tc,
+            y.l_tm,
+            y.l_changed,
+            y.cs_status,
+            y.cs_rv,
+            y.cs_hash,
+            y.cs_pv_at,
+            y.cs_governed,
+            y.cs_matched,
+            y.cs_dupes,
+            y.cs_conflicts,
+            y.cr_last_run_id,
+            y.cr_last_status,
+            y.cr_active_run_id,
+            y.q_n,
+            y.q_v,
+            y.q_ir,
+            y.q_complete,
+            y.q_dates_bad,
+            y.q_basis_bad,
+            y.q_out_lab_missing,
+            y.q_unbound,
+            y.q_drift,
+            y.q_ready,
+            y.q_provisional,
+            y.q_readiness_status,
+            y.q_hash,
+            y.q_rv,
+            y.qs_status,
+            y.qs_rv,
+            y.qs_pv_at,
+            y.qr_last_run_id,
+            y.qr_last_status,
+            y.qr_last_save_outcome,
+            y.qr_active_run_id,
+            y.qr_fully_verified,
+            y.pd_complete,
+            y.pd_verified,
+            y.pd_in_review,
+            y.pd_dossier_ok,
+            y.cp_pv,
+            y.qc_pv,
+            y.pd_pv,
+            y.id_ok,
+            y.att_complete,
+            y.att_required,
+            y.cp_required,
+            y.pd_prepared,
+            y.cp_prepared,
+            y.qc_prepared,
+            y.pd_stale,
+            y.cp_changed_after_pv,
+            y.cp_stale_pre_pv,
+            y.qc_stale,
+            y.terminology_status,
+                CASE
+                    WHEN y.pd_prepared THEN 'PREPARED'::text
+                    WHEN (NOT y.has_review_row) THEN 'NOT_STARTED'::text
+                    ELSE 'IN_PREPARATION'::text
+                END AS pd_prep,
+                CASE
+                    WHEN (y.l_n = 0) THEN 'NOT_STARTED'::text
+                    WHEN y.cp_prepared THEN 'PREPARED'::text
+                    ELSE 'IN_PREPARATION'::text
+                END AS cp_prep,
+                CASE
+                    WHEN (y.q_n = 0) THEN 'NOT_STARTED'::text
+                    WHEN y.qc_prepared THEN 'PREPARED'::text
+                    ELSE 'IN_PREPARATION'::text
+                END AS qc_prep,
+                CASE
+                    WHEN y.pd_stale THEN 'STALE'::text
+                    WHEN ((y.pd_verified = 3) AND (COALESCE(y.wf_review, ''::text) = 'VERIFIED'::text)) THEN 'APPROVED'::text
+                    WHEN ((y.pd_in_review > 0) OR (y.pd_verified = 3)) THEN 'PENDING_APPROVAL'::text
+                    WHEN (y.pd_verified > 0) THEN 'PARTIALLY_APPROVED'::text
+                    ELSE 'NOT_VERIFIED'::text
+                END AS pd_approval,
+                CASE
+                    WHEN (y.cp_changed_after_pv OR y.cp_stale_pre_pv) THEN 'STALE'::text
+                    WHEN ((y.l_n > 0) AND (y.l_v = y.l_n)) THEN 'APPROVED'::text
+                    WHEN (y.l_ir > 0) THEN 'PENDING_APPROVAL'::text
+                    WHEN (y.l_v > 0) THEN 'PARTIALLY_APPROVED'::text
+                    ELSE 'NOT_VERIFIED'::text
+                END AS cp_approval,
+                CASE
+                    WHEN y.qc_stale THEN 'STALE'::text
+                    WHEN ((y.q_n > 0) AND (y.q_v = y.q_n)) THEN 'APPROVED'::text
+                    WHEN (y.q_ir > 0) THEN 'PENDING_APPROVAL'::text
+                    WHEN (y.q_v > 0) THEN 'PARTIALLY_APPROVED'::text
+                    ELSE 'NOT_VERIFIED'::text
+                END AS qc_approval,
+            COALESCE(y.wf_entry, 'NOT_STARTED'::text) AS pd_portal_status,
+            COALESCE(y.cs_status, 'NOT_STARTED'::text) AS cp_portal_status,
+                CASE
+                    WHEN y.qc_pv THEN 'PORTAL_VERIFIED'::text
+                    WHEN (y.qr_last_status = 'ROW_VERIFIED_DOCUMENT_NOT_VERIFIED'::text) THEN 'ROW_VERIFIED_DOCUMENT_PENDING'::text
+                    WHEN (y.qr_last_status = 'SAVE_CONFIRMED'::text) THEN 'SAVE_CONFIRMED_PENDING_VERIFICATION'::text
+                    WHEN (y.qr_last_status = 'SAVE_ARMED'::text) THEN 'IN_PROGRESS'::text
+                    WHEN (y.qr_last_status IS NOT NULL) THEN y.qr_last_status
+                    ELSE COALESCE(y.qs_status, 'NOT_STARTED'::text)
+                END AS qc_portal_status
+           FROM y
+        ), z AS (
+         SELECT y2.product_id,
+            y2.in_dossier_scope,
+            y2.in_licensed_scope,
+            y2.lic_class_conflict,
+            y2.lic_system_conflict,
+            y2.product_exists,
+            y2.product_item,
+            y2.portal_product_name,
+            y2.dossier_status,
+            y2.dossier_row_version,
+            y2.system_of_medicine,
+            y2.classification,
+            y2.name_count,
+            y2.dossier_reasons,
+            y2.has_resolution,
+            y2.src_lines,
+            y2.wf_review,
+            y2.wf_entry,
+            y2.wf_rv,
+            y2.wf_verified_at,
+            y2.wf_portal_verified_at,
+            y2.gate_enabled,
+            y2.copy_present,
+            y2.copy_ok,
+            y2.support_present,
+            y2.support_ok,
+            y2.support_state,
+            y2.is_proprietary,
+            y2.details_prepared,
+            y2.class_prepared,
+            y2.actions_prepared,
+            y2.details_verified,
+            y2.class_verified,
+            y2.actions_verified,
+            y2.details_in_review,
+            y2.class_in_review,
+            y2.actions_in_review,
+            y2.changed_after_anchor,
+            y2.has_review_row,
+            y2.wr_run_id,
+            y2.wr_status,
+            y2.wr_last_outcome,
+            y2.l_n,
+            y2.l_v,
+            y2.l_ir,
+            y2.l_complete,
+            y2.l_opts_missing,
+            y2.l_tv,
+            y2.l_tc,
+            y2.l_tm,
+            y2.l_changed,
+            y2.cs_status,
+            y2.cs_rv,
+            y2.cs_hash,
+            y2.cs_pv_at,
+            y2.cs_governed,
+            y2.cs_matched,
+            y2.cs_dupes,
+            y2.cs_conflicts,
+            y2.cr_last_run_id,
+            y2.cr_last_status,
+            y2.cr_active_run_id,
+            y2.q_n,
+            y2.q_v,
+            y2.q_ir,
+            y2.q_complete,
+            y2.q_dates_bad,
+            y2.q_basis_bad,
+            y2.q_out_lab_missing,
+            y2.q_unbound,
+            y2.q_drift,
+            y2.q_ready,
+            y2.q_provisional,
+            y2.q_readiness_status,
+            y2.q_hash,
+            y2.q_rv,
+            y2.qs_status,
+            y2.qs_rv,
+            y2.qs_pv_at,
+            y2.qr_last_run_id,
+            y2.qr_last_status,
+            y2.qr_last_save_outcome,
+            y2.qr_active_run_id,
+            y2.qr_fully_verified,
+            y2.pd_complete,
+            y2.pd_verified,
+            y2.pd_in_review,
+            y2.pd_dossier_ok,
+            y2.cp_pv,
+            y2.qc_pv,
+            y2.pd_pv,
+            y2.id_ok,
+            y2.att_complete,
+            y2.att_required,
+            y2.cp_required,
+            y2.pd_prepared,
+            y2.cp_prepared,
+            y2.qc_prepared,
+            y2.pd_stale,
+            y2.cp_changed_after_pv,
+            y2.cp_stale_pre_pv,
+            y2.qc_stale,
+            y2.terminology_status,
+            y2.pd_prep,
+            y2.cp_prep,
+            y2.qc_prep,
+            y2.pd_approval,
+            y2.cp_approval,
+            y2.qc_approval,
+            y2.pd_portal_status,
+            y2.cp_portal_status,
+            y2.qc_portal_status,
+            ARRAY( SELECT ('IDENTITY:'::text || c.c)
+                   FROM unnest(ARRAY[
+                        CASE
+                            WHEN (NOT y2.product_exists) THEN 'PRODUCT_RECORD_MISSING'::text
+                            ELSE NULL::text
+                        END,
+                        CASE
+                            WHEN (NOT y2.in_dossier_scope) THEN 'NOT_IN_DOSSIER_SCOPE'::text
+                            ELSE NULL::text
+                        END,
+                        CASE
+                            WHEN (NOT y2.in_licensed_scope) THEN 'NOT_LICENSED_CLASSIFICATION'::text
+                            ELSE NULL::text
+                        END,
+                        CASE
+                            WHEN (y2.name_count > 1) THEN 'AMBIGUOUS_PRODUCT_NAME'::text
+                            ELSE NULL::text
+                        END,
+                        CASE
+                            WHEN y2.lic_class_conflict THEN 'LICENSED_CLASSIFICATION_CONFLICT'::text
+                            ELSE NULL::text
+                        END,
+                        CASE
+                            WHEN y2.lic_system_conflict THEN 'LICENSED_SYSTEM_OF_MEDICINE_CONFLICT'::text
+                            ELSE NULL::text
+                        END]) c(c)
+                  WHERE (c.c IS NOT NULL)) AS id_blockers,
+            ARRAY( SELECT c.c
+                   FROM unnest(ARRAY[
+                        CASE
+                            WHEN (NOT y2.copy_present) THEN 'MISSING_DATA:APPROVED_PRODUCT_COPY_MISSING'::text
+                            ELSE NULL::text
+                        END,
+                        CASE
+                            WHEN (y2.copy_present AND (NOT y2.copy_ok)) THEN 'MISSING_DATA:ATTACHMENT_INTEGRITY_UNVERIFIED'::text
+                            ELSE NULL::text
+                        END,
+                        CASE
+                            WHEN (y2.is_proprietary AND (NOT y2.support_present)) THEN 'MISSING_DATA:SHELF_LIFE_SUPPORT_DOCUMENT_MISSING'::text
+                            ELSE NULL::text
+                        END,
+                        CASE
+                            WHEN (y2.is_proprietary AND y2.support_present AND (y2.support_state = 'INACTIVE'::text)) THEN 'MISSING_DATA:ATTACHMENT_INTEGRITY_UNVERIFIED'::text
+                            ELSE NULL::text
+                        END,
+                        CASE
+                            WHEN (y2.is_proprietary AND y2.support_present AND (y2.support_state = 'REGISTERED_UNVERIFIED'::text)) THEN 'PENDING_VERIFICATION:SHELF_LIFE_SUPPORT_DOCUMENT_BYTES_UNVERIFIED'::text
+                            ELSE NULL::text
+                        END,
+                        CASE
+                            WHEN (y2.is_proprietary AND y2.support_present AND (y2.support_state = ANY (ARRAY['BYTES_MISMATCH'::text, 'OBJECT_MISSING'::text, 'OBJECT_CHANGED'::text]))) THEN 'MISSING_DATA:SHELF_LIFE_SUPPORT_DOCUMENT_INTEGRITY_FAILED'::text
+                            ELSE NULL::text
+                        END]) c(c)
+                  WHERE (c.c IS NOT NULL)
+                  GROUP BY c.c) AS att_blockers,
+            ARRAY( SELECT q.b
+                   FROM ( SELECT ('MISSING_DATA:'::text || r.r) AS b
+                           FROM unnest(y2.dossier_reasons) r(r)
+                          WHERE (r.r <> 'APPROVED_PRODUCT_COPY_MISSING'::text)
+                        UNION ALL
+                         SELECT 'MISSING_DATA:DETAILS_REVIEW_INCOMPLETE'::text AS text
+                          WHERE (NOT y2.details_prepared)
+                        UNION ALL
+                         SELECT 'MISSING_DATA:CLASSIFICATION_REVIEW_INCOMPLETE'::text AS text
+                          WHERE (NOT y2.class_prepared)
+                        UNION ALL
+                         SELECT 'MISSING_DATA:ACTIONS_MISSING'::text AS text
+                          WHERE (NOT y2.actions_prepared)
+                        UNION ALL
+                         SELECT 'PENDING_VERIFICATION:PRODUCT_DETAILS_AWAITING_REVIEW'::text AS text
+                          WHERE (y2.pd_prepared AND (y2.pd_approval = ANY (ARRAY['NOT_VERIFIED'::text, 'PARTIALLY_APPROVED'::text])))
+                        UNION ALL
+                         SELECT 'PENDING_APPROVAL:PRODUCT_DETAILS_AWAITING_APPROVER'::text AS text
+                          WHERE (y2.pd_prepared AND (y2.pd_approval = 'PENDING_APPROVAL'::text))
+                        UNION ALL
+                         SELECT 'STALE:PRODUCT_DETAILS_APPROVAL_STALE'::text AS text
+                          WHERE (y2.pd_approval = 'STALE'::text)
+                        UNION ALL
+                         SELECT 'EXECUTION:AMBIGUOUS_SAVE_UNRECONCILED'::text AS text
+                          WHERE ((y2.wr_status = 'RUNNING'::text) AND (upper(COALESCE(y2.wr_last_outcome, ''::text)) = 'AMBIGUOUS'::text))
+                        UNION ALL
+                         SELECT 'IN_FLIGHT:ACTIVE_RUN'::text AS text
+                          WHERE ((y2.wr_status = ANY (ARRAY['RUNNING'::text, 'ENTERED'::text])) AND (upper(COALESCE(y2.wr_last_outcome, ''::text)) <> 'AMBIGUOUS'::text))
+                        UNION ALL
+                         SELECT 'EXECUTION:FINAL_SUBMIT_NOT_AUTHORIZED'::text AS text
+                          WHERE (y2.wf_entry = 'SUBMITTED'::text)) q
+                  GROUP BY q.b) AS pd_blockers,
+            ARRAY( SELECT q.b
+                   FROM ( SELECT 'MISSING_DATA:COMPOSITION_NOT_ENTERED'::text AS b
+                          WHERE (y2.l_n = 0)
+                        UNION ALL
+                         SELECT 'PENDING_VERIFICATION:COMPOSITION_REVISION_OPEN'::text AS text
+                          WHERE (EXISTS ( SELECT 1
+                                   FROM regulatory.formulation_version rv
+                                  WHERE ((rv.product_id = y2.product_id) AND (rv.status = 'DRAFT'::text) AND (rv.authority_type = 'WORKING_DRAFT'::text))))
+                        UNION ALL
+                         SELECT 'MISSING_DATA:COMPOSITION_LINE_OPTIONS_INCOMPLETE'::text AS text
+                          WHERE (y2.l_opts_missing > 0)
+                        UNION ALL
+                         SELECT 'MISSING_DATA:TERMINOLOGY_MAPPING_MISSING'::text AS text
+                          WHERE ((y2.l_n > 0) AND (y2.l_tm > 0))
+                        UNION ALL
+                         SELECT 'PENDING_VERIFICATION:TERMINOLOGY_MAPPING_CANDIDATE_ONLY'::text AS text
+                          WHERE ((y2.l_n > 0) AND (y2.l_tc > 0))
+                        UNION ALL
+                         SELECT 'PENDING_VERIFICATION:COMPOSITION_AWAITING_REVIEW'::text AS text
+                          WHERE (y2.cp_prepared AND (y2.cp_approval = ANY (ARRAY['NOT_VERIFIED'::text, 'PARTIALLY_APPROVED'::text])))
+                        UNION ALL
+                         SELECT 'PENDING_APPROVAL:COMPOSITION_AWAITING_APPROVER'::text AS text
+                          WHERE (y2.cp_prepared AND (y2.cp_approval = 'PENDING_APPROVAL'::text))
+                        UNION ALL
+                         SELECT 'STALE:COMPOSITION_APPROVAL_STALE'::text AS text
+                          WHERE y2.cp_stale_pre_pv
+                        UNION ALL
+                         SELECT 'STALE:SOURCE_CHANGED_AFTER_PORTAL_VERIFICATION'::text AS text
+                          WHERE y2.cp_changed_after_pv
+                        UNION ALL
+                         SELECT 'EXECUTION:DUPLICATE_PORTAL_ROW'::text AS text
+                          WHERE (y2.cs_dupes > 0)
+                        UNION ALL
+                         SELECT 'EXECUTION:PORTAL_ROW_CONFLICT'::text AS text
+                          WHERE (y2.cs_conflicts > 0)
+                        UNION ALL
+                         SELECT 'EXECUTION:AMBIGUOUS_SAVE_UNRECONCILED'::text AS text
+                          WHERE (y2.cr_last_status = 'SAVE_AMBIGUOUS'::text)
+                        UNION ALL
+                         SELECT 'IN_FLIGHT:ACTIVE_RUN'::text AS text
+                          WHERE ((y2.cr_active_run_id IS NOT NULL) AND (y2.cr_last_status <> 'SAVE_AMBIGUOUS'::text))) q
+                  GROUP BY q.b) AS cp_blockers,
+            ARRAY( SELECT q.b
+                   FROM ( SELECT 'MISSING_DATA:QC_PREPARATION_MISSING'::text AS b
+                          WHERE (y2.q_n = 0)
+                        UNION ALL
+                         SELECT 'MISSING_DATA:QC_DATES_INVALID_OR_MISSING'::text AS text
+                          WHERE (y2.q_dates_bad > 0)
+                        UNION ALL
+                         SELECT 'MISSING_DATA:QC_DATE_BASIS_MISSING_OR_NOT_ALLOWED'::text AS text
+                          WHERE (y2.q_basis_bad > 0)
+                        UNION ALL
+                         SELECT 'MISSING_DATA:QC_OUT_LAB_EVIDENCE_MISSING'::text AS text
+                          WHERE (y2.q_out_lab_missing > 0)
+                        UNION ALL
+                         SELECT 'MISSING_DATA:QC_FIELDS_INCOMPLETE'::text AS text
+                          WHERE ((y2.q_n > 0) AND (y2.q_complete < y2.q_n) AND (y2.q_dates_bad = 0) AND (y2.q_basis_bad = 0) AND (y2.q_out_lab_missing = 0))
+                        UNION ALL
+                         SELECT 'MISSING_DATA:QC_REPORT_EVIDENCE_NOT_BOUND'::text AS text
+                          WHERE (y2.q_unbound > 0)
+                        UNION ALL
+                         SELECT 'STALE:QC_PAYLOAD_CHANGED_AFTER_VERIFICATION'::text AS text
+                          WHERE (y2.q_drift > 0)
+                        UNION ALL
+                         SELECT 'PENDING_VERIFICATION:QC_AWAITING_REVIEW'::text AS text
+                          WHERE (y2.qc_prepared AND (y2.qc_approval = ANY (ARRAY['NOT_VERIFIED'::text, 'PARTIALLY_APPROVED'::text])))
+                        UNION ALL
+                         SELECT 'PENDING_APPROVAL:QC_AWAITING_APPROVER'::text AS text
+                          WHERE (y2.qc_prepared AND (y2.qc_approval = 'PENDING_APPROVAL'::text))
+                        UNION ALL
+                         SELECT 'PENDING_VERIFICATION:QC_READINESS_NOT_MET'::text AS text
+                          WHERE (y2.qc_prepared AND (y2.qc_approval = 'APPROVED'::text) AND (y2.q_ready < y2.q_n) AND (y2.q_unbound = 0))
+                        UNION ALL
+                         SELECT 'EXECUTION:AMBIGUOUS_SAVE_UNRECONCILED'::text AS text
+                          WHERE ((y2.qr_last_status = 'SAVE_AMBIGUOUS'::text) OR ((upper(COALESCE(y2.qr_last_save_outcome, ''::text)) = 'AMBIGUOUS'::text) AND (y2.qr_last_status <> 'FULLY_VERIFIED'::text) AND (NOT y2.qc_pv)))
+                        UNION ALL
+                         SELECT ('EXECUTION:'::text || y2.qr_last_status)
+                          WHERE (y2.qr_last_status = ANY (ARRAY['SAVE_UNAUTHORIZED'::text, 'SAVE_FOUND_UNAUTHORIZED'::text, 'ROW_MISMATCH'::text, 'DOCUMENT_MISMATCH'::text]))
+                        UNION ALL
+                         SELECT 'IN_FLIGHT:ACTIVE_RUN'::text AS text
+                          WHERE (y2.qr_last_status = 'SAVE_ARMED'::text)
+                        UNION ALL
+                         SELECT 'IN_FLIGHT:QC_PORTAL_VERIFICATION_PENDING'::text AS text
+                          WHERE ((NOT y2.qc_pv) AND (y2.qr_last_status = ANY (ARRAY['SAVE_CONFIRMED'::text, 'ROW_VERIFIED_DOCUMENT_NOT_VERIFIED'::text])) AND (upper(COALESCE(y2.qr_last_save_outcome, ''::text)) <> 'AMBIGUOUS'::text))) q
+                  GROUP BY q.b) AS qc_blockers
+           FROM y2
+        ), w0 AS (
+         SELECT z.product_id,
+            z.in_dossier_scope,
+            z.in_licensed_scope,
+            z.lic_class_conflict,
+            z.lic_system_conflict,
+            z.product_exists,
+            z.product_item,
+            z.portal_product_name,
+            z.dossier_status,
+            z.dossier_row_version,
+            z.system_of_medicine,
+            z.classification,
+            z.name_count,
+            z.dossier_reasons,
+            z.has_resolution,
+            z.src_lines,
+            z.wf_review,
+            z.wf_entry,
+            z.wf_rv,
+            z.wf_verified_at,
+            z.wf_portal_verified_at,
+            z.gate_enabled,
+            z.copy_present,
+            z.copy_ok,
+            z.support_present,
+            z.support_ok,
+            z.support_state,
+            z.is_proprietary,
+            z.details_prepared,
+            z.class_prepared,
+            z.actions_prepared,
+            z.details_verified,
+            z.class_verified,
+            z.actions_verified,
+            z.details_in_review,
+            z.class_in_review,
+            z.actions_in_review,
+            z.changed_after_anchor,
+            z.has_review_row,
+            z.wr_run_id,
+            z.wr_status,
+            z.wr_last_outcome,
+            z.l_n,
+            z.l_v,
+            z.l_ir,
+            z.l_complete,
+            z.l_opts_missing,
+            z.l_tv,
+            z.l_tc,
+            z.l_tm,
+            z.l_changed,
+            z.cs_status,
+            z.cs_rv,
+            z.cs_hash,
+            z.cs_pv_at,
+            z.cs_governed,
+            z.cs_matched,
+            z.cs_dupes,
+            z.cs_conflicts,
+            z.cr_last_run_id,
+            z.cr_last_status,
+            z.cr_active_run_id,
+            z.q_n,
+            z.q_v,
+            z.q_ir,
+            z.q_complete,
+            z.q_dates_bad,
+            z.q_basis_bad,
+            z.q_out_lab_missing,
+            z.q_unbound,
+            z.q_drift,
+            z.q_ready,
+            z.q_provisional,
+            z.q_readiness_status,
+            z.q_hash,
+            z.q_rv,
+            z.qs_status,
+            z.qs_rv,
+            z.qs_pv_at,
+            z.qr_last_run_id,
+            z.qr_last_status,
+            z.qr_last_save_outcome,
+            z.qr_active_run_id,
+            z.qr_fully_verified,
+            z.pd_complete,
+            z.pd_verified,
+            z.pd_in_review,
+            z.pd_dossier_ok,
+            z.cp_pv,
+            z.qc_pv,
+            z.pd_pv,
+            z.id_ok,
+            z.att_complete,
+            z.att_required,
+            z.cp_required,
+            z.pd_prepared,
+            z.cp_prepared,
+            z.qc_prepared,
+            z.pd_stale,
+            z.cp_changed_after_pv,
+            z.cp_stale_pre_pv,
+            z.qc_stale,
+            z.terminology_status,
+            z.pd_prep,
+            z.cp_prep,
+            z.qc_prep,
+            z.pd_approval,
+            z.cp_approval,
+            z.qc_approval,
+            z.pd_portal_status,
+            z.cp_portal_status,
+            z.qc_portal_status,
+            z.id_blockers,
+            z.att_blockers,
+            z.pd_blockers,
+            z.cp_blockers,
+            z.qc_blockers,
+            ARRAY( SELECT q.b
+                   FROM ( SELECT unnest(((((z.id_blockers || z.att_blockers) || z.pd_blockers) || z.cp_blockers) || z.qc_blockers)) AS b) q
+                  GROUP BY q.b
+                  ORDER BY q.b) AS all_blockers,
+            (z.id_ok AND (z.att_complete = z.att_required) AND z.pd_pv AND z.cp_pv AND z.qc_pv AND (z.pd_approval = 'APPROVED'::text) AND (z.cp_approval = 'APPROVED'::text) AND (z.qc_approval = 'APPROVED'::text)) AS complete_base
+           FROM z
+        ), w AS (
+         SELECT w0.product_id,
+            w0.in_dossier_scope,
+            w0.in_licensed_scope,
+            w0.lic_class_conflict,
+            w0.lic_system_conflict,
+            w0.product_exists,
+            w0.product_item,
+            w0.portal_product_name,
+            w0.dossier_status,
+            w0.dossier_row_version,
+            w0.system_of_medicine,
+            w0.classification,
+            w0.name_count,
+            w0.dossier_reasons,
+            w0.has_resolution,
+            w0.src_lines,
+            w0.wf_review,
+            w0.wf_entry,
+            w0.wf_rv,
+            w0.wf_verified_at,
+            w0.wf_portal_verified_at,
+            w0.gate_enabled,
+            w0.copy_present,
+            w0.copy_ok,
+            w0.support_present,
+            w0.support_ok,
+            w0.support_state,
+            w0.is_proprietary,
+            w0.details_prepared,
+            w0.class_prepared,
+            w0.actions_prepared,
+            w0.details_verified,
+            w0.class_verified,
+            w0.actions_verified,
+            w0.details_in_review,
+            w0.class_in_review,
+            w0.actions_in_review,
+            w0.changed_after_anchor,
+            w0.has_review_row,
+            w0.wr_run_id,
+            w0.wr_status,
+            w0.wr_last_outcome,
+            w0.l_n,
+            w0.l_v,
+            w0.l_ir,
+            w0.l_complete,
+            w0.l_opts_missing,
+            w0.l_tv,
+            w0.l_tc,
+            w0.l_tm,
+            w0.l_changed,
+            w0.cs_status,
+            w0.cs_rv,
+            w0.cs_hash,
+            w0.cs_pv_at,
+            w0.cs_governed,
+            w0.cs_matched,
+            w0.cs_dupes,
+            w0.cs_conflicts,
+            w0.cr_last_run_id,
+            w0.cr_last_status,
+            w0.cr_active_run_id,
+            w0.q_n,
+            w0.q_v,
+            w0.q_ir,
+            w0.q_complete,
+            w0.q_dates_bad,
+            w0.q_basis_bad,
+            w0.q_out_lab_missing,
+            w0.q_unbound,
+            w0.q_drift,
+            w0.q_ready,
+            w0.q_provisional,
+            w0.q_readiness_status,
+            w0.q_hash,
+            w0.q_rv,
+            w0.qs_status,
+            w0.qs_rv,
+            w0.qs_pv_at,
+            w0.qr_last_run_id,
+            w0.qr_last_status,
+            w0.qr_last_save_outcome,
+            w0.qr_active_run_id,
+            w0.qr_fully_verified,
+            w0.pd_complete,
+            w0.pd_verified,
+            w0.pd_in_review,
+            w0.pd_dossier_ok,
+            w0.cp_pv,
+            w0.qc_pv,
+            w0.pd_pv,
+            w0.id_ok,
+            w0.att_complete,
+            w0.att_required,
+            w0.cp_required,
+            w0.pd_prepared,
+            w0.cp_prepared,
+            w0.qc_prepared,
+            w0.pd_stale,
+            w0.cp_changed_after_pv,
+            w0.cp_stale_pre_pv,
+            w0.qc_stale,
+            w0.terminology_status,
+            w0.pd_prep,
+            w0.cp_prep,
+            w0.qc_prep,
+            w0.pd_approval,
+            w0.cp_approval,
+            w0.qc_approval,
+            w0.pd_portal_status,
+            w0.cp_portal_status,
+            w0.qc_portal_status,
+            w0.id_blockers,
+            w0.att_blockers,
+            w0.pd_blockers,
+            w0.cp_blockers,
+            w0.qc_blockers,
+            w0.all_blockers,
+            w0.complete_base,
+            (w0.complete_base AND (cardinality(w0.all_blockers) = 0)) AS is_complete
+           FROM w0
+        )
+ SELECT product_id,
+    COALESCE(NULLIF(btrim(product_item), ''::text), ('product '::text || (product_id)::text)) AS canonical_product_name,
+    portal_product_name,
+    system_of_medicine,
+    classification,
+    dossier_status,
+    dossier_row_version,
+    in_dossier_scope,
+    in_licensed_scope,
+    product_exists,
+    name_count,
+    id_ok,
+    has_resolution,
+    src_lines,
+    att_required,
+    att_complete,
+    copy_present,
+    copy_ok,
+    support_present,
+    support_ok,
+    support_state,
+    is_proprietary,
+    terminology_status,
+    l_n AS line_count,
+    l_tv AS terminology_verified_lines,
+    l_tc AS terminology_candidate_lines,
+    l_tm AS terminology_missing_lines,
+    wf_review,
+    wf_entry,
+    wf_rv,
+    gate_enabled,
+    pd_prep,
+        CASE
+            WHEN pd_prepared THEN 'VALID'::text
+            ELSE 'INVALID'::text
+        END AS pd_validation,
+    pd_approval,
+    (pd_prepared AND (pd_approval = 'APPROVED'::text) AND id_ok AND copy_ok AND (NOT pd_pv) AND (pd_portal_status = 'NOT_STARTED'::text)) AS pd_portal_ready,
+    pd_portal_status,
+    3 AS pd_required,
+    pd_complete,
+    pd_verified,
+    pd_in_review,
+    pd_blockers,
+        CASE
+            WHEN (wr_status = ANY (ARRAY['RUNNING'::text, 'ENTERED'::text])) THEN wr_run_id
+            ELSE NULL::uuid
+        END AS pd_active_run_id,
+    COALESCE(wr_last_outcome, wr_status) AS pd_last_outcome,
+    wf_portal_verified_at AS pd_portal_verified_at,
+        CASE
+            WHEN (wr_run_id IS NOT NULL) THEN ('worker_run:'::text || (wr_run_id)::text)
+            ELSE NULL::text
+        END AS pd_evidence_reference,
+    wf_rv AS pd_row_version,
+    pd_pv,
+    cp_prep,
+        CASE
+            WHEN cp_prepared THEN 'VALID'::text
+            ELSE 'INVALID'::text
+        END AS cp_validation,
+    cp_approval,
+    (cp_prepared AND (cp_approval = 'APPROVED'::text) AND id_ok AND (NOT cp_pv) AND (cr_active_run_id IS NULL) AND (cs_dupes = 0) AND (cs_conflicts = 0) AND (COALESCE(cr_last_status, ''::text) <> 'SAVE_AMBIGUOUS'::text)) AS cp_portal_ready,
+    cp_portal_status,
+    cp_required,
+    l_complete AS cp_complete,
+    l_v AS cp_verified,
+    l_ir AS cp_in_review,
+    cp_blockers,
+    cr_active_run_id AS cp_active_run_id,
+    cr_last_status AS cp_last_outcome,
+    cs_pv_at AS cp_portal_verified_at,
+        CASE
+            WHEN (cr_last_run_id IS NOT NULL) THEN ('composition_run:'::text || (cr_last_run_id)::text)
+            WHEN (cs_status IS NOT NULL) THEN ('composition_stage:'::text || (product_id)::text)
+            ELSE NULL::text
+        END AS cp_evidence_reference,
+    cs_rv AS cp_row_version,
+    cs_hash AS cp_content_hash,
+    cp_pv,
+    cs_governed AS cp_governed_line_count,
+    cs_matched AS cp_portal_match_count,
+    qc_prep,
+        CASE
+            WHEN (qc_prepared AND (q_unbound = 0) AND (q_drift = 0)) THEN 'VALID'::text
+            ELSE 'INVALID'::text
+        END AS qc_validation,
+    qc_approval,
+    (qc_prepared AND (qc_approval = 'APPROVED'::text) AND id_ok AND (q_unbound = 0) AND (q_drift = 0) AND (q_ready = q_n) AND (NOT qc_pv) AND (qr_active_run_id IS NULL) AND (COALESCE(qr_last_status, ''::text) <> 'SAVE_AMBIGUOUS'::text) AND (NOT ((upper(COALESCE(qr_last_save_outcome, ''::text)) = 'AMBIGUOUS'::text) AND (qr_last_status <> 'FULLY_VERIFIED'::text)))) AS qc_portal_ready,
+    qc_portal_status,
+    GREATEST(q_n, 1) AS qc_required,
+    q_complete AS qc_complete,
+    q_v AS qc_verified,
+    q_ir AS qc_in_review,
+    qc_blockers,
+    qr_active_run_id AS qc_active_run_id,
+    COALESCE(qr_last_save_outcome, qr_last_status) AS qc_last_outcome,
+    qs_pv_at AS qc_portal_verified_at,
+        CASE
+            WHEN (qr_last_run_id IS NOT NULL) THEN ('qc_prep_run:'::text || (qr_last_run_id)::text)
+            ELSE NULL::text
+        END AS qc_evidence_reference,
+    q_rv AS qc_row_version,
+    q_hash AS qc_content_hash,
+    qc_pv,
+    (q_provisional > 0) AS qc_provisional_lab,
+    q_readiness_status AS qc_readiness_status,
+    all_blockers AS blockers,
+    id_blockers,
+    att_blockers,
+    is_complete,
+        CASE
+            WHEN (NOT id_ok) THEN 'IDENTITY_CONFLICT'::text
+            WHEN is_complete THEN 'COMPLETE'::text
+            WHEN (EXISTS ( SELECT 1
+               FROM unnest(w.all_blockers) b(b)
+              WHERE ((b.b ~~ 'EXECUTION:%'::text) OR (b.b = 'STALE:SOURCE_CHANGED_AFTER_PORTAL_VERIFICATION'::text)))) THEN 'EXECUTION_BLOCKED'::text
+            WHEN (EXISTS ( SELECT 1
+               FROM unnest(w.all_blockers) b(b)
+              WHERE (b.b ~~ 'MISSING_DATA:%'::text))) THEN 'MISSING_DATA'::text
+            WHEN (EXISTS ( SELECT 1
+               FROM unnest(w.all_blockers) b(b)
+              WHERE ((b.b ~~ 'PENDING_VERIFICATION:%'::text) OR (b.b ~~ 'STALE:%'::text)))) THEN 'PENDING_VERIFICATION'::text
+            WHEN (EXISTS ( SELECT 1
+               FROM unnest(w.all_blockers) b(b)
+              WHERE (b.b ~~ 'PENDING_APPROVAL:%'::text))) THEN 'PENDING_APPROVAL'::text
+            ELSE 'PORTAL_ENTRY_PENDING'::text
+        END AS overall_status,
+        CASE
+            WHEN ((pd_prep = 'PREPARED'::text) AND (cp_prep = 'PREPARED'::text) AND (qc_prep = 'PREPARED'::text) AND id_ok AND (att_complete = att_required) AND (terminology_status = 'VERIFIED'::text)) THEN 'COMPLETE'::text
+            WHEN ((pd_prep = 'NOT_STARTED'::text) AND (cp_prep = 'NOT_STARTED'::text) AND (qc_prep = 'NOT_STARTED'::text) AND (att_complete = 0)) THEN 'NOT_STARTED'::text
+            ELSE 'PARTIAL'::text
+        END AS source_status,
+        CASE
+            WHEN (((pd_verified + pd_in_review) = 3) AND (cp_required > 0) AND ((l_v + l_ir) = cp_required) AND (q_n > 0) AND ((q_v + q_ir) = q_n)) THEN 'COMPLETE'::text
+            WHEN ((((((pd_verified + pd_in_review) + l_v) + l_ir) + q_v) + q_ir) = 0) THEN 'NOT_STARTED'::text
+            ELSE 'PARTIAL'::text
+        END AS verification_status,
+        CASE
+            WHEN (('STALE'::text = pd_approval) OR ('STALE'::text = cp_approval) OR ('STALE'::text = qc_approval)) THEN 'STALE'::text
+            WHEN ((pd_approval = 'APPROVED'::text) AND (cp_approval = 'APPROVED'::text) AND (qc_approval = 'APPROVED'::text)) THEN 'COMPLETE'::text
+            WHEN ((pd_approval = 'NOT_VERIFIED'::text) AND (cp_approval = 'NOT_VERIFIED'::text) AND (qc_approval = 'NOT_VERIFIED'::text)) THEN 'NOT_STARTED'::text
+            ELSE 'PARTIAL'::text
+        END AS approval_status,
+    (id_ok AND (att_complete = att_required) AND (NOT is_complete) AND pd_prepared AND cp_prepared AND qc_prepared AND (pd_approval = 'APPROVED'::text) AND (cp_approval = 'APPROVED'::text) AND (qc_approval = 'APPROVED'::text) AND (cardinality(all_blockers) = 0)) AS portal_ready,
+        CASE
+            WHEN (NOT id_ok) THEN 'RESOLVE_PRODUCT_IDENTITY'::text
+            WHEN is_complete THEN 'NONE'::text
+            WHEN (EXISTS ( SELECT 1
+               FROM unnest(w.all_blockers) b(b)
+              WHERE ((b.b ~~ 'EXECUTION:%'::text) OR (b.b = 'STALE:SOURCE_CHANGED_AFTER_PORTAL_VERIFICATION'::text)))) THEN 'RECONCILE_PORTAL_OUTCOME'::text
+            WHEN ((pd_prep <> 'PREPARED'::text) OR (cp_prep <> 'PREPARED'::text) OR (qc_prep <> 'PREPARED'::text)) THEN 'ENTER_PRODUCT_INFORMATION'::text
+            WHEN ((att_complete < att_required) AND copy_ok AND (support_state = 'REGISTERED_UNVERIFIED'::text)) THEN 'VERIFY_DOCUMENT_INTEGRITY'::text
+            WHEN (att_complete < att_required) THEN 'REGISTER_REQUIRED_DOCUMENT'::text
+            WHEN (terminology_status = ANY (ARRAY['MISSING_MAPPING'::text, 'CANDIDATE_ONLY'::text])) THEN 'VERIFY_TERMINOLOGY_MAPPING'::text
+            WHEN (('STALE'::text = pd_approval) OR ('STALE'::text = cp_approval) OR ('STALE'::text = qc_approval)) THEN 'REVERIFY_CHANGED_CONTENT'::text
+            WHEN (('NOT_VERIFIED'::text = pd_approval) OR ('NOT_VERIFIED'::text = cp_approval) OR ('NOT_VERIFIED'::text = qc_approval) OR ('PARTIALLY_APPROVED'::text = pd_approval) OR ('PARTIALLY_APPROVED'::text = cp_approval) OR ('PARTIALLY_APPROVED'::text = qc_approval)) THEN 'SAVE_FOR_REVIEW'::text
+            WHEN (('PENDING_APPROVAL'::text = pd_approval) OR ('PENDING_APPROVAL'::text = cp_approval) OR ('PENDING_APPROVAL'::text = qc_approval)) THEN 'APPROVE_BY_DIFFERENT_APPROVER'::text
+            WHEN (NOT pd_pv) THEN
+            CASE
+                WHEN (pd_portal_status = 'NOT_STARTED'::text) THEN 'ENTER_PORTAL_PRODUCT_DETAILS'::text
+                ELSE 'VERIFY_PORTAL_PRODUCT_DETAILS'::text
+            END
+            WHEN (NOT cp_pv) THEN
+            CASE
+                WHEN (cp_portal_status = 'PARTIAL'::text) THEN 'VERIFY_PORTAL_COMPOSITION'::text
+                ELSE 'ENTER_PORTAL_COMPOSITION'::text
+            END
+            ELSE
+            CASE
+                WHEN (qc_portal_status = 'NOT_STARTED'::text) THEN 'ENTER_PORTAL_QC_REGISTER'::text
+                ELSE 'VERIFY_PORTAL_QC_REGISTER'::text
+            END
+        END AS next_required_action
+   FROM w;
 
--- 18. READ-ONLY DOCUMENT STATE (additive: the readiness view and its 132 blockers are unchanged in Stage 1) ------------------------------------
+CREATE OR REPLACE FUNCTION public.rpc_eaushadhi_worklist_v1()
+ RETURNS TABLE(product_id integer, product_name text, family text, medicine_class text, queue text, stage_overview text, stage_details text, stage_composition text, stage_actions text, stage_qc text, stage_evidence text, stage_readiness text, stage_portal text, stages_done integer, next_action text, next_stage text, blocking_reason text, composition_lines integer, composition_verified integer, open_issues integer, therapeutic_links integer, last_changed_at timestamp with time zone, last_changed_by uuid, category_name text, subcategory_name text, group_name text, sub_group_name text, source_sheet text)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'regulatory', 'pg_temp'
+AS $function$
+begin
+  perform public.rpc_eaushadhi_require_permission(false);
+  return query
+  with d as (
+    select pd.product_id, coalesce(nullif(btrim(pd.portal_product_name),''), p.item) as pname, p.item,
+           df.label as dosage_label, mc.label as mclass, pd.dossier_status, pd.updated_at, pd.updated_by,
+           c.category_name as h_cat, sc.subcategory_name as h_subcat, pg.group_name as h_group, sg.sub_group_name as h_subgroup
+      from regulatory.product_dossier pd
+      join public.products p on p.id=pd.product_id
+      left join public.sub_groups sg on sg.id=p.sub_group_id
+      left join public.product_groups pg on pg.id=sg.product_group_id
+      left join public.sub_categories sc on sc.id=pg.sub_category_id
+      left join public.categories c on c.id=sc.category_id
+      left join regulatory.controlled_term df on df.id=pd.dosage_form_term_id
+      left join regulatory.controlled_term mc on mc.id=pd.medicine_class_term_id
+     where pd.scope_decision='IN_SCOPE'),
+  src as (select r.product_id, true as matched from regulatory.source_product_resolution r
+           where r.resolution_status='VERIFIED' group by r.product_id),
+  scl as (select s.matched_product_id as product_id, count(*)::int n,
+                 min(regexp_replace(si.file_name,'^PROD ING - ','')) filter (where si.file_name like 'PROD ING - %') fam
+            from regulatory.source_composition_line s join regulatory.source_import si on si.id=s.source_import_id
+           where s.match_status='AUTO_MATCHED' and s.matched_product_id is not null group by 1),
+  lr as (select l.product_id, count(*)::int n, count(*) filter (where l.review_status='VERIFIED')::int v,
+                count(*) filter (where l.review_status='IN_REVIEW')::int ir, max(l.updated_at) ts
+           from regulatory.eaushadhi_line_review l group by 1),
+  ri as (select i.product_id, count(*)::int n from regulatory.reconciliation_issue i where i.status='OPEN' group by 1),
+  tg as (select t.product_id, count(*)::int n from public.product_therapeutic_indication t group by 1),
+  ar as (select a.product_id, count(*)::int n, count(*) filter (where a.review_status='VERIFIED')::int v,
+                count(*) filter (where a.review_status='IN_REVIEW')::int ir from regulatory.eaushadhi_product_action_review a group by 1),
+  qp as (select q.product_id, max(q.preparation_status) st, bool_or(exists(select 1 from regulatory.eaushadhi_qc_evidence_binding b
+                where b.preparation_id=q.preparation_id)
+                or (q.preparation_status='VERIFIED' and regulatory.eaushadhi_qc_is_na_v1(regulatory.eaushadhi_product_class_v1(q.product_id), q.draft_payload))) has_ev from regulatory.eaushadhi_qc_preparation q group by 1),
+  qr as (select r.product_id, bool_or(r.run_status='SAVE_CONFIRMED') confirmed from regulatory.eaushadhi_qc_prep_run r group by 1),
+  s as (
+    select d.*, w.review_status wf_rs, w.entry_status wf_es, w.updated_at wf_ts, w.updated_by wf_by,
+           pr.review_status pr_rs, pc.review_status pc_rs, cs.stage_status cs_st,
+           coalesce(scl.n,0) scl_n, scl.fam, coalesce(lr.n,0) lr_n, coalesce(lr.v,0) lr_v, coalesce(lr.ir,0) lr_ir,
+           coalesce(ri.n,0) ri_n, coalesce(tg.n,0) tg_n, coalesce(ar.n,0) ar_n, coalesce(ar.v,0) ar_v, coalesce(ar.ir,0) ar_ir,
+           qp.st qp_st, coalesce(qp.has_ev,false) has_ev, coalesce(qr.confirmed,false) qc_saved,
+           coalesce(src.matched,false) or coalesce(scl.n,0)>0 or w.product_id is not null or coalesce(lr.n,0)>0 has_src
+      from d
+      left join regulatory.eaushadhi_product_workflow w on w.product_id=d.product_id
+      left join regulatory.eaushadhi_product_review pr on pr.product_id=d.product_id
+      left join regulatory.eaushadhi_product_classification_review pc on pc.product_id=d.product_id
+      left join regulatory.eaushadhi_composition_stage cs on cs.product_id=d.product_id
+      left join src on src.product_id=d.product_id left join scl on scl.product_id=d.product_id
+      left join lr on lr.product_id=d.product_id left join ri on ri.product_id=d.product_id
+      left join tg on tg.product_id=d.product_id left join ar on ar.product_id=d.product_id
+      left join qp on qp.product_id=d.product_id left join qr on qr.product_id=d.product_id),
+  st as (
+    select s.*,
+      case when s.dossier_status='BLOCKED' then 'NEEDS_FIX' when not s.has_src then 'NO_DATA'
+           when s.wf_rs is null then 'TODO' else 'DONE' end ov,
+      case when s.pr_rs is null then 'NOT_STARTED' when s.pr_rs='VERIFIED' and s.pc_rs='VERIFIED' then 'DONE'
+           when s.pr_rs='IN_REVIEW' or s.pc_rs='IN_REVIEW' then 'IN_REVIEW' else 'TODO' end dt,
+      case when s.cs_st='PORTAL_VERIFIED' or (s.lr_n>0 and s.lr_v=s.lr_n) then 'DONE' when s.ri_n>0 then 'NEEDS_FIX'
+           when s.lr_n=0 and s.scl_n=0 then 'NO_DATA' when s.lr_n=0 then 'NOT_STARTED'
+           when s.lr_ir>0 then 'IN_REVIEW' else 'TODO' end cp,
+      case when s.ar_n>0 and s.ar_v=s.ar_n then 'DONE' when s.ar_ir>0 then 'IN_REVIEW' when s.ar_n>0 then 'TODO'
+           when s.tg_n>0 then 'NOT_STARTED' else 'NO_DATA' end ac,
+      case when s.qp_st='VERIFIED' then 'DONE' when s.qp_st is null then 'NO_DATA' else 'TODO' end qc,
+      case when s.has_ev then 'DONE' when s.qp_st is null then 'NO_DATA' else 'TODO' end ev
+    from s),
+  st2 as (
+    select st.*,
+      case when st.dt='DONE' and st.cp='DONE' and st.ac='DONE' and st.qc='DONE' and st.ev='DONE' then 'DONE' else 'NOT_STARTED' end rd,
+      case when st.wf_es='PORTAL_VERIFIED' and st.cs_st='PORTAL_VERIFIED' and st.qc_saved then 'DONE'
+           when st.wf_es='PORTAL_VERIFIED' or st.cs_st='PORTAL_VERIFIED' or st.qc_saved then 'IN_REVIEW' else 'NOT_STARTED' end pt
+    from st)
+  select x.product_id, x.pname, coalesce(x.h_group, initcap(x.fam), x.dosage_label, 'Unassigned'), coalesce(x.mclass, x.h_subcat),
+    case when x.pt='DONE' then 'DONE'
+         when x.ov='NEEDS_FIX' or x.cp='NEEDS_FIX' then 'NEEDS_FIX'
+         when x.ov='NO_DATA' then 'NEEDS_DATA'
+         when x.rd='DONE' then 'READY_FOR_PORTAL'
+         when 'IN_REVIEW' in (x.dt,x.cp,x.ac) then 'AWAITING_APPROVAL'
+         else 'TO_VERIFY' end,
+    x.ov, x.dt, x.cp, x.ac, x.qc, x.ev, x.rd, x.pt,
+    ((x.ov='DONE')::int+(x.dt='DONE')::int+(x.cp='DONE')::int+(x.ac='DONE')::int+(x.qc='DONE')::int
+      +(x.ev='DONE')::int+(x.rd='DONE')::int+(x.pt='DONE')::int),
+    case when x.pt='DONE' then 'View'
+         when x.ov='NEEDS_FIX' then 'Fix product record'
+         when x.ov='NO_DATA' then 'Add sheet data'
+         when x.ov='TODO' then 'Start verification'
+         when x.dt<>'DONE' then case when x.dt='IN_REVIEW' then 'Approve details' else 'Verify details' end
+         when x.cp='NEEDS_FIX' then 'Fix composition issues'
+         when x.cp<>'DONE' then case when x.cp='IN_REVIEW' then 'Approve composition' else 'Verify composition' end
+         when x.ac<>'DONE' then case when x.ac='IN_REVIEW' then 'Approve actions' else 'Verify actions' end
+         when x.qc='NO_DATA' then 'Wait for QC report'
+         when x.qc<>'DONE' then 'Verify QC values'
+         when x.ev<>'DONE' then 'Upload report'
+         else 'Fill portal' end,
+    case when x.pt='DONE' then 'overview' when x.ov<>'DONE' then 'overview' when x.dt<>'DONE' then 'details'
+         when x.cp<>'DONE' then 'composition' when x.ac<>'DONE' then 'actions' when x.qc<>'DONE' then 'qc'
+         when x.ev<>'DONE' then 'evidence' else 'portal' end,
+    case when x.pt='DONE' then null
+         when x.dossier_status='BLOCKED' then 'This product is blocked in the product register. Ask the approver.'
+         when x.ov='NO_DATA' then 'No sheet data is linked to this product yet.'
+         when x.ov='TODO' then 'Sheet data is linked, but verification has not been started.'
+         when x.cp='NEEDS_FIX' then x.ri_n||' composition issue(s) need fixing (for example a missing part used or quantity).'
+         when x.cp='NO_DATA' then 'No ingredient lines are linked to this product yet.'
+         when x.ac='NO_DATA' then 'No therapeutic data is linked to this product yet.'
+         when x.qc='NO_DATA' then 'The QC test report has not been added yet.'
+         else null end,
+    x.scl_n, x.lr_v, x.ri_n, x.tg_n,
+    greatest(x.updated_at, x.wf_ts), coalesce(x.wf_by, x.updated_by),
+    x.h_cat, x.h_subcat, x.h_group, x.h_subgroup, initcap(x.fam)
+  from st2 x
+  order by x.pname;
+end
+$function$;
+
+
+-- 18. READ-ONLY DOCUMENT STATE (additive: the readiness view keeps its columns and its 132 blockers; only the N/A reading of the QC requirement changes, section 17e) ------------------------------------
 create or replace function public.rpc_eaushadhi_document_state_v1(p_product_id integer) returns jsonb
 language plpgsql stable security definer set search_path to 'public', 'regulatory', 'pg_temp' as $f$
 declare v_class text; h regulatory.eaushadhi_qc_entry_head%rowtype; v_ac jsonb; v_studies jsonb;
@@ -1222,7 +2944,7 @@ begin
     'limits', jsonb_build_object('max_bytes', regulatory.eaushadhi_document_max_bytes_v1(), 'mime_type', 'application/pdf'),
     'designation', case when h.product_id is null then null else jsonb_build_object('preparation_id', h.preparation_id, 'designation_seq', h.designation_seq,
         'locked_by_portal_entry', regulatory.eaushadhi_qc_portal_entry_started_v1(p_product_id, h.preparation_id)) end,
-    'approved_copy', v_ac, 'studies', v_studies);
+    'approved_copy', v_ac, 'studies', v_studies, 'canonical_freeze', regulatory.eaushadhi_canonical_freeze_state_v1());
 end $f$;
 
 -- 19. TRIGGER, PRIVILEGES, POST-CONDITIONS --------------------------------------------------------------------------------------------------
@@ -1236,7 +2958,7 @@ begin
             where p.pronamespace = 'regulatory'::regnamespace and p.proname in (
               'eaushadhi_document_max_bytes_v1','eaushadhi_document_name_v1','eaushadhi_document_path_v1','eaushadhi_qc_report_reservation_epoch_guard',
               'eaushadhi_qc_append_only_guard','eaushadhi_qc_study_identity_guard','eaushadhi_product_study_counter_guard','eaushadhi_qc_designation_log_guard',
-              'eaushadhi_qc_entry_head_guard','eaushadhi_product_class_v1','eaushadhi_qc_protocol_code_v1','eaushadhi_qc_protocol_requirements_v1',
+              'eaushadhi_qc_entry_head_guard','eaushadhi_product_class_v1','eaushadhi_class_code_v1','eaushadhi_qc_is_na_v1','eaushadhi_canonical_freeze_guard','eaushadhi_canonical_freeze_assert_v1','eaushadhi_canonical_freeze_state_v1','eaushadhi_canonical_freeze_lift_v1','eaushadhi_qc_na_payload_valid_v1','eaushadhi_qc_protocol_code_v1','eaushadhi_qc_protocol_requirements_v1',
               'eaushadhi_qc_protocol_assert_v1','eaushadhi_qc_allocate_study_no_v1','eaushadhi_qc_assert_designated_v1','eaushadhi_qc_portal_entry_started_v1',
               'eaushadhi_qc_designate_entry_preparation_v1','eaushadhi_approved_copy_reserve_v1','eaushadhi_approved_copy_register_v1',
               'eaushadhi_document_asset_evidence_guard','eaushadhi_qc_preparation_review_v1','eaushadhi_qc_readiness_v1','eaushadhi_qc_prep_projection_v1','eaushadhi_qc_readiness_study_v1','eaushadhi_qc_prep_projection_study_v1','eaushadhi_qc_preparation_review_study_v1') loop

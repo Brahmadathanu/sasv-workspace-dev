@@ -15,9 +15,9 @@ const RES = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 const OBJ = "bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 const PDF = Buffer.concat([Buffer.from("%PDF-1.7\n"), Buffer.from("qc test report")]);
 
-async function load(scenario) {
+async function load(scenario, fnPath = FN) {
   const log = { clients: [], rpcs: [], downloads: [] };
-  const src = readFileSync(FN, "utf8").replace(/^import \{ createClient \} from "jsr:[^"]+";\n/m, "const createClient = globalThis.__createClient;\n");
+  const src = readFileSync(fnPath, "utf8").replace(/^import \{ createClient \} from "jsr:[^"]+";\n/m, "const createClient = globalThis.__createClient;\n");
   const js = stripTypeScriptTypes(src);
   let handler;
   const env = { SUPABASE_URL: "https://x.invalid", SUPABASE_ANON_KEY: "anon-key", SUPABASE_SERVICE_ROLE_KEY: "service-key" };
@@ -141,4 +141,27 @@ test("a holder of neither role is refused before the service role is used", asyn
   const { handler, log } = await load({ rolesHeld: [], target: goodTarget() });
   assert.equal((await handler(req({ product_id: 320, reservation_id: RES }))).status, 403);
   assert.ok(!log.rpcs.some((x) => x.key === "service-key"));
+});
+
+// ---- intermediate SQL/Edge states of the coordinated deployment (see CANONICAL_DOCUMENTS_DEPLOYMENT_PLAN) -------------------------------------
+const V3 = path.join(root, "supabase/tests/eaushadhi/fixtures/edge_verifier_v3_deployed_20261225.ts");
+const V3_SHA = "2509399bba08f5957e4cc3b954b600c1273f008a187d47e011cb4afb0ff87bbe";   // origin/main source of the Edge version 3 deployed on production
+test("the retained copy of the deployed verifier (Edge version 3) is byte-identical to the audited production source", () => {
+  assert.equal(createHash("sha256").update(readFileSync(V3, "utf8").replace(/\r\n/g, "\n")).digest("hex"), V3_SHA);
+});
+test("state S1 (new SQL, old Edge v3): the old verifier reads every field it needs from the new target shape and records through the new recorder", async () => {
+  const { handler, log } = await load({ target: goodTarget() }, V3);
+  const r = await handler(req({ product_id: 320, reservation_id: RES }));
+  assert.equal(r.status, 200);
+  assert.equal(log.downloads.length, 1);
+  const rec = log.rpcs.find((x) => x.name === "rpc_eaushadhi_qc_report_record_byte_check_v1");
+  assert.equal(rec.key, "service-key");           // the recorder (SQL) remains the single authority on size, header, hash and object identity
+});
+test("state S2 (old SQL, new Edge): a target without document_kind is refused and never downloaded (fails closed, so the new Edge must follow the migration)", async () => {
+  const { document_kind, ...legacy } = goodTarget().data;
+  const { handler, log } = await load({ target: { data: legacy, error: null } });
+  const r = await handler(req({ product_id: 320, reservation_id: RES }));
+  assert.equal(r.status, 409);
+  assert.equal(log.downloads.length, 0);
+  assert.equal(log.rpcs.some((x) => x.name === "rpc_eaushadhi_qc_report_record_byte_check_v1"), false);
 });

@@ -42,6 +42,27 @@ begin
     on conflict (bucket_id, name) do update set version = excluded.version, metadata = excluded.metadata returning id into v;
   return v;
 end $f$;
+-- K. the controlled temporary write freeze: the migration leaves the database frozen; every boundary-crossing mutation is refused by the database ---
+select test.ok('K1 the migration leaves the freeze active', (regulatory.eaushadhi_canonical_freeze_state_v1()->>'frozen')::boolean);
+select test.login(test.u('editor'));
+select test.raises('K2 a new preparation is refused', format($q$select public.rpc_eaushadhi_qc_preparation_save_v1(null, 2401, 'F1', 0, jsonb_build_object('testing_protocol_term_id', %s))$q$, :t_na), '55000', 'CANONICAL_FREEZE_ACTIVE%');
+select test.raises('K3 a designation change is refused', $q$select public.rpc_eaushadhi_qc_designate_entry_preparation_v1(2401, gen_random_uuid(), 1, 'a reason that is long enough')$q$, '55000', 'CANONICAL_FREEZE_ACTIVE%');
+select test.raises('K4 a report reservation is refused', $q$select public.rpc_eaushadhi_qc_report_reserve_v1(2402, gen_random_uuid(), 1)$q$, '55000', 'CANONICAL_FREEZE_ACTIVE%');
+select test.raises('K5 an approved-copy reservation is refused', $q$select public.rpc_eaushadhi_approved_copy_reserve_v1(2401, 0)$q$, '55000', 'CANONICAL_FREEZE_ACTIVE%');
+select test.raises('K6 arming a portal run is refused', $q$select public.rpc_eaushadhi_qc_prep_run_arm_v1(262, gen_random_uuid(), repeat('a',64), false, null, '{}'::jsonb, '{}'::jsonb, false, null)$q$, '55000', 'CANONICAL_FREEZE_ACTIVE%');
+select test.raises('K7 verification is refused', $q$select public.rpc_eaushadhi_qc_preparation_verify_v2(gen_random_uuid(), 1, true, '{}'::jsonb)$q$, '55000', 'CANONICAL_FREEZE_ACTIVE%');
+select test.raises('K8 reopening is refused', $q$select public.rpc_eaushadhi_qc_preparation_reopen_v1(gen_random_uuid(), 1, true, 'reopening for correction')$q$, '55000', 'CANONICAL_FREEZE_ACTIVE%');
+select test.ok('K9 the document state tells the client the freeze is active (friendly message, no raw error needed)', (public.rpc_eaushadhi_document_state_v1(2401)->'canonical_freeze'->>'frozen')::boolean);
+select test.logout();
+select test.raises('K10 lifting needs the acceptance note', $q$select regulatory.eaushadhi_canonical_freeze_lift_v1('short')$q$, '22023', 'INVALID_INPUT%');
+select test.ok('K11 nothing was created while frozen', not exists (select 1 from regulatory.eaushadhi_qc_preparation) and not exists (select 1 from regulatory.eaushadhi_qc_report_reservation));
+select test.ok('K12 the one-way lift succeeds when no approved copy awaits byte verification', not (regulatory.eaushadhi_canonical_freeze_lift_v1('suite 24 acceptance: no approved copy awaits verification')->>'frozen')::boolean);
+select test.raises('K13 a second lift is refused', $q$select regulatory.eaushadhi_canonical_freeze_lift_v1('suite 24 second lift attempt')$q$, '55000', 'FREEZE_NOT_ACTIVE%');
+select test.raises('K14 the freeze cannot be re-imposed', $q$update regulatory.eaushadhi_canonical_freeze set frozen = true, lifted_at = null, lifted_note = null$q$, '55000', 'FREEZE_IMMUTABLE%');
+select test.raises('K15 the freeze record cannot be deleted', $q$delete from regulatory.eaushadhi_canonical_freeze$q$, '55000', 'FREEZE_IMMUTABLE%');
+select test.ok('K16 no client role can lift, assert or read the freeze internals', not has_function_privilege('authenticated', 'regulatory.eaushadhi_canonical_freeze_lift_v1(text)', 'execute')
+  and not has_function_privilege('anon', 'regulatory.eaushadhi_canonical_freeze_lift_v1(text)', 'execute') and not has_table_privilege('authenticated', 'regulatory.eaushadhi_canonical_freeze', 'select'));
+
 -- A. constants and the one name generator ------------------------------------------------------------------------------------------------
 select test.eq('A1 one server constant: 2 MiB', regulatory.eaushadhi_document_max_bytes_v1(), 2097152::bigint);
 select test.ok('A2 approved-copy name', regulatory.eaushadhi_document_name_v1('APPROVED_PRODUCT_COPY', 2403, null, 1) ~ '^EAUSHADHI_P2403_CANON_CLASSICAL_B_APPROVED_PRODUCT_COPY_V01[.]pdf$');
@@ -101,7 +122,7 @@ select test.eq('C2 N/A is refused for Proprietary', regulatory.eaushadhi_qc_prot
 select test.eq('C3 N/A with an unknown class is refused', regulatory.eaushadhi_qc_protocol_requirements_v1(null,'NOT_APPLICABLE')->'reasons'->>0, 'QC_PROTOCOL_CLASS_INVALID');
 select test.ok('C4 a genuine study protocol requires a report for Classical too', (regulatory.eaushadhi_qc_protocol_requirements_v1('CLASSICAL','ACCELERATED_3_MONTH')->>'report_required')::boolean);
 select test.ok('C5 ... and for Proprietary', (regulatory.eaushadhi_qc_protocol_requirements_v1('PROPRIETARY','ACCELERATED_3_MONTH')->>'report_required')::boolean);
-select test.eq('C6 the product class comes from the readiness projection', regulatory.eaushadhi_product_class_v1(2402), 'PROPRIETARY');
+select test.eq('C6 the product class is derived once, from the licensed classification', regulatory.eaushadhi_product_class_v1(2402), 'PROPRIETARY');
 select test.eq('C7 ... Classical likewise', regulatory.eaushadhi_product_class_v1(2403), 'CLASSICAL');
 select test.login(test.u('editor'));
 select test.raises('C8 saving N/A for a Proprietary product is refused', format($q$select public.rpc_eaushadhi_qc_preparation_save_v1(null, 2402, 'NA', 0, jsonb_build_object('testing_protocol_term_id', %s))$q$, :t_na), '23514', 'QC_PROTOCOL_NA_NOT_ALLOWED_FOR_PROPRIETARY%');

@@ -178,8 +178,14 @@ end $guard$;`);
   lines.push(`alter table regulatory.eaushadhi_qc_report_reservation alter column preparation_id set not null, alter column preparation_row_version set not null;`);
   lines.push(`alter table regulatory.eaushadhi_qc_report_reservation add constraint eaushadhi_qc_report_reservation_expected_file_name_check ${oldDefs.fname};`);
   lines.push(`-- 3. the added tables (their triggers, policies and constraints go with them), then the added unique constraint on the preparation`);
-  for (const t of ['eaushadhi_qc_entry_head', 'eaushadhi_qc_entry_designation_log', 'eaushadhi_qc_study_identity', 'eaushadhi_product_study_counter']) lines.push(`drop table regulatory.${t};`);
+  for (const t of ['eaushadhi_qc_entry_head', 'eaushadhi_qc_entry_designation_log', 'eaushadhi_qc_study_identity', 'eaushadhi_product_study_counter', 'eaushadhi_canonical_freeze']) lines.push(`drop table regulatory.${t};`);
   lines.push(`alter table regulatory.eaushadhi_qc_preparation drop constraint eaushadhi_qc_preparation_id_product_uk;`);
+  // the readiness view reads the one canonical N/A determination after the migration. It is restored FIRST, pointing at the (still renamed) original readiness function,
+  // so the dispatcher can then be dropped and the original renamed back; once renamed back the view text equals the pre-image exactly.
+  const vname = 'regulatory.eaushadhi_qc_readiness_v1(';
+  if (oldDefs.view.split(vname).length !== 2) throw new Error('pre-image view does not call the readiness function exactly once');
+  lines.push(`-- 3b. the programme readiness view returns to its production definition (bound to the original readiness function, which is renamed back in step 4)`);
+  lines.push(`create or replace view regulatory.v_eaushadhi_server_readiness_v1 as\n${oldDefs.view.trim().replace(vname, 'regulatory.eaushadhi_qc_readiness_study_v1(').replace(/;?\s*$/, ';')}`);
   lines.push(`-- 4. functions the migration added. The three renamed originals are renamed BACK (not dropped and recreated): the readiness view holds a dependency on the renamed function by identity.`);
   for (const b of PAIRS) { const o = pre.get([...pre.keys()].find((k) => pre.get(k).proname === b + '_v1')); lines.push(`drop function ${o.ns}.${o.proname}(${o.idargs});`, `alter function ${o.ns}.${b}_study_v1(${o.idargs}) rename to ${o.proname};`); }
   for (const f of drop) lines.push(`drop function ${f.ns}.${f.proname}(${f.idargs});`);
@@ -213,6 +219,7 @@ const oldDefs = {
   type: q(pre, `select pg_get_constraintdef(oid) from pg_constraint where conname = 'document_asset_type_check'`),
   size: q(pre, `select pg_get_constraintdef(oid) from pg_constraint where conname = 'eaushadhi_qc_evidence_binding_verified_size_bytes_check'`),
   fname: q(pre, `select pg_get_constraintdef(oid) from pg_constraint where conname = 'eaushadhi_qc_report_reservation_expected_file_name_check'`),
+  view: q(pre, `select pg_get_viewdef('regulatory.v_eaushadhi_server_readiness_v1'::regclass)`).replace(/\r\n/g, '\n'),
 };
 forward(pre);
 const post1 = snapshot(pre);
@@ -223,14 +230,16 @@ const generated = gen(preFuncs, postFuncs, oldDefs);
 if (write) { fs.mkdirSync(path.dirname(outFile), { recursive: true }); fs.writeFileSync(outFile, generated); console.log(`wrote ${path.relative(root, outFile)} (${generated.length} bytes, sha256 ${createHash('sha256').update(generated).digest('hex')})`); }
 if (!fs.existsSync(outFile)) { console.error('rollback script missing: run with --write'); process.exit(1); }
 const committed = fs.readFileSync(outFile, 'utf8');
-if (major === 17) { if (committed.replace(/\r\n/g, '\n') === generated) ok('committed rollback script equals the regenerated script (PostgreSQL 17 deparse)'); else { fail('committed rollback script differs from the regenerated script; run --write'); const a = committed.replace(/\r\n/g, '\n').split('\n'), b = generated.split('\n'); const k = a.findIndex((l, i) => l !== b[i]); console.error(`    first difference at line ${k + 1}:\n    committed: ${(a[k] || '').slice(0, 200)}\n    generated: ${(b[k] || '').slice(0, 200)}`); } }
+if (major === 17) { if (committed.replace(/\r\n/g, '\n') === generated) ok('committed rollback script equals the regenerated script (PostgreSQL 17 deparse)'); else { fail('committed rollback script differs from the regenerated script; run --write'); const a = committed.replace(/\r\n/g, '\n').split('\n'), b = generated.split('\n'); const k = a.findIndex((l, i) => l !== b[i]); console.error(`    first difference at line ${k + 1}:\n    committed: ${JSON.stringify((a[k] || "").slice(0, 200))}\n    generated: ${JSON.stringify((b[k] || "").slice(0, 200))}`); } }
 else console.log(`note: script/regeneration equality is checked on PostgreSQL 17 only (this server is ${major}); the committed script is executed below`);
 const rb = (url) => tryRun(url, outFile);
 
 // refusal scenarios, each in a transaction that is never committed (the rollback script's refusal aborts it)
 const refusal = (name, setupSql, expect) => {
   const before = snapshot(pre);
-  const r = tryRun(pre, sqlFile(`begin;\n${setupSql}\nselect test.logout();\n\\i ${outFile.replace(/\\/g, '/')}\n`));
+  // the scenarios create records the freeze would refuse (that is proven in suite 24); the freeze row is thawed inside the never-committed transaction only
+  const thaw = `set local session_replication_role = replica;\nupdate regulatory.eaushadhi_canonical_freeze set frozen = false, lifted_at = now(), lifted_note = 'rehearsal scenario set-up only';\nset local session_replication_role = origin;`;
+  const r = tryRun(pre, sqlFile(`begin;\n${thaw}\n${setupSql}\nselect test.logout();\n\\i ${outFile.replace(/\\/g, '/')}\n`));
   const msg = (r.stderr || '') + (r.stdout || '');
   if (r.status !== 0 && msg.includes(expect)) ok(`refused: ${name}`); else fail(`NOT refused as expected (${name}): ${msg.slice(0, 300)}`);
   same(`refusal left no trace: ${name}`, JSON.stringify(snapshot(pre)), JSON.stringify(before));

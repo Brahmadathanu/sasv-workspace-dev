@@ -1,29 +1,74 @@
-# Coordinated Stage 1 deployment and Stage 2 client switch (2026-12-25)
+# Coordinated Stage 1 deployment, Stage 2 client switch and rollback boundary (2026-12-25, revision 2)
 
-Goal: the temporary write freeze (approved-copy registration, new-pattern report reservations) is as short as possible, and nothing is applied without its own approval. **No step below is authorised yet.**
+**No step below is authorised.** Each numbered step needs its own explicit approval; the 30-minute figure is a target for the freeze, never a reason to skip a checkpoint.
 
-## 1. What is frozen, and for whom
-From the moment the migration commits until a Stage 2 client is in use: (a) approved-copy upload/registration (legacy RPCs raise `55000`), (b) report reservations from a client that still uses the old file-name pattern (fails closed at registration). Everything else — reading, editing preparations, verification, readiness, portal-side work for product 262's existing report — is unaffected. The signed-in web client for most users only reads.
+## 1. Two different things that must not be confused
 
-## 2. Sequence (each numbered step is a separate approval; checkpoints are read-only)
+| | Definition | Where it is |
+|---|---|---|
+| **Planned operational commit point** | Step 6: the owner-supervised byte verification of the existing approved copy of product 262. It is where we *decide* the rollout is accepted and stop planning to roll back. | the deployment sequence |
+| **Earliest technical irreversible boundary** | The first of: (a) any preparation, study identity, designation change or new report/approved-copy reservation after the migration; (b) any approved-copy byte verification (including a failed one); (c) any later migration in the ledger. After any of these `rollback_stage1_pre_data_only.sql` refuses (rehearsed: six refusal scenarios), because rolling back would destroy or orphan records. | receipt section 5 |
+
+The planned commit point is (b) for 262. Boundaries (a) and (c) can occur earlier **only** through a path the freeze below closes (a) or the deployment lock closes (c). Whatever happens first, the answer is the same: the rollback script refuses by itself; recovery is roll-forward.
+
+## 2. The freeze: what it covers, how it is enforced, verified and lifted
+
+**Enforced by the database, not by convention.** The migration creates `regulatory.eaushadhi_canonical_freeze` with `frozen = true` in the same transaction that changes everything else, so there is no moment when the new code runs unfrozen. While frozen, every function that can cross boundary (a) raises `55000 CANONICAL_FREEZE_ACTIVE` for **every** caller — web, Electron, stale client, scripts through the public RPCs:
+
+| Closed during the freeze | Boundary it protects |
+|---|---|
+| `rpc_eaushadhi_qc_preparation_save_v1` (create **and** update), `…verify_v2`, `…reopen_v1` | new preparation / study identity; row states the rollback pre-image would not match |
+| `rpc_eaushadhi_qc_designate_entry_preparation_v1` | designation change |
+| `rpc_eaushadhi_qc_report_reserve_v1`, `rpc_eaushadhi_approved_copy_reserve_v1` | new reservations (and, because storage writes are path-locked to reservations, any new upload) |
+| `rpc_eaushadhi_qc_prep_run_arm_v1` | background automation: no portal run can be armed mid-cutover (also a safety measure) |
+| legacy `rpc_eaushadhi_document_upload_contract`, `rpc_eaushadhi_register_approved_product_copy` | refuse with `55000 …_FROZEN` permanently until Stage 3 drops them |
+
+Pre-existing reservations: the migration's pre-flight **aborts** if any reservation is still `RESERVED` (a flow mid-way); production holds none (read-only check 2026-12-25: one `REGISTERED/VERIFIED_BYTES` report reservation). Registrations of earlier reservations cannot happen because none are open.
+
+**Left open on purpose (the selective lift for the owner-supervised 262 acceptance):** reading everything, and the Edge verifier → `rpc_eaushadhi_qc_report_record_byte_check_v1`. The migration backfills the existing approved copy of 262 as a `REGISTERED / UNVERIFIED_BYTES` reservation, so the acceptance operation needs **no new reservation or upload**: the owner presses "Verify document" on the 262 Documents card (new web client) which calls the Edge verifier. Nothing else is needed, so nothing else is opened.
+
+**Verified at three points:** (1) after the migration, `select regulatory.eaushadhi_canonical_freeze_state_v1()` shows `frozen: true`, and a read-only call of a gated RPC with an unusable argument returns `CANONICAL_FREEZE_ACTIVE` (proof the gate is live, nothing is created); (2) the Documents card reads `canonical_freeze` from `rpc_eaushadhi_document_state_v1` and shows a plain "document system is being switched over" notice instead of a raw error; (3) before the lift, the six rollback-boundary facts are re-queried read-only (no new preparation/identity/designation/reservation; one approved-copy reservation, verified).
+
+**Lifted once, by the database's own rule.** `regulatory.eaushadhi_canonical_freeze_lift_v1(note)` (service role only; the note must carry the acceptance evidence) refuses while any approved copy still awaits byte verification (`FREEZE_LIFT_REFUSED`), refuses a second lift, and cannot be undone: a trigger forbids re-imposing, deleting or truncating the freeze row. Rehearsed in the preservation script (lift refused before the byte check, accepted after) and suite 24 (K1–K16).
+
+**Retirement.** Purpose: the cutover window only. Removal condition: freeze lifted. Removal: Stage 3 drops the table, the guard, the three functions and the gate calls. It holds no business truth and no other mechanism depends on its history.
+
+**Other concurrent deployment activity (boundary (c)).** A later migration from another workstream landing between steps 4 and 6 would make the rollback refuse (`later migrations are registered in the ledger`). The deployment is therefore run as a **deployment lock**: no other migration or Edge deployment for this project between step 4 and step 7, stated before step 4 and re-verified by reading the ledger head at each checkpoint (it must still be the version of this migration).
+
+## 3. Sequence
+
 | # | Step | Window effect | Checkpoint before moving on |
 |---|---|---|---|
-| 0 | Independent audit passes; hosted PG16/17 run green; owner approves the exact commit and fingerprints in the receipt | none | receipt fingerprints match the branch |
-| 1 | **Pre-stage the Stage 2 web client in dual-mode** (§ Stage 2 contract, approach 3) and deploy it *before* the migration | **none** — probe finds no state RPC, legacy flows continue | smoke: every screen behaves as today |
-| 2 | Re-verify read-only: ledger head, the 17 function md5 values of the drift guard, bucket config, object count | none | all equal the receipt |
-| 3 | **Apply the migration** (one transaction, atomic with its ledger row) | freeze **starts**; the dual-mode web client switches itself on at the next page load | post-checks: `ALREADY_APPLIED` guard works, 262 recheck valid, readiness view unchanged |
-| 4 | **Deploy the Edge verifier** (new source) | approved-copy and new-report verification now work | `list_edge_functions`: new version/source hash recorded; one read-only call returns 401/405 as designed |
-| 5 | Owner-supervised verification step: reserve → upload → register → verify the **approved copy of product 262** with the new web client | freeze effectively **ends** for web users | asset 1 becomes VERIFIED with the recorded digest; byte event present |
-| 6 | Electron worker update delivered to its users | closes the Electron gap | worker reads state and reserves for the next report version |
-| 7 | **Separately approved:** bucket limits SQL (PDF-only, 2 MiB) | none for canonical kinds | pre-flight query returns the expected counts |
-| 8 | Cleanup commit removing the legacy branch of the client; Stage 3 later | none | — |
+| 0 | Independent audit passes; hosted PG16/17 green at the exact head; owner approves that commit and the fingerprints in the receipt | none | fingerprints in the receipt equal the branch |
+| 1 | **Deploy the Stage 2 web client in dual mode** | none — it detects the old server and keeps today's flows | smoke: every screen behaves as today |
+| 2 | Read-only re-verification: ledger head, the 18 audited function bodies and the readiness view definition (drift guard), bucket config, object count, no `RESERVED` reservation, other-workstream migrations/Edge deployments paused | none | all equal the receipt |
+| 3 | **Apply the migration** in one transaction (its own ledger row included). Freeze starts atomically. | **freeze starts** | `ALREADY_APPLIED` guard works; freeze state `true`; 262 recheck valid; readiness view for existing data unchanged |
+| 4 | **Deploy the new Edge verifier** | none new | `list_edge_functions` shows the new version and source hash; one read-only call returns the designed 401/405 |
+| 5 | Re-run the boundary facts read-only | none | no boundary-(a) record exists |
+| 6 | **Owner-supervised acceptance: "Verify document" on the 262 approved copy** | **planned commit point** | asset 1 `VERIFIED`, digest recorded, one `BYTES_VERIFIED` event; sha/size equal the stored values |
+| 7 | **Lift the freeze** (note carries step 6 evidence); deployment lock released | **freeze ends** | `frozen: false`; the new web client's flows work for one owner-supervised reservation per kind (separate approval) |
+| 8 | Electron worker update to its users (separately approved and released after PWA acceptance) | closes the Electron gap | worker reserves with the server-provided names |
+| 9 | **Separately approved:** bucket limits (PDF-only, 2 MiB) | none for canonical kinds | pre-flight query returns the expected counts |
+| 10 | Cleanup commit removing the client's legacy branch; Stage 3 later | none | — |
 
-Expected freeze duration: from step 3 to step 5, target **under 30 minutes** (the migration itself runs in seconds; steps 4–5 are the owner-supervised ones). Because step 1 removes the client-side dependency, no web user needs a new deployment during the window. Electron users are the residual risk (step 6): until updated, an Electron report upload fails closed with a visible message; its read paths and portal runs on existing evidence are unaffected.
+Expected freeze duration: step 3 to step 7, target under 30 minutes, ending when — and only when — every checkpoint above has passed. Steps 1 and 8 deliberately sit outside the window: the PWA is ready before the freeze begins and Electron is not needed for acceptance.
 
-## 3. Go / no-go and rollback
-- **Pre-data rollback** is available only while the boundary holds (`rollback_stage1_pre_data_only.sql`, receipt section 5). Steps 3 and 4 create no canonical records, so a failed checkpoint there can still be rolled back: run the rollback script, then restore the previous Edge verifier (receipt section 5). **Step 5 crosses the boundary** (it verifies the approved copy): after it, recovery is roll-forward only. Therefore step 5 is the commit point and is taken only after step 4's checkpoint, with the owner present.
-- Between steps 3 and 5 nothing is written by users that the rollback boundary would reject, except an approved-copy reservation by a user who starts the new flow early; the rollback script refuses in that case (rehearsed) and the roll-forward path applies.
-- Abort criteria: any checkpoint mismatch; the drift guard refusing the migration (production body changed since the audit); the verifier not returning the documented responses.
+## 4. SQL/Edge intermediate states (tested, not assumed)
 
-## 4. Pre-conditions to complete before step 1
-Audit report; hosted Linux PG16/17 green including the rollback rehearsal; owner decision on Electron distribution; Stage 2 client built, contract-tested and read-only checked in the preview; separate approvals recorded for migration, Edge deployment, and (later) bucket change.
+| State | SQL | Edge verifier | Behaviour | Evidence |
+|---|---|---|---|---|
+| S0 | old | v3 (production today) | today's behaviour | production audit |
+| **S1** | **new** | **v3** | functional: v3 reads only fields the new target RPC still returns, and the SQL recorder (the single authority on size, header, hash, object identity and responsibility by kind) does the recording. Only the pre-check by responsibility kind is v3's old one. | contract tests `state S1`; target-shape comparison |
+| S2 | old | new | **fails closed**: the new verifier refuses a target without `document_kind` (`409 DOCUMENT_KIND_UNSUPPORTED`) and never downloads | contract test `state S2` |
+| S3 | new | new | target | suites and preview |
+
+Consequences: **deploy order is SQL first, Edge second** (S0→S1→S3, never through S2); **restoration order is the reverse: restore the Edge (v3 source, hash-checked against the retained copy `supabase/tests/eaushadhi/fixtures/edge_verifier_v3_deployed_20261225.ts`, sha256 `2509399b…87bbe`) first (S3→S1, still fully functional), then run the SQL rollback (S1→S0)**. Restoring the SQL first would pass through S2 and block byte verification until the Edge is restored. If the SQL rollback refuses (boundary crossed), the system simply stays in S1 or S3 — both valid — and recovery is roll-forward.
+
+## 5. Go / no-go and abort
+
+- Abort before step 6 for any checkpoint mismatch, the drift guard refusing the migration (a production body changed since the audit), the verifier not returning the documented responses, or any boundary-(a)/(c) fact appearing: restore Edge (if deployed), then run the SQL rollback; if the script refuses, roll forward.
+- After step 6: roll-forward only (receipt section 5).
+- No gate may be skipped to meet the target duration; if a checkpoint needs longer, the freeze simply stays on (it blocks only the cutover-relevant mutations, with a plain message).
+
+## 6. Pre-conditions to complete before step 1
+Audit report; hosted Linux PG16/17 green at the exact head (including rollback rehearsal and preservation); Stage 2 web client built, contract-tested and read-only checked; owner decisions recorded (Electron release, jpg/png, deployment lock); separate approvals for the migration, the Edge deployment, the freeze lift, and the later bucket change.
