@@ -1,5 +1,7 @@
 # Canonical documents — Stage 1 implementation and acceptance receipt (2026-12-25, revision 2)
 
+> Historical audit evidence for Stage 1. The current status is `CANONICAL_DOCUMENTS_CONSOLIDATED_RECEIPT_20261225.md` (it supersedes the heads and fingerprints here; the migration changed afterwards: approver-only byte check while frozen).
+
 Specification: revision 7, `docs/eaushadhi/SERVER_PLAN_CANONICAL_DOCUMENTS_20261224.md` on `claude/eaushadhi-canonical-documents-plan-review` (rev 6 `b4d8a622` as approved, plus the owner-approved scope adjustment of 2026-12-25: Classical N/A readiness is Stage 1 work and no longer a Stage 3 item).
 Branch: `claude/eaushadhi-canonical-documents-server`, based on `origin/main` `9e241a0e`. The exact head is recorded in the consolidated receipt `CANONICAL_DOCUMENTS_CONSOLIDATED_RECEIPT_20261225.md`.
 **Nothing in this receipt has been applied to production.** No migration, Edge deployment, storage change, role change, portal operation or production evidence verification was performed. The migration is unapplied everywhere that matters: production ledger head `20261224150000` (re-read 2026-12-25), `origin/main` `9e241a0e` contains no `20261225*` file, and no other branch carries that version. It was therefore corrected in place rather than followed by a second migration.

@@ -41,6 +41,8 @@ Electron distribution: confirm who runs the Electron worker and how updates reac
 
 ---
 
+> **Superseded status.** The "Not done" list below is historical. Items 1, 2 and 5 are done in client head `17a25a92` (QC Register for every product, study list and designation, generalised Product Details text); item 3 is done on the web (report upload in the QC Register) while Electron stays unpublished; item 4 stays until Stage 3. The current status is only in `CANONICAL_DOCUMENTS_CONSOLIDATED_RECEIPT_20261225.md`.
+
 ## 6. Implementation status (revision 2) — client branch `claude/eaushadhi-canonical-documents-client`, head `f9808b2db426ec87ae9b3074127b65ec6b365e58`
 
 Cut from the R9–R20 tip `de55b8b8` with no rebase; two commits on top (`4b3019eb` web client, `f9808b2d` Electron worker). Nothing is published.
@@ -82,3 +84,5 @@ The capability probe is not a safety mechanism. Every row of the "existing clien
 | Electron legacy-name acceptance | Run against an unmigrated server | Same | Same commit |
 
 None of them stores or derives business truth: the database (reservations, ledger, designation head) is the only source.
+| Product 262 Electron pilot workspace | The 262 acceptance flow that already exists | Electron release makes the shared QC Register the only surface | Removed in the Electron release that follows the cutover |
+| Approver-only byte check while frozen | Stop any early boundary crossing | Freeze lifted | Leaves with the freeze objects in Stage 3 |
