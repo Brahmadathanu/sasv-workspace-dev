@@ -5,15 +5,18 @@
 // (context and section reads) and no exports. Closing the lens, changing report or period, an access change or sign-out discards the document.
 import { supabase } from "./supabaseClient.js";
 import { normalizeCapabilities, capabilitiesFromResponse, capabilitySignature } from "./ei-capabilities.js?ei-r8=2";
-import * as C from "./periodic-reporting-contract.js?v=20261222-pr26";
-import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261222-pr26";
-import { detailHtml } from "./periodic-reporting-detail.js?v=20261222-pr26";
-import { screenHtml, dossierHtml, infographicCard, sourceNotesHtml } from "./periodic-reporting-view.js?v=20261222-pr26";
-import { buildAnnexures, annexSectionHtml, annexTableHtml, annexRowsHtml, annexGroup, annexIndexHtml } from "./periodic-reporting-annex.js?v=20261222-pr26";
-import * as ST from "./periodic-reporting-statement.js?v=20261222-pr26";
-import { esc, chip } from "./periodic-reporting-charts.js?v=20261222-pr26";
-import * as X from "./periodic-reporting-export.js?v=20261222-pr26";
-import { resolveExporter } from "./periodic-reporting-footer.js?v=20261222-pr26";
+import * as C from "./periodic-reporting-contract.js?v=20261226-pr36";
+import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261226-pr36";
+import { detailHtml, unassessedHtml } from "./periodic-reporting-detail.js?v=20261226-pr36";
+import { materialsView } from "./periodic-reporting-management.js?v=20261226-pr36";
+import { independentEvidence, requirementExceptions, EXCEPTION_CATEGORY } from "./periodic-reporting-evidence.js?v=20261226-pr36";
+import { DIAGNOSTICS_SECTION, diagnosticsModel, diagnosticsDialogHtml } from "./periodic-reporting-diagnostics.js?v=20261226-pr36";
+import { readinessOf, requestOutcome } from "./periodic-reporting-readiness.js?v=20261226-pr36";
+import { screenHtml, infographicCard, sourceNotesHtml } from "./periodic-reporting-view.js?v=20261226-pr36";
+import { buildAnnexures, annexSectionHtml, annexTableHtml, annexRowsHtml, annexGroup, annexIndexHtml } from "./periodic-reporting-annex.js?v=20261226-pr36";
+import * as ST from "./periodic-reporting-statement.js?v=20261226-pr36";
+import { esc } from "./periodic-reporting-charts.js?v=20261226-pr36";
+import * as X from "./periodic-reporting-export.js?v=20261226-pr36";
 
 
 let host = null, root = null, maskEl = null; // the Periodic Reporting lens, mounted into the EI details card by mountPeriodicLens()
@@ -27,14 +30,14 @@ const S = {
   doc: null, abort: null, // the complete on-demand document, in memory only
   ctx: null, ctxError: null, live: {}, loading: new Set(), liveErrors: {}, full: new Set(), // the restricted preview (section reads)
   gen: { state: "idle", done: 0, total: 0, at: null }, // idle | loading | ready | partial
-  busy: null, notice: null, epoch: 0, annexLimit: 200, inflight: false,
+  busy: null, notice: null, epoch: 0, annexLimit: 200, inflight: false, diag: null, diagOpen: false, ready: { checking: false, reading: null, until: 0, supported: true, canRequest: true }, // diag: the on-screen list of records to complete (never part of a document)
   stages: [...ST.DEFAULT_STAGES], docStages: null, refusal: null, // the manufacturing statement: selected stages (all three by default), the stages of the held document, and a refusal (55000 / 42501)
 };
 const LOCK = () => (S.gen.state === "loading" ? " disabled" : ""); // period and stage controls rest while a report is being prepared
 const IDLE = () => ({ state: "idle", done: 0, total: 0, at: null });
 function dropReport() {
   try { S.abort?.abort(); } catch { /* ignore */ }
-  S.abort = null; S.inflight = false; S.doc = null; S.ctx = null; S.ctxError = null; S.live = {}; S.loading = new Set(); S.liveErrors = {}; S.full = new Set(); S.gen = IDLE(); S.detail = null; annexCache = { key: "", list: [] }; S.docStages = null; S.refusal = null;
+  S.abort = null; S.inflight = false; S.qtyLoading = false; S.doc = null; S.ctx = null; S.ctxError = null; S.live = {}; S.loading = new Set(); S.liveErrors = {}; S.full = new Set(); S.gen = IDLE(); S.detail = null; S.diag = null; setDiagOpen(false, false); S.ready = { checking: false, reading: null, until: 0, supported: true, canRequest: true }; annexCache = { key: "", list: [] }; S.docStages = null; S.refusal = null; S.diag = null;
 }
 function clearSensitive(reason) { S.epoch++; dropReport(); closeDialog({ restore: false }); S.notice = reason ? { tone: "warn", text: reason } : null; }
 
@@ -144,6 +147,118 @@ async function generateDocument(epoch, stages, keep = false) {
   S.doc = { ...r.doc, generated_at: r.doc.generated_at || new Date().toISOString() }; S.docStages = kind === "wip" ? stages : null;
   S.gen = { ...IDLE(), state: "ready", at: S.doc.generated_at };
   render();
+  S.diag = { state: "idle" }; schedule();
+  loadQuantities(epoch, kind, end);
+}
+// The requirement quantities (R3): one read after the report, from the procurement planner (never part of the document, which keeps its time budget). Exports wait for it so the screen, the PDF and
+// the infographic all carry the same authoritative values. A failed read is stated as unavailable; it is never presented as zero.
+async function loadQuantities(epoch, kind, end) {
+  const ms = S.doc?.sections?.material_shortages;
+  if (kind === "wip" || !C.hasPayload(ms)) { S.qtyLoading = false; return; }
+  S.qtyLoading = true; render();
+  let sec;
+  try {
+    sec = (await api.materialQuantities(kind, end)).data;
+    // The quantities must come from the same material assessment as the report they accompany; a refresh between the two reads is identified, never combined.
+    const docRun = ms?.data?.independent_material_evidence?.freshness?.run_id, qRun = sec?.data?.readiness_run_id;
+    if (docRun != null && qRun != null && String(docRun) !== String(qRun)) sec = { section: "material_quantities", status: "UNAVAILABLE", data: null, source_changed: true, client_error: false };
+  }
+  catch (e) {
+    if (epoch !== S.epoch) return;
+    const info = e instanceof ReportError ? e : new ReportError(C.classifyError(e), e);
+    if (info.clearState) { S.qtyLoading = false; return handleError(info); }
+    sec = { section: "material_quantities", status: info.kind === "denied" ? "WITHHELD" : "UNAVAILABLE", data: null, client_error: info.kind !== "denied" };
+  }
+  if (epoch !== S.epoch || !S.doc) return;
+  S.doc = { ...S.doc, sections: { ...S.doc.sections, material_quantities: sec } };
+  S.qtyLoading = false; render();
+}
+// One read of the server's list of records to complete, only when the reader asks for it (the report itself stays a single document read). Not part of the document; a failure never affects the report.
+async function loadDiagnostics(epoch) {
+  const kind = S.kind, end = S.end;
+  if (kind === "wip" || S.diag?.state === "loading") return;
+  S.diag = { state: "loading" }; schedule(); refreshDiagDialog();
+  try {
+    const { data } = await api.section(kind, end, DIAGNOSTICS_SECTION, 200, 0);
+    if (epoch !== S.epoch) return;
+    S.diag = { state: "done", section: data };
+  } catch (e) {
+    if (epoch !== S.epoch) return;
+    const info = e instanceof ReportError ? e : new ReportError(C.classifyError(e), e);
+    if (info.clearState) return handleError(info);
+    S.diag = info.kind === "denied" ? { state: "done", section: { status: "WITHHELD" } } : { state: "error", message: "The list of records to complete could not be read just now. The report above is not affected." };
+  }
+  schedule(); refreshDiagDialog();
+}
+// ---- Records to complete: an accessible in-page dialog (full-screen sheet on narrow screens) ----------------------------------------------------------
+let diagReturn = null;
+function setDiagOpen(open, restore = true) {
+  if (S.diagOpen === open) return;
+  S.diagOpen = open;
+  document.body?.classList.toggle("pr-modal-open", open);
+  if (open) { diagReturn = document.activeElement instanceof HTMLElement ? document.activeElement : null; return; }
+  if (restore) setTimeout(() => (document.getElementById("prDiagBtn") || diagReturn)?.focus?.({ preventScroll: true }), 0);
+}
+function diagDialogHtml() {
+  const d = S.diag || { state: "idle" };
+  const model = d.state === "done" ? diagnosticsModel(d.section) : null;
+  const ev = S.doc ? independentEvidence(S.doc) : null, residual = ev?.status === "OK" ? (requirementExceptions(ev, S.doc) || []).filter((r) => r.category === EXCEPTION_CATEGORY.RESIDUAL) : [];
+  return diagnosticsDialogHtml(model, { loading: d.state === "loading" || d.state === "idle", error: d.state === "error" ? d.message : null, residual, unassessed: S.doc ? unassessedHtml(materialsView(S.doc).notAssessed || []) : "" });
+}
+function refreshDiagDialog() {
+  if (!S.diagOpen) return;
+  const o = document.getElementById("prOv"); if (!o) return;
+  const keep = o.querySelector(".ps-db")?.scrollTop || 0, hadFocus = o.contains(document.activeElement);
+  o.innerHTML = diagDialogHtml();
+  const dlg = o.querySelector(".ps-dlg"), body = o.querySelector(".ps-db");
+  if (body) body.scrollTop = keep;
+  if (hadFocus || document.activeElement === document.body) dlg?.focus({ preventScroll: true }); // the content was replaced: focus stays in the dialog
+}
+function openDiag() {
+  if (S.kind === "wip" || !S.diag) return;
+  setDiagOpen(true);
+  if (S.diag.state === "idle" || S.diag.state === "error") loadDiagnostics(S.epoch);
+  const o = document.getElementById("prOv"); if (o) { o.innerHTML = diagDialogHtml(); o.querySelector(".ps-dlg")?.focus({ preventScroll: true }); }
+}
+function closeDiag() { setDiagOpen(false); const o = document.getElementById("prOv"); if (o) o.innerHTML = overlayHtml(); }
+// keep Tab inside whichever dialog is open
+function trapTab(ev) {
+  const dlg = document.querySelector("#prOv .ps-dlg"); if (!dlg || ev.key !== "Tab") return;
+  const f = [...dlg.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter((x) => !x.disabled && x.offsetParent !== null);
+  if (!f.length) { ev.preventDefault(); dlg.focus(); return; }
+  const first = f[0], last = f[f.length - 1], at = document.activeElement;
+  if (ev.shiftKey && (at === first || at === dlg)) { ev.preventDefault(); last.focus(); }
+  else if (!ev.shiftKey && at === last) { ev.preventDefault(); first.focus(); }
+}
+// ---- readiness of the material evidence: a small status read the reader can repeat (never the whole report), with a cooldown and no automatic polling -------
+const READY_COOLDOWN_MS = 20000;
+const readySecs = () => Math.max(0, Math.ceil((S.ready.until - Date.now()) / 1000));
+let readyTick = null;
+function paintReadyBtn() {
+  const b = host?.querySelector('[data-act="ready-check"]'); if (!b) { clearInterval(readyTick); readyTick = null; return; }
+  const n = readySecs(); b.disabled = S.ready.checking || n > 0; b.textContent = S.ready.checking ? "Checking…" : n > 0 ? `Check again in ${n}s` : "Check again";
+  if (!S.ready.checking && n === 0) { clearInterval(readyTick); readyTick = null; }
+}
+async function checkReadiness(request = false) {
+  if (S.ready.checking || (!request && readySecs() > 0)) return;
+  const epoch = S.epoch;
+  S.ready = { ...S.ready, checking: true }; renderReportOnly();
+  try {
+    const { data } = request ? await api.requestRefresh("REPORT_READER_REQUEST") : await api.readiness();
+    if (epoch !== S.epoch) return;
+    S.ready = { ...S.ready, checking: false, reading: readinessOf(data), until: Date.now() + READY_COOLDOWN_MS, supported: true, canRequest: S.ready.canRequest };
+    if (request) { const o = requestOutcome(data); if (o) S.notice = { tone: o.tone, text: o.text, retry: false }; }
+  } catch (e) {
+    if (epoch !== S.epoch) return;
+    const info = e instanceof ReportError ? e : new ReportError(C.classifyError(e), e);
+    if (info.clearState) return handleError(info);
+    const denied = info.kind === "denied";
+    S.ready = { ...S.ready, checking: false, supported: !denied && S.ready.supported, canRequest: request && denied ? false : S.ready.canRequest, until: Date.now() + READY_COOLDOWN_MS };
+    S.notice = { tone: "warn", text: denied ? "Your access does not include checking or requesting a refresh of the material evidence." : "The state of the material evidence could not be checked just now. Try again in a moment.", retry: false };
+    render();
+    return;
+  }
+  renderReportOnly(); clearInterval(readyTick); readyTick = setInterval(paintReadyBtn, 1000);
 }
 // ---- manufacturing statement: stage selection (seven non-empty combinations, all three by default) is part of the toolbar, not a dialog ----------------------------
 function stageControls() {
@@ -194,6 +309,7 @@ async function generateReport(epoch) {
   if (epoch !== S.epoch) return;
   S.gen = { ...S.gen, state: Object.keys(S.liveErrors).length ? "partial" : "ready", at: new Date().toISOString() };
   render();
+  S.diag = { state: "idle" }; schedule();
 }
 function loadingHtml() {
   const g = S.gen, title = K().title, when = C.periodLabel(S.kind, S.end);
@@ -271,6 +387,7 @@ const exportRight = (caps = S.access.caps) => caps?.specialized?.export?.view ==
 const stmtReady = () => ST.statementOf(S.doc, S.docStages).state === "OK";
 function exportWhy() {
   if (S.gen.state === "loading") return "Available when the report is ready";
+  if (S.qtyLoading) return "Available when the requirement quantities are ready";
   if (!S.doc) { const m = issuer().missing; return m.length ? `Needs ${m.join(", ")}` : S.gen.state === "ready" ? "Needs full reporting rights" : "Generate the report first"; }
   if (!exportRight()) return "Needs the Finance export right";
   if (S.kind === "wip" && !stmtReady()) return "The statement is not available";
@@ -292,8 +409,8 @@ async function withExport(title, fn) {
 // Share infographic: one portrait image. The share sheet needs a fresh tap on iPhone, so the finished image is shown with Share and Save buttons.
 async function shareInfographic() {
   const d = exportDoc(); if (!d) return;
-  const exporter = await resolveExporter(supabase, S.userId); // the verified signed-in exporter and the export time, read at the moment of export
-  const card = infographicCard(d, { exporter });
+  const exportedAt = new Date();
+  const card = infographicCard(d, { exportedAt });
   let fallback = null, shown = null;
   await withExport("Creating the infographic", async (step) => {
     step("Checking this browser can create images");
@@ -328,10 +445,10 @@ function openInfographicDialog(im, file) {
 async function downloadPdf() {
   const d = exportDoc(); if (!d) return;
   if (S.kind === "wip") return wipDownload();
-  const exporter = await resolveExporter(supabase, S.userId);
+  const exportedAt = new Date();
   await withExport("Building the A4 PDF", async (step) => {
     const ann = buildAnnexures(d);
-    const bytes = await X.managementPdf({ doc: d, annexures: ann, onStep: step, exporter });
+    const bytes = await X.managementPdf({ doc: d, annexures: ann, onStep: step, exportedAt });
     X.download(bytes, `${X.fileStem(d)}.pdf`, "application/pdf");
     S.notice = { tone: "ok", text: "PDF created: the concise management report, with selected schedules." };
   });
@@ -339,13 +456,13 @@ async function downloadPdf() {
 }
 async function wipDownload() {
   const d = exportDoc(); if (!d) return;
-  const exporter = await resolveExporter(supabase, S.userId);
-  try { X.download(ST.statementPdf(d, S.docStages, { exporter }), `${ST.fileStem(d, S.docStages)}.pdf`, "application/pdf"); S.notice = { tone: "ok", text: "PDF created: the manufacturing inventory statement." }; render(); } catch (e) { showError(e); }
+  const exportedAt = new Date();
+  try { X.download(ST.statementPdf(d, S.docStages, { exportedAt }), `${ST.fileStem(d, S.docStages)}.pdf`, "application/pdf"); S.notice = { tone: "ok", text: "PDF created: the manufacturing inventory statement." }; render(); } catch (e) { showError(e); }
 }
 async function wipCsv() {
   const d = exportDoc(); if (!d) return;
-  const exporter = await resolveExporter(supabase, S.userId);
-  try { X.download(ST.statementCsv(d, S.docStages, { exporter }), `${ST.fileStem(d, S.docStages)}.csv`, "text/csv;charset=utf-8"); S.notice = { tone: "ok", text: "CSV created: the same table, with the source figures unrounded." }; render(); } catch (e) { showError(e); }
+  const exportedAt = new Date();
+  try { X.download(ST.statementCsv(d, S.docStages, { exportedAt }), `${ST.fileStem(d, S.docStages)}.csv`, "text/csv;charset=utf-8"); S.notice = { tone: "ok", text: "CSV created: the same table, with the source figures unrounded." }; render(); } catch (e) { showError(e); }
 }
 
 const MONTHLY = (k) => k === "monthly" || k === "wip";
@@ -378,7 +495,7 @@ function body() {
   if (S.kind === "wip") return wipStage();
   if (!d && S.gen.state === "idle" && !S.ctx) return idleHtml();
   if (!d) return loadingHtml();
-  const ctx = { live: !S.doc, loading: S.loading };
+  const ctx = { live: !S.doc, loading: S.loading, diag: S.kind === "wip" ? null : S.diag, ready: { ...S.ready, cooldown: readySecs() } };
   const ann = buildAnnexuresCached(d);
   const annexAll = `<div class="pr-annexes"><p class="pr-note">Complete detail behind the report, read from the source for this period. Every row is included in the PDF.</p>${annexIndexHtml(ann)}${ann.map((a) => annexSectionHtml(a, S.annexLimit)).join("")}</div>`;
   return `${viewBar()}<div class="pr-scroll${S.view === "report" ? "" : " ps-fit"}">${genBar()}<div class="pr-reportview" ${S.view === "report" ? "" : "hidden"}>${screenHtml(d, ctx)}</div><div class="pr-annexview${S.view === "annex" ? "" : " pr-print-only"}">${S.view === "annex" ? annexScreen(ann) : S.gen.state === "ready" ? annexAll : ""}</div><div class="pr-notesview" ${S.view === "notes" ? "" : "hidden"}>${S.view === "notes" ? sourceNotesHtml(d) : ""}</div></div>`;
@@ -471,7 +588,7 @@ function openRow(tr) {
   o.innerHTML = `<div class="ps-ov" data-act="ov-close"><section class="ps-dlg" role="dialog" aria-modal="true" aria-label="${esc(title)}" tabindex="-1"><header class="ps-dh"><div><h2>${esc(title)}</h2><p>${esc(sub)}</p></div><button type="button" class="pr-btn pr-ic" data-act="ov-close" data-ov-x="1" aria-label="Close" title="Close">${SV('<path d="M6 6l12 12M18 6 6 18"/>')}<span class="pr-bl">Close</span></button></header><div class="ps-db"><dl class="ps-kv">${rest.map((c) => `<div><dt>${esc(c.dataset.l || "")}</dt><dd>${esc(c.textContent.trim() || "—")}</dd></div>`).join("")}</dl></div></section></div>`;
   o.querySelector(".ps-dlg")?.focus({ preventScroll: true });
 }
-function overlayHtml() { const d = doc(); return S.detail && d ? detailHtml(d, S.detail) : ""; }
+function overlayHtml() { if (S.diagOpen) return diagDialogHtml(); const d = doc(); return S.detail && d ? detailHtml(d, S.detail) : ""; }
 function showOverlay() { const o = document.getElementById("prOv"); if (!o) return; o.innerHTML = overlayHtml(); o.querySelector(".ps-dlg")?.focus({ preventScroll: true }); }
 function renderReportOnly(force = false) {
   if (!host || !root) return;
@@ -494,11 +611,14 @@ const onClick = async (ev) => {
   else if (a === "nav") { S.nav = S.nav === el.dataset.n ? null : el.dataset.n; render(); }
   else if (a === "kind") { if (S.kind !== el.dataset.k) { S.kind = el.dataset.k; S.end = C.defaultEnd(S.kind); resetReport(); } }
   else if (a === "run" || a === "reload") await run();
+  else if (a === "diag") { openDiag(); }
+  else if (a === "ready-check") { checkReadiness(false); }
+  else if (a === "ready-request") { checkReadiness(true); }
   else if (a === "annex") { S.annex = el.dataset.id; S.annexLimit = 200; S.nav = null; render(); }
   else if (a === "view") { S.view = el.dataset.v; S.detail = null; render(); }
   else if (a === "row") { openRow(el); }
   else if (a === "detail") { S.detail = el.dataset.d; showOverlay(); }
-  else if (a === "ov-close") { if (ev.target === el || ev.target.closest("[data-ov-x]")) { S.detail = null; showOverlay(); document.querySelector(`[data-act="detail"][data-d="${el.dataset.d || ""}"]`); } }
+  else if (a === "ov-close") { if (ev.target === el || ev.target.closest("[data-ov-x]")) { if (S.diagOpen) { closeDiag(); return; } S.detail = null; showOverlay(); document.querySelector(`[data-act="detail"][data-d="${el.dataset.d || ""}"]`); } }
   else if (a === "regen") { if (S.gen.state === "loading") return; S.liveErrors = {}; generateReport(S.epoch); }
   else if (a === "share-image") shareInfographic();
   else if (a === "pdf") downloadPdf();
@@ -530,14 +650,12 @@ let lastCheck = Date.now();
 const recheck = () => { if (S.busy || Date.now() - lastCheck < 30000) return; lastCheck = Date.now(); refreshAccess(); };
 const onVisible = () => { if (document.visibilityState === "visible") recheck(); };
 
-// ---- mounting: inside the Executive Intelligence details card, in place of the lens content (header and lens rail stay) ------------------------------------------------------------------------------
-export function isWorkspaceOpen() { return !!host; }
 export function unmountPeriodicLens() {
   if (!host) return;
   disposers.splice(0).forEach((f) => { try { f(); } catch { /* ignore */ } });
   clearInterval(ticker); window.onbeforeunload = null;
   S.epoch++; dropReport(); S.view = "report"; S.notice = null; S.busy = null; // report content is not retained after leaving the lens
-  document.body.classList.remove("pr-is-busy", "pr-ws-open");
+  document.body.classList.remove("pr-is-busy", "pr-ws-open", "pr-modal-open"); clearInterval(readyTick); readyTick = null;
   host.remove(); host = root = maskEl = null;
   window.dispatchEvent(new CustomEvent("sasv:periodic-closed"));
 }
@@ -552,7 +670,7 @@ export async function mountPeriodicLens(container) {
   host.addEventListener("click", onClick); host.addEventListener("change", onChange); document.addEventListener("scroll", onTableScroll, true);
   host.addEventListener("keydown", (ev) => {
     const t = ev.target.closest?.("#prViews .sx-tab");
-    if (t && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(ev.key)) { const all = [...host.querySelectorAll("#prViews .sx-tab")], i = all.indexOf(t); const n = all[ev.key === "Home" ? 0 : ev.key === "End" ? all.length - 1 : (i + (ev.key === "ArrowRight" ? 1 : -1) + all.length) % all.length]; ev.preventDefault(); S.view = n.dataset.v; S.detail = null; render(); document.getElementById("prView-" + S.view)?.focus(); return; } if (ev.key === "Escape" && S.detail) { S.detail = null; showOverlay(); } });
+    if (t && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(ev.key)) { const all = [...host.querySelectorAll("#prViews .sx-tab")], i = all.indexOf(t); const n = all[ev.key === "Home" ? 0 : ev.key === "End" ? all.length - 1 : (i + (ev.key === "ArrowRight" ? 1 : -1) + all.length) % all.length]; ev.preventDefault(); S.view = n.dataset.v; S.detail = null; render(); document.getElementById("prView-" + S.view)?.focus(); return; } if (ev.key === "Tab") trapTab(ev); if (ev.key === "Escape" && S.diagOpen) { ev.preventDefault(); closeDiag(); } else if (ev.key === "Escape" && S.detail) { S.detail = null; showOverlay(); } });
   document.addEventListener("visibilitychange", onVisible); window.addEventListener("focus", recheck);
   const sub = supabase.auth.onAuthStateChange?.((event) => { if (event === "SIGNED_OUT") { clearSensitive(); S.access = { status: "nosession", caps: null }; if (host) render(); } });
   disposers.push(() => { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("focus", recheck); sub?.data?.subscription?.unsubscribe?.(); });

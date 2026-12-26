@@ -1,7 +1,7 @@
 // Periodic Management Reporting — presentation model (pure, DOM-free).
 // Arranges server section payloads for display. It never derives a business figure: no growth, no totals across incompatible units,
 // no completion, no plan attainment. Counts are counts of rows the server returned; quantities stay in their own unit.
-import { hasPayload, num, statusInfo, fmtInrFull } from "./periodic-reporting-contract.js?v=20261222-pr26";
+import { hasPayload, num, statusInfo, fmtInrFull, fmtDate } from "./periodic-reporting-contract.js?v=20261226-pr36";
 import { summaryModel, groupBatches, pipelineRow, skuRowModel, exceptionModel, pipelineStateLabel, evidenceLabel, measureLabel, humanise, productLabel } from "./ei-production-model.js?ei-r8=24";
 
 export const sec = (doc, key) => (doc?.sections && doc.sections[key]) || null;
@@ -171,7 +171,9 @@ export const topByCurrent = (rows, n) => rows.filter((r) => r.current !== null).
 export const ACTIVITY_STATES = Object.freeze(["OBSERVED", "ESTABLISHED_ZERO", "UNAVAILABLE"]);
 export const activityStateOf = (d) => (obj(d) && ACTIVITY_STATES.includes(d.activity_state) ? d.activity_state : null);
 /** Wording for "no bulk receipt" that keeps an established zero apart from an unavailable source. */
-export const noReceipts = (x) => { const s = x?.activityState ?? x?.state; return s === "UNAVAILABLE" ? "not available" : s === "ESTABLISHED_ZERO" ? "none recorded; source current" : "none recorded"; };
+export const noReceipts = (x) => { const s = x?.activityState ?? x?.state; return s === "UNAVAILABLE" ? notYet(x) : s === "ESTABLISHED_ZERO" ? "none recorded; source current" : "none recorded"; };
+/** Nothing recorded and the work log has not moved past the period: neither activity nor a zero is established. */
+export const notYet = (x) => `not available yet${x?.latestActivity ? ` (work log recorded up to ${fmtDate(x.latestActivity)})` : ""}`;
 export const prodSummary = (doc, key) => {
   const d = dataOf(doc, key); if (!obj(d)) return null;
   const m = summaryModel(d), st = activityStateOf(d); if (!m || !st) return m;
@@ -179,10 +181,6 @@ export const prodSummary = (doc, key) => {
   if (st === "ESTABLISHED_ZERO") return { ...m, activityState: st, receipts: [], filling: m.filling ?? { packs: 0 }, transfer: m.transfer ?? { packs: 0 }, latestActivity: d.source_latest_activity_date || null };
   return { ...m, activityState: st };
 };
-export function prodDaily(doc) {
-  const d = dataOf(doc, "production_daily");
-  return arr(d?.rows).map((r) => (obj(r) ? { asOf: r.as_of_date || r.period_from || null, summary: summaryModel(r) } : null)).filter(Boolean);
-}
 export function manufacturingBatches(doc) {
   const s = sec(doc, "manufacturing");
   const d = hasPayload(s) ? s.data : null;
@@ -196,19 +194,6 @@ export function skuOps(doc, key) {
   if (!obj(d)) return { state: s?.status || "MISSING", rows: [], total: null, complete: false };
   const rows = arr(d.rows);
   return { state: s.status, rows: key === "production_exceptions" ? rows.map(exceptionModel) : rows.map(skuRowModel), total: num(d.total_rows), complete: d.has_more !== true && rows.length >= (num(d.total_rows) ?? 0) };
-}
-// SKU lines grouped by product and measure; packs of different measures are never added.
-export function fillingByProduct(rows) {
-  const m = new Map();
-  for (const r of rows) {
-    const k = String(r.product ?? r.productName);
-    const p = m.get(k) || { product: r.productName, productId: r.product, filling: 0, transfer: 0, lines: 0, skus: new Set() };
-    if (r.measure === "FILLING" && r.packs !== null) p.filling += r.packs;
-    else if (r.measure === "FG_TRANSFER" && r.packs !== null) p.transfer += r.packs;
-    p.lines++; p.skus.add(r.sku);
-    m.set(k, p);
-  }
-  return [...m.values()].map((p) => ({ ...p, skus: p.skus.size }));
 }
 
 export const PIPELINE_ORDER = Object.freeze(["NOT_INITIATED", "WIP", "FG_BULK", "BOTTLED", "MIXED", "TRANSFERRED_ONLY"]);
@@ -392,7 +377,7 @@ export function productionView(doc) {
   const known = !!(mx && mx.complete);
   return {
     known, matrix: mx, total: known ? mx.total : null, inProcess: known ? mx.rows.find((r) => r.state === "WIP")?.batches || 0 : null,
-    activity: ps ? { receipts: ps.receipts, filled: ps.filling?.packs ?? null, transferred: ps.transfer?.packs ?? null, state: ps.activityState || null } : null, noun: { daily: "the day", weekly: "the week", monthly: "the month" }[k],
+    activity: ps ? { receipts: ps.receipts, filled: ps.filling?.packs ?? null, transferred: ps.transfer?.packs ?? null, state: ps.activityState || null, latestActivity: ps.latestActivity || null } : null, noun: { daily: "the day", weekly: "the week", monthly: "the month" }[k],
   };
 }
 
@@ -481,6 +466,18 @@ export function fgCoverage(doc) {
   const valueKnown = all.every((r) => r.skus === 0 || r.value !== null);
   return { rows: all, complete: known && by.size >= FG_STATUSES.length, zero: get("ZERO_STOCK"), negative: get("NEGATIVE_STOCK"), below1: get("BELOW_1_MONTH"), unavailable: get("COVER_UNAVAILABLE"), sum, valueSum: known && valueKnown ? all.reduce((a, r) => a + Math.round((r.value || 0) * 100), 0) / 100 : null, valueExact: known && valueKnown ? all.reduce((a, r) => a + (r.value || 0), 0) : null };
 }
+// Origin split of the commercial finished-goods position, exactly as the scope analytics state it (stock_value_by_origin, skus_traded). Traded stock is
+// bought-in goods held for resale: it is part of the commercial stock value and has no manufacturing cover. Absent fields are unavailable, never zero.
+export function fgOrigin(doc) {
+  const f = dataOf(doc, "finished_goods") ? inventoryVm(doc, "finished_goods") : null;
+  const s = f && obj(f.scope) ? f.scope : null;
+  if (!s) return null;
+  const bo = obj(s.stock_value_by_origin) ? s.stock_value_by_origin : null;
+  const traded = bo ? num(bo.traded) : null, manufactured = bo ? num(bo.manufactured) : null, skus = num(s.skus_traded);
+  if (traded === null && skus === null) return null; // the server did not report an origin split
+  if (skus === 0 && (traded === null || traded === 0)) return null; // nothing traded is held: nothing to add
+  return { traded, manufactured, skus };
+}
 // Named SKU evidence comes only from the governed FG alert rows already in the document (zero_demand_stock: positive forecast and explicitly recorded zero
 // stock; low_demand_cover: positive stock under one month of forecast), via their server-listed affected entities, which are SKU-and-godown positions.
 // The deployed alert catalogue returns counts and no entities for these rules, so `critical` stays null until the server lists them (see the server
@@ -553,10 +550,6 @@ export function procurementVm(doc) {
 }
 export function kycVm(doc) {
   const d = dataOf(doc, "kyc");
-  return obj(d) ? d : null;
-}
-export function valueRefVm(doc) {
-  const d = dataOf(doc, "production_value");
   return obj(d) ? d : null;
 }
 // Planned integrations are no longer announced in shared reports: nothing here is shown to readers.

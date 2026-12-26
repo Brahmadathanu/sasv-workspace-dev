@@ -152,7 +152,11 @@ test("static: R8 lenses add no write path, no consumption or movement metric, no
   assert.doesNotMatch(block, /\.insert\(|\.upsert\(|\.delete\(|\.update\(\s*\{|service_role|localStorage/);
   assert.doesNotMatch(block, /consumption|turnover|ageing|days of stock|stockout|reorder|safety stock/i, "no consumption-derived or movement-derived metric");
   assert.doesNotMatch(block, /type="month"|type="date"|data-period|p_from|p_to/, "no historical selector");
-  assert.doesNotMatch(block, /v_stock_current_by_item|v_stock_checker|inv_stock_ledger|from\("/, "no new table or view access");
+  assert.doesNotMatch(block, /v_stock_current_by_item|v_stock_checker|inv_stock_ledger/, "no new table or view access");
+  // The one governed exception (EI final closure #641): the displayed or exported product ids are enriched with the authorised products origin flag, read only.
+  const reads = [...block.matchAll(/\.from\("([^"]+)"\)\.select\("([^"]*)"\)/g)].map((m) => `${m[1]}:${m[2]}`);
+  assert.deepEqual(reads, ["products:id,is_traded_product"], "the only table read is the bounded products origin flag");
+  assert.equal([...block.matchAll(/\.from\("/g)].length, reads.length, "no other table access");
   assert.doesNotMatch(model, /supabase|fetch\(|\.rpc\(|document\.|window\./);
   const cand = read("docs/executive-intelligence-r2/candidates/materials-finished-goods-r8/candidate_migration.sql");
   assert.match(cand, /^-- CANDIDATE — NOT APPLIED/); assert.ok(!js.includes("candidate_migration"));
@@ -372,7 +376,7 @@ test("finished goods reconciliation: active, inactive, other-unit and unclassifi
   await mode(page, "fg", "coverage"); await page.waitForSelector("#fgPanel .xs-recon .xs-rc");
   assert.equal((await calls(page, "get_mis_finished_goods_scope_analytics")).length - base, 0, "unfiltered: the scope analytics already are the whole business; no duplicate request");
   const t = (await text(page, "#fgPanel .xs-recon")).replace(/\s+/g, " ");
-  assert.match(t, /Active SASV stock/); assert.match(t, /Inactive SASV residual stock/); assert.match(t, /Other manufacturing unit stock/); assert.match(t, /Total reported godown stock/);
+  assert.match(t, /Manufactured active stock \+ held traded stock/); assert.match(t, /Inactive manufactured residual stock/); assert.match(t, /Other manufacturing unit stock/); assert.match(t, /Total reported godown stock/);
   assert.doesNotMatch(t, /Unclassified stock/, "unclassified is shown only when present"); assert.match(t, /Reconciled/); assert.match(t, /whole business · not affected by search or filters/);
   assert.match(t, /not SASV products/); assert.doesNotMatch(t, /missing SKU mapping(?!s)/, "other-unit stock is never described as missing SKU mappings"); assert.doesNotMatch(t, /gap/i);
   assert.equal(await page.$$eval("#fgPanel .xs-recon .xs-stack .xs-seg", (e) => e.length), 3); assert.match(await page.getAttribute("#fgPanel .xs-recon .xs-stack", "aria-label"), /Other manufacturing unit stock/);
@@ -409,4 +413,48 @@ test("permission denied: scope analytics denial reads as an error with a retry, 
   await page.evaluate(() => { window.__mis.handlers.get_mis_finished_goods_scope_analytics = () => ({ data: null, error: { code: "42501", message: "permission denied" } }); });
   await page.fill("#fgSearch", "Tailam"); await page.waitForTimeout(900);
   const t = (await text(page, "#fgScopeNote")).replace(/\s+/g, " "); assert.doesNotMatch(t, /Zero stock\s*0\b/); await page.context().close();
+});
+
+// ------------------------------------------------------------------------------------------------ EI final closure #641: traded stock
+test("traded stock (pure): origin comes only from the flag; a known traded row without a forecast says cover is not applicable, an unknown row says forecast unavailable", () => {
+  const base = { cover_status: "COVER_UNAVAILABLE", stock_overall: 40, forecast_overall: null };
+  assert.equal(fgRowStatus({ ...base, is_traded_product: true }).label, "Cover not available — traded stock");
+  assert.equal(fgRowStatus({ ...base }).label, "Forecast unavailable", "origin unknown: never inferred from the cover status");
+  assert.equal(fgRowStatus({ ...base, is_traded_product: false }).label, "Forecast unavailable");
+  assert.equal(fgRowStatus({ ...base, is_traded_product: true, forecast_overall: 12 }).label !== "Cover not available — traded stock", true, "a real commercial forecast is never suppressed");
+  assert.equal(fgRowStatus({ ...base, is_traded_product: true, stock_overall: null }).label, "Stock unavailable", "missing stock stays missing");
+  assert.ok(FG_EXPORT_COLUMNS.some((c) => c.label === "Origin"));
+  const o = FG_EXPORT_COLUMNS.find((c) => c.label === "Origin");
+  assert.deepEqual([o.get({ is_traded_product: true }), o.get({ is_traded_product: false }), o.get({})], ["Traded", "Manufactured", ""]);
+});
+
+test("traded stock (pure): the commercial line splits into manufactured + traded and agrees with the evidence's traded value", () => {
+  const ev = { as_of: "2026-12-22", coverage: { HO_IK: true, KKD: true, HO_OK: true }, raw_value: 18945938.49, other_unit_value: 0, other_unit_rows: 0, unclassified_rows: 0, unclassified_value: null, inactive_value: 173934.56, inactive_rows: 4, traded_value: 258158.8, traded_rows: 19 };
+  const r = fgReconciliation(ev, 18772003.93, { manufactured: 18513845.13, traded: 258158.8 });
+  assert.equal(r.reconciled, true); assert.equal(r.originConsistent, true); assert.equal(r.originSumsToActive, true);
+  assert.equal(r.parts.find((p) => p.key === "active").label, "Manufactured active stock + held traded stock");
+  const bad = fgReconciliation(ev, 18772003.93, { manufactured: 18513845.13, traded: 100 });
+  assert.equal(bad.originConsistent, false); assert.equal(bad.originSumsToActive, false);
+  const none = fgReconciliation(ev, 18772003.93, null);
+  assert.equal(none.originConsistent, null, "no split reported: not claimed");
+});
+
+test("traded stock (browser): known traded rows are tagged and worded from the products flag; export carries Origin; a denied products read leaves origin unknown", { skip: SK }, async () => {
+  const { page } = await open("candidate", "finished-goods", { fx: { origin: "traded" } }); await ready(page, "fg");
+  const reads = (await calls(page, "products"));
+  assert.ok(reads.length >= 1, "one bounded products read");
+  assert.match(JSON.stringify(reads[0].chain), /id,is_traded_product/);
+  const t = (await text(page, "#fgSkuTableWrap")).replace(/\s+/g, " ");
+  assert.match(t, /Traded/); assert.match(t, /Cover not available — traded stock/); assert.match(t, /Not applicable/);
+  await mode(page, "fg", "coverage"); await page.waitForSelector("#fgPanel .xs-recon .xs-rc");
+  const rc = (await text(page, "#fgPanel .xs-recon")).replace(/\s+/g, " ");
+  assert.match(rc, /Manufactured active stock \+ held traded stock/); assert.match(rc, /Manufactured ₹[\d,.]+ \+ traded ₹[\d,.]+/); assert.match(rc, /Reconciled/);
+  assert.equal(await overflow(page), 0);
+});
+
+test("traded stock (browser): when the products read is refused, no row is called traded and none is inferred from the missing forecast", { skip: SK }, async () => {
+  const { page } = await open("candidate", "finished-goods", { fx: { origin: "traded-denied" } }); await ready(page, "fg");
+  const t = (await text(page, "#fgSkuTableWrap")).replace(/\s+/g, " ");
+  assert.doesNotMatch(t, /traded stock/i); assert.doesNotMatch(t, /\bTraded\b/);
+  assert.match(t, /Forecast unavailable/);
 });

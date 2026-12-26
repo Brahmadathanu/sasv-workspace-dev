@@ -2,11 +2,14 @@
 // A compact, plain-language one-page summary: one small card per Executive Intelligence lens (Sales Performance, Production Performance, Finished Goods,
 // Materials Inventory, Finance). Management Alerts are deliberately not part of it. Every figure carries its description and unit; nothing here is
 // derived beyond what the server returned. The same briefing is the WhatsApp infographic and the opening page of the PDF.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, fmtDateShort, num } from "./periodic-reporting-contract.js?v=20261222-pr26";
-import { esc } from "./periodic-reporting-charts.js?v=20261222-pr26";
-import * as M from "./periodic-reporting-model.js?v=20261222-pr26";
-import * as E from "./periodic-reporting-evidence.js?v=20261222-pr26";
-import { footerText } from "./periodic-reporting-footer.js?v=20261222-pr26";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate } from "./periodic-reporting-contract.js?v=20261226-pr36";
+import { esc } from "./periodic-reporting-charts.js?v=20261226-pr36";
+import * as M from "./periodic-reporting-model.js?v=20261226-pr36";
+import * as E from "./periodic-reporting-evidence.js?v=20261226-pr36";
+import { footerText } from "./periodic-reporting-footer.js?v=20261226-pr36";
+import { matrixModel } from "./periodic-reporting-matrix.js?v=20261226-pr36";
+import { readinessNote } from "./periodic-reporting-readiness.js?v=20261226-pr36";
+import { managementView } from "./periodic-reporting-management.js?v=20261226-pr36";
 
 export const ORG_NAME = "Santhigiri Ayurveda Siddha Vaidyasala";
 const hasV = (v) => v !== null && v !== undefined && v !== "" && !Number.isNaN(Number(v));
@@ -94,8 +97,8 @@ function productionCard(doc, mk) {
   } else groups.push({ title: "Current pipeline position", rows: [row("Batches in the pipeline", "not available")] });
   if (pw.activity) {
     const a = pw.activity, r = [row(`Bulk received during ${noun(k)}`, a.receipts.length ? a.receipts.map((x) => `${fmtQty(x.qty)} ${uom(x.uom)}`).join(" · ") : M.noReceipts(a))];
-    if (a.filled != null) r.push(row("Units packed", fmtInt(a.filled)));
-    if (a.transferred != null) r.push(row("Units transferred to finished goods", fmtInt(a.transferred)));
+    if (a.filled != null) r.push(row("Units packed", fmtInt(a.filled))); else if (a.state === "UNAVAILABLE") r.push(row("Units packed", "not available yet"));
+    if (a.transferred != null) r.push(row("Units transferred to finished goods", fmtInt(a.transferred))); else if (a.state === "UNAVAILABLE") r.push(row("Units transferred to finished goods", "not available yet"));
     groups.push({ title: `Activity during ${noun(k)}`, rows: r });
   }
   if (k !== "daily") {
@@ -125,6 +128,7 @@ function fgCard(doc, mk) {
   const pos = [], hc = doc.kind !== "daily" ? M.fgHighCover(doc) : null;
   if (hc) pos.push(row("Stock cover over 6 months", `${fmtInt(hc.skus)} SKUs${hc.skuShare !== null ? ` (${fmtPct(hc.skuShare)})` : ""}`, "", hc.value !== null ? `${inrWords(hc.value)}${hc.valueShare !== null ? ` · ${fmtPct(hc.valueShare)} of stock value` : ""}. High cover is not obsolete stock.` : "High cover is not obsolete stock."));
   if (s.skus_with_stock != null && s.skus != null) pos.push(row("SKUs with stock", `${fmtInt(s.skus_with_stock)} of ${fmtInt(s.skus)}`));
+  { const fo = M.fgOrigin(doc); if (fo) pos.push(row("Held traded stock", fo.traded !== null ? inrWords(fo.traded) : "not available", "", `${fo.skus !== null ? `${fmtInt(fo.skus)} traded SKU${fo.skus === 1 ? "" : "s"} · ` : ""}included in the stock value${fo.manufactured !== null ? `; manufactured ${inrWords(fo.manufactured)}` : ""}. No manufacturing cover applies.`)); }
   const dates = src.fg.asOf ? [`Stock as at ${dated(src.fg.asOf)}.`] : src.fg.read ? [`Read on ${dated(src.fg.read)}; the stock source records no as-at date.`] : [];
   return { id: "fg", title: "Finished Goods", marker: mk.fg, actionFirst: true, lead: { label: "Stock value", value: inrWords(s.stock_value?.overall) }, groups: [{ title: "Priority items", rows: act, urgent: true }, { title: "Stock position", rows: pos }], rows: [...act, ...pos], dates };
 }
@@ -175,20 +179,21 @@ function materialsCard(doc, mk) {
     const rp0 = E.rmPriority(doc);
     act.push(row("Batches with a material requirement exception", fmtInt(ev0.missingEither), ev0.missingEither ? "warn" : "", "requirement evidence to review; listed with corrective actions in the annexure"));
     act.push(row("Batches with a stock-record exception", rp0?.established ? fmtInt(rp0.exceptionBatches) : "not established", rp0?.established && rp0.exceptionBatches ? "warn" : "", "a raw-material book record to correct; not a measured shortage")); }
-  else act.push(row("Material evidence", "not available", "", E.evidenceUnavailable(ev0) || ""));
+  else act.push(ev0.status === "STALE" && ev0.readiness ? row("Material evidence", ev0.readiness.short.toLowerCase(), "warn", E.evidenceUnavailable(ev0) || "") : row("Material evidence", "not available", "", E.evidenceUnavailable(ev0) || ""));
   { const pv = E.priorityView(doc, 3);
     if (pv) {
       for (const k of pv.kinds) act.push(row(`${k.name}: batches needing attention`, `${fmtInt(k.actionable)} of ${fmtInt(k.assessed)}`, k.actionable ? "warn" : "", `${fmtInt(k.deficit)} recorded deficit, ${fmtInt(k.competing)} competing for the same stock; recorded in book stock, not a verified physical shortage`));
       if (pv.exc) { act.push(row("Batches with no recorded recipe", fmtInt(pv.exc.recipe), pv.exc.recipe ? "warn" : "", "corrective action: record the recipe")); act.push(row("Batches with no packing-material basis", fmtInt(pv.exc.pack), pv.exc.pack ? "warn" : "", "corrective action: record the packing requirement and route")); }
-      if (pv.ind) act.push(row("Indirect materials priority", "not established", "", pv.ind));
-      for (const t of pv.invalid) act.push(/^Requirement exception causes/.test(t) ? row("Requirement exception causes", "not available", "", t) : row("Material priorities", "not shown", "", t));
+      if (pv.ind) act.push(row("Indirect materials priority", pv.indHead || "Priority data unavailable", "", pv.ind));
+      if (pv.indView) act.push(row("Indirect materials needing supply", `${fmtInt(pv.indView.ranked)} of ${fmtInt(pv.indView.assessed)}`, pv.indView.ranked ? "warn" : "", pv.indView.note || "after stock and open indents"));
+      for (const t of pv.invalid) act.push(/^Requirement exception causes/.test(t) ? row("Requirement exception causes", ev0.status === "STALE" && ev0.readiness ? "waiting for assessment" : "not available", "", t) : row("Material priorities", "not shown", "", t));
     } }
   const prio = [];
   { const pv1 = E.priorityView(doc, 1);
     if (mc) for (const c of mc.cols.filter((x) => x.code === "IND" || x.code === "RM" || x.code === "PM")) {
-      const top = pv1?.kinds.find((k) => k.kind === c.code)?.items[0];
-      if (top) prio.push(row(`${c.short} priority material`, top.name, "warn", `${top.line}; recorded in book stock, not a verified physical shortage`));
-      else if (c.code === "IND" && pv1) prio.push(row(`${c.short} priority material`, "not established", "", "no requirement basis exists for consumables and fuel, so none is ranked"));
+      const top = c.code === "IND" ? pv1?.indView?.items[0] : pv1?.kinds.find((k) => k.kind === c.code)?.items[0];
+      if (top) prio.push(row(`${c.short} priority material`, top.name, "warn", c.code === "IND" ? `${top.line}${top.provisional ? "; not a purchase recommendation" : ""}` : `${top.line}; recorded in book stock, not a verified physical shortage`));
+      else if (c.code === "IND" && pv1) prio.push(row(`${c.short} priority material`, pv1.indHead || "Priority data unavailable", "", "no requirement basis exists for consumables and fuel, so none is ranked"));
       else prio.push(row(`${c.short} priority material`, c.priority?.name || (c.code === "IND" ? "not available" : "not established"), c.priority ? "warn" : "", c.priority ? priorityMaterialLine(c.priority) : c.code === "IND" ? "needs governed consumption and cover evidence" : "material evidence is assessed per batch, so no per-material ranking is made"));
     } }
   groups.push({ title: "Stock by category", rows: [], table: mc ? materialsMatrix(mc) : null });
@@ -222,11 +227,8 @@ export function briefingCards(doc) {
   return [salesCard(doc, mk), productionCard(doc, mk), fgCard(doc, mk), materialsCard(doc, mk), financeCard(doc, mk)].filter(Boolean);
 }
 
-// A restrained marker: a small drawn shape (no font glyph, so it survives the image export) and a short plain phrase.
-const markerHtml = (m, cls, short = false) => (m ? `<span class="${cls} mk-${m.tone}" title="${esc(m.text)}"><i class="mk-i" aria-hidden="true"></i><span>${esc(short && m.short ? m.short : m.text)}</span></span>` : "");
 const rowHtml = (r, cls) => `<div class="${[r.tone ? `${cls}-${r.tone}` : "", String(r.value ?? "").length > 22 ? `${cls}-long` : ""].filter(Boolean).join(" ")}"><dt>${esc(r.label)}</dt><dd>${esc(r.value)}${r.sub || r.delta ? `<small>${esc([r.delta, r.sub].filter(Boolean).join(" · "))}</small>` : ""}</dd></div>`;
 const tableHtml = (t, p) => (t ? `<table class="${p}-mx"><thead><tr>${t.head.map((h, i) => `<th${i ? ' class="n"' : ""}>${esc(h)}</th>`).join("")}</tr></thead><tbody>${t.rows.map((r) => `<tr${r.total ? ' class="t"' : ""}><th>${esc(r.label)}</th>${r.cells.map((c, i) => `<td class="n${r.warn?.[i] ? " w" : ""}">${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>` : "");
-const groupsHtml = (c, p, drop = () => false) => (c.groups || []).filter((g) => g.table || g.rows.some((r) => !drop(r))).map((g) => `<section class="${p}-grp${g.urgent ? ` ${p}-grp-act` : ""}"><h3>${esc(g.title)}</h3>${tableHtml(g.table, p)}${g.rows.some((r) => !drop(r)) ? `<dl class="${p}-rows">${g.rows.filter((r) => !drop(r)).map((r) => rowHtml(r, p)).join("")}</dl>` : ""}${g.hint ? `<p class="${p}-hint">${esc(g.hint)}</p>` : ""}</section>`).join("");
 const datesHtml = (c, cls) => (c.dates?.length ? `<p class="${cls}">${c.dates.map(esc).join(" ")}</p>` : "");
 
 // Infographic models for the two redesigned cards (no tables): the active pipeline as a segmented bar with stage lines, and RM / PM / IND category bands.
@@ -299,6 +301,7 @@ export function infographicCards(doc) {
     if (items.length) blocks.push({ type: "cells", items });
     if (cr.critical) blocks.push({ type: "prio", items: [{ label: "Critical stock item", name: cr.critical.name, line: criticalLine(cr.critical) }] });
     if (hc) blocks.push({ type: "rows", rows: [row("Stock cover over 6 months", `${fmtInt(hc.skus)} SKUs${hc.valueShare !== null ? ` · ${fmtPct(hc.valueShare)} of stock value` : ""}`)] });
+    { const ht = fc.groups[1]?.rows?.find((r) => r.label === "Held traded stock"); if (ht) blocks.push({ type: "rows", rows: [ht] }); }
     const pos = fc.groups[1]?.rows?.find((r) => r.label === "SKUs with stock");
     out.push({ id: "fg", title: fc.title, lead: fc.lead && { label: "Stock value", value: fc.lead.value }, extra: pos ? { label: "SKUs with stock", value: pos.value } : null, blocks, dates: fc.dates });
   } else if (fc) out.push({ id: "fg", title: fc.title, note: fc.note, blocks: [], dates: [] });
@@ -307,7 +310,11 @@ export function infographicCards(doc) {
   if (mcard?.groups) {
     const blocks = [];
     if (mc) blocks.push({ type: "cats", items: categoryBands(mc) });
-    { const pr = ["Raw materials: batches needing attention", "Packing materials: batches needing attention", "Batches with no recorded recipe", "Batches with no packing-material basis", "Indirect materials priority"].map((l) => mcard.rows.find((r) => r.label === l)).filter(Boolean);
+    { const mm = matrixModel(E.priorityView(doc, 3));
+      if (mm) blocks.push({ type: "mtx", items: mm.kinds.filter((x) => x.rows.length).map((x) => ({ tag: x.tag, name: x.name, complete: x.complete, ranked: x.ranked, rows: x.rows.slice(0, 3).map((r) => ({ rank: r.rank, name: r.name, line: r.compact, prov: r.provisional })) })) });
+      const evq = E.independentEvidence(doc); if (evq.status === "STALE") blocks.push({ type: "cap", text: readinessNote(evq.readiness) });
+    }
+    { const pr = ["Raw materials: batches needing attention", "Packing materials: batches needing attention", "Batches with no recorded recipe", "Batches with no packing-material basis", ...(matrixModel(E.priorityView(doc, 3))?.kinds.some((x) => x.kind === "IND") ? [] : ["Indirect materials priority"])].map((l) => mcard.rows.find((r) => r.label === l)).filter(Boolean);
       if (pr.length) { blocks.push({ type: "rows", rows: pr }); if (pr.some((r) => /needing attention/.test(r.label))) blocks.push({ type: "cap", text: "Recorded in book stock; not a verified physical shortage." }); } }
     const sd = M.sourceDates(doc).materials, dates = sd.asOf ? [`Stock as at ${dated(sd.asOf)}.`] : sd.per.length ? [`Stock as at ${sd.per.map((x) => `${x.label} ${shortDated(x.date)}`).join(" · ")}.`] : sd.read ? [`Read on ${dated(sd.read)}.`] : [];
     out.push({ id: "materials", title: mcard.title, lead: mcard.lead, blocks, dates: [...dates, ...E.freshnessNotes(E.sourceFreshness(doc))] });
@@ -330,6 +337,7 @@ const blockHtml = (b) => {
   }
   if (b.type === "cats") return `<div class="pb-cats">${b.items.map((x) => `<div class="pb-cat pb-cat-${x.code.toLowerCase()}"><p class="pb-cat-h"><i>${esc(x.tag)}</i><span>${esc(x.label)}</span><b>${esc(x.value)}</b></p><p class="pb-cat-s">${x.stats.map((t) => `<span${t.warn ? ' class="pb-w"' : ""}>${esc(t.t)}</span>`).join("")}</p><p class="pb-cat-p">${x.name ? `<b>${esc(x.name)}</b>` : ""}<span${x.warn ? ' class="pb-w"' : ""}>${esc(x.metric)}</span></p></div>`).join("")}</div>`;
   if (b.type === "prio") return `<div class="pb-prios">${b.items.map((x) => `<div class="pb-prio">${x.tag ? `<i>${esc(x.tag)}</i>` : ""}<span>${esc(x.label)}</span>${x.name ? `<b>${esc(x.name)}</b>` : ""}<em>${esc(x.line)}</em></div>`).join("")}</div>`;
+  if (b.type === "mtx") return `<div class="pb-mtx">${b.items.map((x) => `<div class="pb-mtx-k"><p class="pb-mtx-h"><i>${esc(x.tag)}</i><span>${esc(x.name)}</span></p><ol>${x.rows.map((r) => `<li><b>${esc(r.rank)}. ${esc(r.name)}</b><small>${esc(r.line)}</small></li>`).join("")}</ol>${x.complete ? "" : `<p class="pb-mtx-m">Top ${x.rows.length} of ${esc(x.ranked)}</p>`}</div>`).join("")}</div>`;
   if (b.type === "cap") return `<p class="pb-cap">${esc(b.text)}</p>`;
   return "";
 };
@@ -342,34 +350,126 @@ export const cardHtml = (c) => {
   return `<section class="pb-card pb-${c.id}">${head}${lead2}${blocks}${extra}${c.note ? `<p class="pb-note">${esc(c.note)}</p>` : ""}${datesHtml(c, "pb-asof")}</section>`;
 };
 
-// The on-screen dashboard: a compact key-figures strip (the executive-summary pattern of the Overview), then one filled card per lens holding its rows and,
-// folded inside the card, its supporting visuals (details[id] is that lens's pre-built markup).
-export function dashboardHtml(doc, details = {}, extra = "") {
-  const cards = briefingCards(doc), by = Object.fromEntries(cards.map((c) => [c.id, c]));
-  const tiles = [];
-  const AREA = { sales: "Sales", production: "Production", fg: "Finished goods", materials: "Materials" };
-  for (const id of ["sales", "production", "fg", "materials"]) if (by[id]?.lead) tiles.push({ id, label: by[id].lead.label, value: by[id].lead.value, area: AREA[id] });
-  for (const r of by.finance?.rows || []) tiles.push({ id: "finance", label: r.label, value: r.value, area: "Finance" });
-  const cell = (t) => `<li class="ps-cell ps-t-${t.id}"><span class="ps-tag">${esc(t.area)}</span><span class="ps-tn">${esc(t.label)}</span><strong class="ps-tv">${esc(t.value)}</strong></li>`;
-  const sum = tiles.length ? `<section class="ps-sum" aria-label="Key figures"><h3 class="ps-sum-t">Key figures</h3><ul class="ps-cells">${tiles.map(cell).join("")}</ul></section>` : "";
-  const dropLead = (r) => /^Leading (territory|product)$/.test(r.label);
-  const card = (c) => {
-    if (!c) return "";
-    const more = details[c.id] ? `<button type="button" class="ps-more" data-act="detail" data-d="${c.id}">Details<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>` : "";
-    const body = c.groups ? groupsHtml(c, "ps") : c.rows?.length ? `<dl class="ps-rows">${c.rows.filter((r) => !dropLead(r)).map((r) => rowHtml(r, "ps")).join("")}</dl>` : "";
-    const lead = c.actionFirst && c.lead ? `<dl class="ps-rows ps-lead"><div><dt>${esc(c.lead.label)}</dt><dd>${esc(c.lead.value)}</dd></div></dl>` : "";
-    return `<section class="ps-card ps-c-${c.id}"><header class="ps-ch"><h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[c.id]}</svg>${esc(c.title)}</h2>${markerHtml(c.marker, "ps-mk")}${more}</header><div class="ps-cb">${c.actionFirst ? `${body}${lead}` : body}${c.note ? `<p class="ps-note">${esc(c.note)}</p>` : ""}${datesHtml(c, "ps-asof")}</div></section>`;
-  };
-  return `${sum}<div class="ps-cards">${["sales", "production", "finance", "fg", "materials"].map((id) => card(by[id])).join("")}${extra}</div>`;
+// ---- The on-screen report (issue #641): a headline band, four area cards and the Materials card, all drawn from the one management view. --------------------
+const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const detailBtn = (id, label = "Details") => `<button type="button" class="ps-more" data-act="detail" data-d="${id}">${esc(label)}${svg(`<path d="M9 6l6 6-6 6"/>`)}</button>`;
+const mgPair = (label, value, warn = false) => (value === null || value === undefined || value === "" ? "" : `<div${warn ? ' class="mg-warn"' : ""}><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`);
+const mgList = (inner) => (inner ? `<dl class="mg-rows">${inner}</dl>` : "");
+const mgCard = (id, title, asOf, more, body) => `<section class="ps-card ps-c-${id}"><header class="ps-ch"><h2>${svg(ICON[id])}${esc(title)}</h2>${asOf ? `<span class="mg-asof">${esc(asOf)}</span>` : ""}${more}</header><div class="ps-cb">${body}</div></section>`;
+const mgNote = (t) => (t ? `<p class="ps-note">${esc(t)}</p>` : "");
+const pct = (x) => `${(Math.max(0, Math.min(1, x)) * 100).toFixed(2)}%`;
+
+function mgSales(s, more) {
+  if (!s.available) return mgCard("sales", "Sales", "", more, mgNote(s.note));
+  const bars = `<ul class="mg-bars">${s.bars.map((b, i) => `<li><span>${esc(b.label)}</span><i><u${i ? ' class="mg-past"' : ""} style="width:${pct(b.share)}"></u></i><b>${esc(b.value)}</b></li>`).join("")}</ul>`;
+  return mgCard("sales", "Sales", "", more, bars + mgList(
+    mgPair(s.toDate?.label, s.toDate ? `${s.toDate.value}${s.toDate.change ? `, ${s.toDate.change.text}` : ""}` : "")
+    + mgPair(s.territory?.label, s.territory?.value)
+    + mgPair("No territory assigned", s.unassigned ? `${s.unassigned.value}${s.unassigned.share ? `, ${s.unassigned.share}` : ""}` : "", true)
+    + mgPair("Leading product", s.product ? `${s.product.label}, ${s.product.value}` : "")) + mgNote(s.evidence));
+}
+function mgProduction(p, more) {
+  if (!p.available) return mgCard("production", "Production", "", more, mgNote("Production figures are not available for this report."));
+  const a = p.active, tot = a?.stages.reduce((x, y) => x + y.n, 0) || 1;
+  const stages = a ? `<p class="mg-line">${esc(fmtInt(a.total))} active batches${a.read ? ` at ${esc(a.read)}` : ""}</p><div class="mg-seg" role="img" aria-label="Active batches by stage">${a.stages.map((x) => `<i class="pb-t-${M.PIPELINE_STYLE[x.state] || "stNot"}" style="width:${pct(x.n / tot)}"></i>`).join("")}</div>`
+    + `<ul class="mg-legend">${a.stages.map((x) => `<li><i class="pb-t-${M.PIPELINE_STYLE[x.state] || "stNot"}"></i>${esc(fmtInt(x.n))} ${esc(x.label.toLowerCase())}</li>`).join("")}</ul>` : mgNote("The active pipeline is not available.");
+  return mgCard("production", "Production", "", more, stages + mgList(mgPair("Packed", p.packed) + mgPair("To finished goods", p.transferred)));
+}
+function mgFg(g, more) {
+  if (!g.available) return mgCard("fg", "Finished goods", "", more, mgNote(g.note));
+  const n = (v) => (v === null ? "not available" : `${fmtInt(v)} SKUs`);
+  return mgCard("fg", "Finished goods", g.asOf, more, `<p class="mg-big">${esc(g.value)}</p>` + mgList(
+    mgPair("Out of stock", g.zero !== null && g.skus !== null ? `${fmtInt(g.zero)} of ${fmtInt(g.skus)} SKUs` : n(g.zero), g.zero > 0)
+    + mgPair("Under 1 month", n(g.below1), g.below1 > 0)
+    + mgPair("Negative stock", g.negative ? n(g.negative) : "", true)
+    + mgPair("Over 6 months", g.high ? `${fmtInt(g.high.skus)} SKUs${g.high.value ? `, ${g.high.value}` : ""}` : "")
+    + mgPair("Critical item", g.critical)));
+}
+function mgFinance(f, more) {
+  if (!f.available) return mgCard("finance", "Finance", "", more, mgNote(f.note));
+  const body = f.groups.map((g) => `<div class="mg-fin"><p><span>${esc(g.kind)}</span><b>${esc(g.total)}</b></p>${g.overShare !== null ? `<div class="mg-seg mg-age" role="img" aria-label="${esc(`${g.share} older than 90 days`)}"><i style="width:${pct(1 - g.overShare)}"></i><i class="mg-old" style="width:${pct(g.overShare)}"></i></div>` : ""}<small>${esc(g.over !== null ? `${g.over}${g.share ? ` (${g.share})` : ""} older than 90 days` : "Age of the balance is not available")}</small></div>`).join("");
+  return mgCard("finance", "Finance", f.asOf, more, body);
+}
+const mgTable = (caption, head, rows) => `<table class="mg-tbl"><thead><tr><th>${esc(caption)}</th>${head.map((h) => `<th class="n">${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
+function mgMaterials(m, more, extra) {
+  const head = (inner) => `<section class="ps-card ps-c-materials mg-mat"><header class="ps-ch"><h2>${svg(ICON.materials)}Materials</h2>${m.dateLabel ? `<span class="mg-asof">${esc(m.dateLabel)}</span>` : ""}${more}</header><div class="ps-cb">${inner}${extra}</div></section>`;
+  const value = m.stockValue ? `<div class="mg-block"><h3>Materials stock value: ${esc(m.stockValue.total)}</h3>${m.stockValue.classes.length ? `<p class="mg-fine">${esc(m.stockValue.classes.map((c) => `${c.label} ${c.value}`).join(" · "))}</p>` : ""}</div>` : `<div class="mg-block"><h3>Materials stock value: not available</h3></div>`;
+  if (m.state === "D") return head(`${m.interimText ? `<p class="mg-interim">${esc(m.interimText)}</p>` : ""}<h3 class="mg-q">${esc(m.headline)}</h3><p class="mg-fine">${esc([m.lastAssessed, m.why].filter(Boolean).join(" "))}</p>${m.stale.map((t) => `<p class="mg-fine">${esc(t)}</p>`).join("")}${value}`);
+  const interim = (m.notices.map((t) => `<p class="mg-fine">${esc(t)}</p>`).join("")) + (m.interimText ? `<p class="mg-interim" role="note">${esc(m.interimText)}</p>` : "") + m.stale.map((t) => `<p class="mg-fine mg-stale">${esc(t)}</p>`).join("");
+  const notAssessed = m.notAssessedCount ? `${fmtInt(m.notAssessedCount)} more not assessed: no usable stock record` : "";
+  if (m.access !== "FULL") {
+    const top = m.rows.slice(0, 6);
+    return head(`<div class="mg-wide">${interim}<h3 class="mg-q">${esc(m.headline)}${m.short.total ? `: ${esc(fmtInt(m.short.rm))} raw, ${esc(fmtInt(m.short.pm))} packing` : ""}</h3>`
+      + (top.length ? mgTable("Most batches short", ["Batches"], top.map((r) => `<tr><th>${esc(r.name)}<span class="mg-sub">${esc(fmtInt(r.batches))} batches</span></th><td class="n">${esc(fmtInt(r.batches))}</td></tr>`)) : "")
+      + `<p class="mg-links">${m.short.total ? detailBtn("materials", `All ${fmtInt(m.short.total)} short`) : ""}${notAssessed ? `<span>${esc(notAssessed)}</span>` : ""}</p>${mgNote(m.note)}${value}</div>`);
+  }
+  const total = m.short.total || 0, cls = { FULL: "mg-full", PART: "mg-part", NONE: "mg-none", NOT_ASSESSED: "mg-na" };
+  const bar = total ? `<div class="mg-seg mg-cov" role="img" aria-label="${esc(m.coverage.map((c) => `${c.n} ${c.label}`).join(", "))}">${m.coverage.filter((c) => c.n > 0).map((c) => `<i class="${cls[c.code]}" style="width:${pct(c.n / total)}"></i>`).join("")}</div><ul class="mg-legend">${m.coverage.map((c) => `<li><i class="${cls[c.code]}"></i>${esc(fmtInt(c.n))} ${esc(c.label)}</li>`).join("")}</ul>` : "";
+  const top = m.notFull.slice(0, 6);
+  const table = top.length ? mgTable("Not fully covered by approved indents", ["Batches", "Short by", "Outstanding indents", "Not covered"], top.map((r) => `<tr><th>${esc(r.name)}<span class="mg-sub">${esc(fmtInt(r.batches))} batches · ${esc(r.uncovered)} not covered</span></th><td class="n">${esc(fmtInt(r.batches))}</td><td class="n">${esc(r.short)}</td><td class="n">${esc(r.indent)}</td><td class="n"><b>${esc(r.uncovered)}</b></td></tr>`)) : mgNote(m.allCovered);
+  const left = `<div class="mg-left">${interim}<h3 class="mg-q">${esc(m.headline)}</h3>${total ? `<p class="mg-fine">Do approved indents cover the shortage? Approval does not confirm ordering or receipt.</p>` : ""}${bar}${table}<p class="mg-links">${m.notFull.length ? detailBtn("materials", `All ${fmtInt(m.notFull.length)} not fully covered`) : ""}${total ? detailBtn("materials", `All ${fmtInt(total)} short`) : ""}${notAssessed ? `<span>${esc(notAssessed)}</span>` : ""}</p></div>`;
+  const v = m.indentValue, fu = m.further;
+  const right = `<div class="mg-right">${v ? `<div class="mg-block"><h3>Outstanding indent value</h3><p class="mg-big">${esc(v.known)}</p><p class="mg-fine">Approved, not recorded as received.${v.olderValue ? ` ${esc(v.older)} was approved over 180 days ago.` : ""}${v.withoutValue ? ` ${esc(fmtInt(v.withoutValue))} of ${esc(fmtInt(v.lines))} lines have no value yet.` : ""}</p></div>` : ""}`
+    + (fu ? (fu.available ? `<div class="mg-block"><h3>Further indents needed for ${esc(fu.month)}</h3><p class="mg-fine">Whole month’s plan, separate from the queue above.${fu.provisional ? " Includes provisional requirements." : ""}</p>${mgList(mgPair("Packing materials", `${fmtInt(fu.pm)} items`) + mgPair("Raw materials", `${fmtInt(fu.rm)} items`) + mgPair(fu.leading ? `Most batches: ${fu.leading.name}` : "", fu.leading?.qty))}</div>` : `<div class="mg-block"><h3>Further indents</h3><p class="mg-fine">${esc(fu.note)}</p></div>`) : "") + value + `</div>`;
+  return head(`<div class="mg-grid">${left}${right}</div>`);
+}
+export function dashboardHtml(doc, details = {}, extra = "", matExtra = "") {
+  const v = managementView(doc), more = (id) => (details[id] ? detailBtn(id) : "");
+  const band = `<section class="mg-band" aria-label="What needs attention">${v.headlines.map((h) => `<div class="mg-h mg-h-${h.id}"><span>${esc(h.label)}</span><b>${esc(h.value)}</b><small>${esc(h.sub)}</small></div>`).join("")}</section>`;
+  const scopes = `<ul class="ps-scopes" aria-label="Dates of the figures">${E.reportScopes(doc).map(([l, x]) => `<li><span>${esc(l)}</span><b>${esc(x)}</b></li>`).join("")}</ul>`;
+  return `${band}${scopes}<div class="ps-cards mg-cards">${mgSales(v.sales, more("sales"))}${mgProduction(v.production, more("production"))}${mgFg(v.fg, more("fg"))}${mgFinance(v.finance, more("finance"))}${mgMaterials(v.materials, more("materials"), matExtra)}${extra}</div>`;
 }
 
+// The shared image (issue #641): the same management view as the screen, cut to what a phone reader needs. No stock tables by class, indent schedules or indent value.
+const igBox = (id, title, asOf, body) => `<section class="ig-box ig-${id}"><header><h2>${esc(title)}</h2>${asOf ? `<span>${esc(asOf)}</span>` : ""}</header>${body}</section>`;
+const igRow = (label, value, warn = false) => (value === null || value === undefined || value === "" ? "" : `<p class="ig-r${warn ? " ig-warn" : ""}"><span>${esc(label)}</span><b>${esc(value)}</b></p>`);
+const igText = (t) => (t ? `<p class="ig-t">${esc(t)}</p>` : "");
+const igChange = (c, against) => (c ? `<p class="ig-t"><b class="${c.p < 0 ? "ig-down" : "ig-up"}">${c.p < 0 ? "▼" : "▲"} ${esc(fmtPct(Math.abs(c.p)))}</b> on ${esc(against)}</p>` : "");
+function igSales(doc, s) {
+  if (!s.available) return igBox("sales", "Sales", "", igText(s.note));
+  const prev = { daily: "the previous day", weekly: "the previous week", monthly: "the previous month" }[doc.kind];
+  return igBox("sales", "Sales", "", `<div class="ig-split"><div><p class="ig-big">${esc(s.value)}</p>${igChange(s.previous, prev)}${igChange(s.lastYear, "last year")}</div>`
+    + `<ul class="mg-bars">${s.bars.map((b, i) => `<li><span>${esc(b.label)}</span><i><u${i ? ' class="mg-past"' : ""} style="width:${pct(b.share)}"></u></i><b>${esc(b.value)}</b></li>`).join("")}</ul></div>`
+    + igRow(s.toDate?.label, s.toDate ? `${s.toDate.value}${s.toDate.change ? `, ${s.toDate.change.text}` : ""}` : "")
+    + igRow("Not assigned to a territory", s.unassigned ? `${s.unassigned.value}${s.unassigned.share ? `, ${s.unassigned.share}` : ""}` : "", true)
+    + (doc.kind === "daily" && s.customers !== null ? igRow("Purchasing customers", fmtInt(s.customers)) : "") + igText(s.evidence));
+}
+function igProduction(doc, p) {
+  if (!p.available) return igBox("production", "Production", "", igText("Production figures are not available for this report."));
+  const a = p.active, tot = a?.stages.reduce((x, y) => x + y.n, 0) || 1;
+  const n = (state) => a?.stages.find((x) => x.state === state)?.n || 0, later = a ? a.total - n("NOT_INITIATED") - n("WIP") : 0;
+  const figures = [p.plan ? `<div><p class="ig-big">${esc(fmtInt(p.plan.commenced))} of ${esc(fmtInt(p.plan.applied))}</p><p class="ig-t">planned batches commenced${p.plan.cutoff ? ` by ${esc(p.plan.cutoff)}` : ""}</p></div>` : "",
+    p.transferred !== "not available" ? `<div><p class="ig-big">${esc(p.transferred.replace(/ packs$/, ""))}</p><p class="ig-t">packs to finished goods</p></div>` : `<div><p class="ig-t"><b>Packs to finished goods: not available.</b> This is not a confirmed zero.</p></div>`].join("");
+  return igBox("production", "Production", a?.read ? `batches ${a.read}` : "", `<div class="ig-split">${figures}</div>` + (a ? `<div class="mg-seg">${a.stages.map((x) => `<i class="pb-t-${M.PIPELINE_STYLE[x.state] || "stNot"}" style="width:${pct(x.n / tot)}"></i>`).join("")}</div>`
+    + `<p class="ig-stages"><span><b>${esc(fmtInt(a.total))}</b> active now:</span><span>${esc(fmtInt(n("NOT_INITIATED")))} not started</span><span>${esc(fmtInt(n("WIP")))} in process</span><span>${esc(fmtInt(later))} bulk or packed</span></p>` : igText("The active pipeline is not available.")));
+}
+function igMaterials(doc, m) {
+  const value = igRow("Materials stock value", m.stockValue ? m.stockValue.total : "not available");
+  if (m.state === "D") return igBox("materials", "Materials", m.dateLabel, `${m.interimText ? `<p class="mg-interim">${esc(m.interimText)}</p>` : ""}<p class="ig-h">${esc(m.headline)}</p>${igText([m.lastAssessed, m.why].filter(Boolean).join(" "))}${value}${m.stale.map(igText).join("")}`);
+  const total = m.short.total, full = m.access === "FULL", cls = { FULL: "mg-full", PART: "mg-part", NONE: "mg-none", NOT_ASSESSED: "mg-na" }, short = { FULL: "fully", PART: "partly", NONE: "no approved indent", NOT_ASSESSED: "not assessed" };
+  const head = `${m.interimText ? `<p class="mg-interim">${esc(m.interimText)}</p>` : ""}<div class="ig-count"><b>${esc(fmtInt(total))}</b><p>${total === 1 ? "material" : "materials"} short for the batch queue${full ? "." : `: ${esc(fmtInt(m.short.rm))} raw, ${esc(fmtInt(m.short.pm))} packing`}${full && total ? "<br>Are they covered by approved indents?" : ""}</p></div>`;
+  const bar = full && total ? `<div class="mg-seg mg-cov">${m.coverage.filter((c) => c.n > 0).map((c) => `<i class="${cls[c.code]}" style="width:${pct(c.n / total)}"></i>`).join("")}</div><ul class="mg-legend ig-legend">${m.coverage.map((c) => `<li><i class="${cls[c.code]}"></i>${esc(fmtInt(c.n))} ${short[c.code]}</li>`).join("")}</ul>` : "";
+  const list = (full ? m.notFull : m.rows).slice(0, doc.kind === "daily" ? 3 : 5);
+  const table = list.length ? `<table class="mg-tbl ig-tbl"><thead><tr><th>${full ? "Not fully covered by indents" : "Most batches short"}</th><th class="n">Batches</th>${full ? '<th class="n">Not covered</th>' : ""}</tr></thead><tbody>${list.map((r) => `<tr><th>${esc(r.name)}</th><td class="n">${esc(fmtInt(r.batches))}</td>${full ? `<td class="n">${esc(r.uncovered)}</td>` : ""}</tr>`).join("")}</tbody></table>` : igText(m.allCovered);
+  return igBox("materials", "Materials", m.dateLabel, head + bar + table + (m.notAssessedCount ? igRow("Not assessed: no usable stock record", `${fmtInt(m.notAssessedCount)} ${m.notAssessedCount === 1 ? "material" : "materials"}`) : "") + value + m.stale.map(igText).join(""));
+}
+function igFg(g) {
+  if (!g.available) return igBox("fg", "Finished goods", "", igText(g.note));
+  const sk = (v) => (v === null ? "not available" : `${fmtInt(v)} SKUs`);
+  return igBox("fg", "Finished goods", g.asOf, `<p class="ig-big">${esc(g.value)}</p>` + igRow("Out of stock", sk(g.zero), g.zero > 0) + igRow("Under 1 month", sk(g.below1), g.below1 > 0) + igRow("Over 6 months", g.high ? g.high.value || sk(g.high.skus) : ""));
+}
+function igFinance(f) {
+  if (!f.available) return igBox("finance", "Finance", "", igText(f.note));
+  return igBox("finance", "Finance", f.asOf, f.groups.map((g) => `<div class="ig-fin">${igRow(g.kind, g.total)}${igRow("older than 90 days", g.share || "not available", !!g.share)}</div>`).join(""));
+}
 // The briefing as one self-contained block.
-export function briefingHtml(doc, { header = true, footer = true, cls = "", exporter = null } = {}) {
-  const cards = infographicCards(doc), by = Object.fromEntries(cards.map((c) => [c.id, c]));
-  const head = header ? `<header class="pb-head"><span class="pb-org">${esc(ORG_NAME)}</span><h1>${esc(KINDS[doc.kind].title)}</h1><p>${esc(briefingDate(doc))}</p></header>` : "";
-  // An exported image carries the verified exporter and the export time; the on-screen briefing keeps the report's own preparation time.
-  const foot = footer ? `<footer class="pb-foot">${exporter ? esc(footerText(exporter)) : `Prepared ${esc(fmtInstant(doc.generated_at))}`}</footer>` : "";
-  return `<div class="pr-card pr-brief ${cls}" data-card="infographic">${head}${["sales", "production", "fg", "materials", "finance"].map((id) => (by[id] ? cardHtml(by[id]) : "")).join("")}${foot}</div>`;
+export function briefingHtml(doc, { header = true, footer = true, cls = "", exportedAt = null } = {}) {
+  const v = managementView(doc);
+  const head = header ? `<header class="ig-head ig-head-${esc(doc.kind)}"><span>${esc(ORG_NAME)}</span><h1>${esc(KINDS[doc.kind].title)}</h1><p>${esc(briefingDate(doc))}</p></header>` : "";
+  // An exported image carries the export time only; the on-screen briefing keeps the report's own preparation time.
+  const foot = footer ? `<footer class="pb-foot">${exportedAt ? esc(footerText(exportedAt)) : `Prepared ${esc(fmtInstant(doc.generated_at))}`}</footer>` : "";
+  const note = v.materials.state === "ASSESSED" ? `<p class="ig-note">${v.materials.access === "FULL" ? "Indent approval does not confirm ordering or receipt." : "Shortages are by recorded stock, not a physical count."}</p>` : "";
+  return `<div class="pr-card pr-brief pb-ig ig641 ${cls}" data-card="infographic">${head}${igSales(doc, v.sales)}${igProduction(doc, v.production)}${igMaterials(doc, v.materials)}<div class="ig-two">${igFg(v.fg)}${igFinance(v.finance)}</div>${note}${foot}</div>`;
 }
 
 // ---- Narrative for the PDF dossier: plain sentences built only from the figures the server returned ------------------------------------
@@ -408,7 +508,7 @@ export function narrative(doc) {
       s += ev.status === "OK" ? ` Independent planning evidence for these batches: ${E.evidenceHeadline(ev)} ${E.evidenceDates(ev)}` : ` ${E.evidenceUnavailable(ev)}`;
     }
     if (pw.activity) {
-      const b = [pw.activity.receipts.length ? `${pw.activity.receipts.map((r) => `${fmtQty(r.qty)} ${uom(r.uom)}`).join(", ")} of bulk was received` : pw.activity.state === "UNAVAILABLE" ? "bulk receipt is not available for this period" : "no bulk receipt was recorded"];
+      const b = [pw.activity.receipts.length ? `${pw.activity.receipts.map((r) => `${fmtQty(r.qty)} ${uom(r.uom)}`).join(", ")} of bulk was received` : pw.activity.state === "UNAVAILABLE" ? `bulk receipt, packing and transfer activity is ${M.notYet(pw.activity)}; this is not a confirmed zero` : "no bulk receipt was recorded"];
       if (pw.activity.filled != null) b.push(`${fmtInt(pw.activity.filled)} units were packed`);
       if (pw.activity.transferred != null) b.push(`${fmtInt(pw.activity.transferred)} units were transferred to finished goods`);
       s += ` Recorded during ${periodWord[k]}, separately from that position: ${b.join(", ")}.`;

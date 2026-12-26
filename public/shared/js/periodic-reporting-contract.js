@@ -16,9 +16,6 @@ export const KINDS = Object.freeze({
 export const KIND_IDS = Object.freeze(Object.keys(KINDS));
 export const isKind = (k) => Object.prototype.hasOwnProperty.call(KINDS, k);
 
-// Typical server generation time (owner measurement, seconds). Shown as guidance text only — never as a progress percentage.
-export const TYPICAL_GENERATION_SECONDS = Object.freeze({ daily: 4.8, weekly: 6.2, monthly: 11.5, wip: null });
-export const SERVER_GENERATION_BUDGET_MS = 30000;
 export const GENERATION_CLIENT_TIMEOUT_MS = 45000; // 30 s server budget + network overhead
 export const READ_TIMEOUT_MS = 20000;
 
@@ -71,16 +68,6 @@ export function periodProblem(kind, end, now = new Date()) {
 // The inclusive start of the period ending `end`.
 export const periodStart = (kind, end) => (kind === "daily" ? end : kind === "weekly" ? addDays(end, -6) : monthStart(end));
 
-// Most recent `n` selectable period ends, newest first.
-export function recentEnds(kind, n = 12, now = new Date()) {
-  const out = [];
-  let e = defaultEnd(kind, now);
-  for (let i = 0; i < n; i++) {
-    out.push(e);
-    e = kind === "daily" ? addDays(e, -1) : kind === "weekly" ? addDays(e, -7) : prevMonthEnd(e);
-  }
-  return out;
-}
 // Snap any date to the nearest valid period end at or before it (for the archive date picker).
 export function snapEnd(kind, anyDate, now = new Date()) {
   if (!isIsoDate(anyDate)) return defaultEnd(kind, now);
@@ -123,20 +110,7 @@ export function sectionKeys(kind) {
   if (kind === "monthly") return [...BASE, "sales_fytd", "production_prior_year", "production_fytd", "production_prior_fytd", "kyc", "production_value", "profitability"];
   return [...BASE];
 }
-// The three integrations the owner has designated as planned. A server COMING_SOON is honoured wherever it appears.
-export const PLANNED_KEYS = Object.freeze(["collections", "payments", "profitability"]);
 
-// Chapters group sections for on-demand loading and for composition. Order is the reading order.
-export const CHAPTERS = Object.freeze([
-  { id: "headline", title: "Headlines", sections: ["sales", "production_summary", "production_previous", "production_prior_year", "sales_daily", "production_daily"] },
-  { id: "sales", title: "Sales", sections: ["sales_mtd", "sales_fytd", "sales_territory", "sales_products", "sales_skus", "sales_comparison", "sales_coverage", "sales_refresh"] },
-  { id: "production", title: "Production", sections: ["production_fytd", "production_prior_fytd", "manufacturing", "filling_packing", "production_exceptions", "production_value"] },
-  { id: "plan", title: "Plan and pipeline", sections: ["plan_attainment", "pipeline"] },
-  { id: "constraints", title: "Manufacturing constraints", sections: ["material_shortages"] },
-  { id: "position", title: "Finance, materials and stock", sections: ["finance", "materials", "finished_goods", "procurement", "kyc", "collections", "payments", "profitability"] },
-  { id: "alerts", title: "Management alerts", sections: ["alerts"] },
-]);
-export const chapterOf = (key) => (CHAPTERS.find((c) => c.sections.includes(key)) || {}).id || "headline";
 export const SECTION_LABELS = Object.freeze({
   sales: "Sales — period", sales_mtd: "Sales — month to date", sales_fytd: "Sales — financial year to date", sales_daily: "Sales — daily",
   sales_territory: "Sales — territory", sales_products: "Sales — products", sales_skus: "Sales — SKUs", sales_coverage: "Sales — coverage",
@@ -300,41 +274,12 @@ export const fmtToken = (token, dp = 2) => groupIndian(roundToken(token, dp));
 const hasV = (v) => v !== null && v !== undefined && v !== "" && !Number.isNaN(Number(v));
 export const num = (v) => (hasV(v) ? Number(v) : null);
 export function fmtInt(v) { return hasV(v) ? Math.round(Number(v)).toLocaleString("en-IN") : "—"; }
-export function fmtDec(v, dp = 1) { return hasV(v) ? Number(v).toLocaleString("en-IN", { minimumFractionDigits: dp, maximumFractionDigits: dp }) : "—"; }
 export function fmtQty(v) { if (!hasV(v)) return "—"; const x = Number(v); return x.toLocaleString("en-IN", { maximumFractionDigits: Math.abs(x) >= 1000 ? 0 : Math.abs(x) >= 100 ? 1 : 2 }); }
 // Package counts are counts of packs, never weight or volume. Signed (a net return keeps its minus sign); null is "no observation" and is never shown as zero.
 export function fmtPkg(v) { if (!hasV(v)) return "—"; const x = Number(v); return `${x < 0 ? "−" : ""}${Math.abs(x).toLocaleString("en-IN", { maximumFractionDigits: Number.isInteger(x) ? 0 : 2 })}`; }
 export function fmtPct(v, dp = 1) { return hasV(v) ? `${Number(v).toLocaleString("en-IN", { minimumFractionDigits: dp, maximumFractionDigits: dp })}%` : "—"; }
-// Compact Indian money: ₹1.23 Cr / ₹4.5 L / ₹12,345. Presentation only; the exact amount is always in the annexure.
-export function fmtInr(v, { compact = true } = {}) {
-  if (!hasV(v)) return "—";
-  const x = Number(v), a = Math.abs(x), s = x < 0 ? "−" : "";
-  if (!compact || a < 100000) return `${s}₹${a.toLocaleString("en-IN", { maximumFractionDigits: a < 1000 ? 2 : 0 })}`;
-  if (a < 10000000) return `${s}₹${(a / 100000).toLocaleString("en-IN", { maximumFractionDigits: 2 })} L`;
-  return `${s}₹${(a / 10000000).toLocaleString("en-IN", { maximumFractionDigits: 2 })} Cr`;
-}
 export const fmtInrFull = (v) => (hasV(v) ? `${Number(v) < 0 ? "−" : ""}₹${Math.abs(Number(v)).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—");
 
-// ---- frozen paging validation -------------------------------------------------------------------------------------------------------
-// Pages are accepted strictly in order. Only page_more controls continuation. When page_total is supplied the cumulative row count
-// must equal it exactly once page_more is false; a mismatch rejects the export (never a silent truncation).
-export function validatePagedRows(pages) {
-  let rows = 0, total = null;
-  for (let i = 0; i < pages.length; i++) {
-    const p = pages[i];
-    const r = p?.data?.rows;
-    if (!Array.isArray(r)) return { ok: false, reason: "page without rows" };
-    if (Number(p.offset) !== rows) return { ok: false, reason: `page ${i + 1} offset ${p.offset} does not follow ${rows} rows` };
-    rows += r.length;
-    if (p.page_total !== null && p.page_total !== undefined) { if (total !== null && total !== p.page_total) return { ok: false, reason: "page_total changed between pages" }; total = Number(p.page_total); }
-    const last = i === pages.length - 1;
-    if (p.page_more === true && last) return { ok: false, reason: "pages end while page_more is true" };
-    if (p.page_more !== true && !last) return { ok: false, reason: "page_more false before the last page" };
-    if (p.page_more === true && r.length === 0) return { ok: false, reason: "empty page with page_more true" };
-  }
-  if (total !== null && rows !== total) return { ok: false, reason: `received ${rows} rows but page_total is ${total}` };
-  return { ok: true, rows, total };
-}
 
 // FNV-1a over canonical JSON text — a cheap fingerprint to show two frozen reads of the same snapshot are identical.
 export function fingerprint(text) {

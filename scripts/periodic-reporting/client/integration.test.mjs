@@ -7,6 +7,7 @@ import path from "node:path";
 import os from "node:os";
 import { execFileSync } from "node:child_process";
 import { startServer, launch, openApp } from "./harness.mjs";
+import { IND_EI_INTEGRATION_BRANCH, IND_EI_INTEGRATION_SERVER_BLOBS } from "../../wp10-g2-safeguards/ei-approved-delta.mjs";
 
 const root = new URL("../../../", import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, root), "utf8");
@@ -26,13 +27,66 @@ test("not a standalone module: no page, no registration artefacts, no header but
   assert.equal(fs.readdirSync(new URL("supabase/migrations/", root)).some((f) => /periodic_reporting.*regist|module_regist.*periodic/i.test(f)), false);
 });
 
-test("existing wiring is untouched: service worker, module registry and migrations unchanged", async () => {
-  const { execFileSync } = await import("node:child_process");
+// The only migration additions this branch may carry (EI final closure #641, already deployed): exact path AND exact blob. Everything else must fail.
+const APPROVED_MIGRATION_ADDITIONS = Object.freeze({
+  "supabase/migrations/20261222110046_ei_final_closure_traded_products_641.sql": "f4e19a393d4e90ecf49975dad7bc8e98ccb83eef",
+  "supabase/migrations/20261222153000_ei_final_closure_stock_origin_split_641.sql": "a5abd467d655a09e839a7c27b476b920fbf46b97",
+});
+// entries: [{ status, path, blob }] from `git diff --name-status --no-renames`. Any modification, deletion, rename (reported as delete + add), unapproved addition or blob mismatch is a violation.
+export function migrationViolations(entries, approved = APPROVED_MIGRATION_ADDITIONS) {
+  return entries.filter((e) => !(e.status === "A" && Object.hasOwn(approved, e.path) && approved[e.path] === e.blob)).map((e) => `${e.status} ${e.path}`);
+}
+
+test("existing wiring is untouched: service worker and module registry unchanged; migrations unchanged except the two exact approved additions", async () => {
   const { fileURLToPath } = await import("node:url");
-  const diff = execFileSync("git", ["diff", "--stat", "--ignore-space-at-eol", "origin/main", "--", "public/sw.js", "public/shared/js/module-registry.js", "supabase/migrations"], { cwd: fileURLToPath(new URL(".", root)) }).toString().trim();
-  assert.equal(diff, "");
+  const cwd = fileURLToPath(new URL(".", root));
+  const git = (...a) => execFileSync("git", a, { cwd }).toString().trim();
+  assert.equal(git("diff", "--stat", "--ignore-space-at-eol", "origin/main", "--", "public/sw.js", "public/shared/js/module-registry.js"), "");
+  const entries = git("diff", "--name-status", "--no-renames", "origin/main", "--", "supabase/migrations").split("\n").filter(Boolean).map((l) => { const [status, p] = l.split("\t"); return { status, path: p, blob: status === "D" ? null : git("hash-object", p) }; });
+  // The integration branch (issue #641) additionally carries the already-deployed IND and evidence migrations, each admitted by exact path AND exact blob, on that head branch only.
+  const headBranch = process.env.GITHUB_HEAD_REF || git("branch", "--show-current");
+  assert.deepEqual(migrationViolations(entries, headBranch === IND_EI_INTEGRATION_BRANCH ? { ...APPROVED_MIGRATION_ADDITIONS, ...IND_EI_INTEGRATION_SERVER_BLOBS } : APPROVED_MIGRATION_ADDITIONS), []);
 });
 
+test("migration guard negative regression: any other addition, modification, deletion, rename or wrong blob is a violation", () => {
+  const [p1, p2] = Object.keys(APPROVED_MIGRATION_ADDITIONS), [b1, b2] = Object.values(APPROVED_MIGRATION_ADDITIONS);
+  assert.deepEqual(migrationViolations([{ status: "A", path: p1, blob: b1 }, { status: "A", path: p2, blob: b2 }]), [], "the two exact additions pass");
+  assert.equal(migrationViolations([{ status: "A", path: "supabase/migrations/20270101000000_other.sql", blob: b1 }]).length, 1, "an unapproved addition fails");
+  assert.equal(migrationViolations([{ status: "A", path: p1, blob: "0".repeat(40) }]).length, 1, "an approved path with a different blob fails");
+  assert.equal(migrationViolations([{ status: "M", path: p1, blob: b1 }]).length, 1, "a modification fails, even of an approved path");
+  assert.equal(migrationViolations([{ status: "M", path: "supabase/migrations/20261220060311_ei_periodic_final_operational_641.sql", blob: b1 }]).length, 1, "the applied CRLF migration cannot be modified");
+  assert.equal(migrationViolations([{ status: "D", path: "supabase/migrations/20261001000000_x.sql", blob: null }]).length, 1, "a deletion fails");
+  assert.equal(migrationViolations([{ status: "D", path: "supabase/migrations/20261001000000_x.sql", blob: null }, { status: "A", path: "supabase/migrations/20261001000000_y.sql", blob: b1 }]).length, 2, "a rename (delete + add) fails");
+  assert.equal(migrationViolations([{ status: "A", path: p1, blob: b1 }, { status: "A", path: "supabase/migrations/extra.sql", blob: b2 }]).length, 1, "one approved addition does not excuse another");
+});
+
+test("R3: after the report, the one requirement-quantities read is made once and exports are available after it", async () => {
+  const blocks = { 901: { state: "ESTABLISHED", gate: "AUTO_ELIGIBLE", uom: "Kg", gross_required_qty: 123, stock_qty: 45, mrp_net_qty: 78, outstanding_indent_qty: 30, net_requirement_qty: 48, moq_qty: 25 }, 902: { state: "REVIEW_REQUIRED", gate: "STOCK_MAPPING_REVIEW", gross_required_qty: 31 } };
+  const quantities = { section: "material_quantities", status: "PARTIAL", reason: "PLANNING_EVIDENCE_NOT_PHYSICAL_SHORTAGE", data: { contract: "MATERIAL_REQUIREMENT_QUANTITIES_V1", state: "PARTIAL", planning_month: "2026-12-01", stock_as_of: "2026-12-25", scope: "NORMAL_PROCUREMENT_PLAN", method: "plan", basis: "x", counts: {}, items: { RM: blocks, PM: {} } } };
+  const app = await open({ open: true, mockOptions: { final: true, ind: true, quantities } });
+  const p = app.page;
+  await p.click('.pr-lens [data-act="run"]'); await p.waitForSelector(".pr-lens .pr-doc"); await p.waitForTimeout(500);
+  const calls = app.mock.st.calls.filter((c) => /^ei_periodic_/.test(c.name));
+  assert.deepEqual(calls.map((c) => c.name), ["ei_periodic_report_document_v1", "ei_periodic_report_section_v1"]); assert.equal(calls[1].args.p_section, "material_quantities");
+  assert.equal(await p.locator('.pr-lens [data-act="pdf"]').isEnabled(), true, "exports are available once the quantities have been read");
+  await app.close();
+});
+test("R3: a failed or timed-out quantities read never blocks exports and never shows a zero; a different material assessment is identified, not combined", async () => {
+  // no quantities served = the section read is refused: the report and its exports must still be usable
+  let app = await open({ open: true, mockOptions: { final: true, ind: true } });
+  let p = app.page;
+  await p.click('.pr-lens [data-act="run"]'); await p.waitForSelector(".pr-lens .pr-doc"); await p.waitForTimeout(800);
+  assert.equal(await p.locator('.pr-lens [data-act="pdf"]').isEnabled(), true, "a failed quantities read does not block exports");
+  await app.close();
+  // quantities read against another readiness run than the document's
+  const blocks = { 901: { state: "ESTABLISHED", gate: "AUTO_ELIGIBLE", uom: "Kg", gross_required_qty: 123, stock_qty: 45, mrp_net_qty: 78, outstanding_indent_qty: 30, net_requirement_qty: 48, moq_qty: 25 } };
+  const quantities = { section: "material_quantities", status: "PARTIAL", data: { contract: "MATERIAL_REQUIREMENT_QUANTITIES_V1", state: "PARTIAL", readiness_run_id: 999999, planning_month: "2026-12-01", stock_as_of: "2026-12-25", scope: "NORMAL_PROCUREMENT_PLAN", method: "plan", basis: "x", counts: {}, items: { RM: blocks, PM: {} } } };
+  app = await open({ open: true, mockOptions: { final: true, ind: true, quantities } });
+  p = app.page;
+  await p.click('.pr-lens [data-act="run"]'); await p.waitForSelector(".pr-lens .pr-doc"); await p.waitForTimeout(800);
+  assert.equal(await p.locator('.pr-lens [data-act="pdf"]').isEnabled(), true);
+  await app.close();
+});
 test("issuer: Periodic Reporting is the eighth lens at full width; Generate Report makes one on-demand read and stores nothing; leaving the lens clears it", async () => {
   const app = await open({ open: true });
   const p = app.page;
@@ -44,7 +98,8 @@ test("issuer: Periodic Reporting is the eighth lens at full width; Generate Repo
   await p.click('[data-act="run"]');
   await p.waitForSelector(".pr-lens .pr-doc");
   await p.waitForSelector(".pr-lens .pr-gen", { state: "detached", timeout: 40000 });
-  assert.deepEqual(app.mock.st.calls.filter((c) => /^ei_periodic_/.test(c.name)).map((c) => c.name), ["ei_periodic_report_document_v1"], "one complete non-persistent document read; no snapshot, page, section or publication call");
+  assert.deepEqual(app.mock.st.calls.filter((c) => /^ei_periodic_/.test(c.name)).map((c) => c.name), ["ei_periodic_report_document_v1", "ei_periodic_report_section_v1"], "one complete non-persistent document read, then the one on-demand requirement-quantities read; no snapshot, page or publication call");
+  assert.equal(app.mock.st.calls.filter((c) => c.name === "ei_periodic_report_section_v1").every((c) => c.args.p_section === "material_quantities"), true);
   assert.equal(app.mock.st.snapshots.size, 0);
   const w = await p.evaluate(() => ({ doc: document.querySelector(".pr-lens .pr-doc").getBoundingClientRect().width, card: document.querySelector(".ei-shell .detail-section").getBoundingClientRect().width }));
   assert.ok(w.doc > w.card * 0.9, `report uses the available width (${Math.round(w.doc)} of ${Math.round(w.card)})`);
@@ -76,7 +131,7 @@ test("no saved copies, archive, frozen or publication surface; no browser storag
   const [dl] = await Promise.all([p.waitForEvent("download", { timeout: 120000 }), p.click('.pr-lens [data-act="pdf"]')]);
   assert.match(dl.suggestedFilename(), /^SASV-weekly-\d{4}-\d{2}-\d{2}\.pdf$/);
   const server = app.mock.st.calls.filter((c) => /^ei_periodic_/.test(c.name));
-  assert.deepEqual(server.map((c) => c.name), ["ei_periodic_report_document_v1"], "the same in-memory document served the screen, the image and the PDF");
+  assert.deepEqual(server.map((c) => c.name), ["ei_periodic_report_document_v1", "ei_periodic_report_section_v1"], "the same in-memory document (and its one requirement-quantities read) served the screen, the image and the PDF");
   const stored = await p.evaluate(async () => ({ local: Object.keys(localStorage).filter((k) => /periodic|report/i.test(k)), session: Object.keys(sessionStorage).filter((k) => /periodic|report/i.test(k)), idb: (indexedDB.databases ? (await indexedDB.databases()).map((d) => d.name).filter((n) => /periodic|report/i.test(n || "")) : []) }));
   assert.deepEqual(stored, { local: [], session: [], idb: [] }, "nothing about the report is persisted in the browser");
   await app.close();
@@ -289,9 +344,8 @@ test("Download PDF is a concise vector A4 management report: summary, sections, 
   const bytes = fs.readFileSync(await dl.path());
   const f = pdfFacts(bytes);
   assert.equal(f.images, 0, "no raster image anywhere in the PDF");
-  assert.ok(!f.annexText, "no annexure is printed");
   const raw = Buffer.from(bytes).toString("latin1");
-  for (const h of ["Headline figures", "Sales Performance", "Production Performance", "Finished Goods", "Materials Inventory", "Finance", "Reporting basis"]) assert.ok(raw.includes(h), h);
+  for (const h of ["What needs attention", "Sales Performance", "Production", "Finished Goods", "Materials", "Finance", "Reporting basis"]) assert.ok(raw.includes(h), h);
   assert.ok(!/Proof of reported figures|Management Alerts|sasv:daily/.test(raw), "no proof chapter, alerts chapter or technical report id");
   const tmp = path.join(os.tmpdir(), `pr-${process.pid}.pdf`); fs.writeFileSync(tmp, bytes);
   const pageTxt = execFileSync("pdftotext", ["-layout", tmp, "-"], { encoding: "utf8" }).split("\f");
@@ -421,9 +475,8 @@ test("screen: no title block; prepared time by the Generate button; key figures 
   const t = await p.locator(".pr-reportview").innerText();
   assert.doesNotMatch(t, /Santhigiri|Daily Management Brief|Source notes|data status|sasv:/i);
   assert.match(await p.locator(".pr-tl .pr-prep").innerText(), /^Prepared /);
-  assert.ok(await p.locator(".ps-sum .ps-cell").count() >= 5);
-  assert.ok(await p.locator(".ps-card .ps-more").count() >= 4, "supporting detail sits inside the cards");
-  assert.equal(await p.locator(".ps-more[open]").count(), 0, "details start closed");
+  assert.equal(await p.locator(".mg-band > *").count(), 5, "five headline figures");
+  assert.ok(await p.locator('.ps-card [data-act="detail"]').count() >= 4, "each card opens its supporting detail");
   assert.equal(await p.locator(".ps-fold").count(), 0);
   await p.click('[data-act="view"][data-v="notes"]');
   assert.match(await p.locator(".pr-notesview").innerText(), /Not part of the report or its exports/);

@@ -1,18 +1,50 @@
 // Periodic Management Reporting — authenticated RPC layer.
-// Only deployed ei_periodic_* read RPCs (context, section, on-demand document) and ei_capabilities are called, always with the signed-in user's session.
+// Only deployed ei_periodic_* read RPCs (context, section, on-demand document), ei_capabilities and the two deployed material-readiness RPCs
+// (ei_material_readiness_status_v1: a 2.7 KB read; ei_material_readiness_request_refresh_v1: only when the reader asks for it) are called, always with the signed-in user's session.
 // No service credential exists here. Nothing is created, stored or published on the server.
-import { GENERATION_CLIENT_TIMEOUT_MS as DOCUMENT_CLIENT_TIMEOUT_MS, READ_TIMEOUT_MS, classifyError, parseLossless, DecimalToken } from "./periodic-reporting-contract.js?v=20261222-pr26";
+import { GENERATION_CLIENT_TIMEOUT_MS as DOCUMENT_CLIENT_TIMEOUT_MS, READ_TIMEOUT_MS, classifyError, parseLossless, DecimalToken } from "./periodic-reporting-contract.js?v=20261226-pr36";
+
+// R3 payload compaction (DEFAULTS_V1): the server sends each repeated row value once as a default and only the differing values per row. This restores the exact original rows,
+// once, where the response is received, so every consumer (screen, detail, briefing, PDF, infographic, exports) reads ordinary rows. Nothing is dropped; a block that is not in the
+// documented form is refused whole rather than guessed.
+const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
+function restoreRow(row, d) {
+  if (!isObj(row) || !isObj(d)) throw new Error("compacted row malformed");
+  const out = { ...(isObj(d.p) ? d.p : {}), ...row };
+  for (const [k, child] of Object.entries(isObj(d.n) ? d.n : {})) out[k] = restoreRow(isObj(row[k]) ? row[k] : {}, child);
+  return out;
+}
+function restoreRows(holder) {
+  if (!isObj(holder) || holder.rows_encoding === undefined) return holder;
+  if (holder.rows_encoding !== "DEFAULTS_V1" || !Array.isArray(holder.rows) || !isObj(holder.row_defaults)) throw Object.assign(new Error("The report rows were in an unknown compact form."), { code: "BAD_ENCODING" });
+  const { row_defaults: d, rows_encoding: _e, rows, ...rest } = holder;
+  return { ...rest, rows: rows.map((r) => restoreRow(r, d)) };
+}
+export function expandSectionData(data) {
+  if (!isObj(data)) return data;
+  let out = restoreRows(data);
+  for (const k of ["blocker_evidence", "independent_material_evidence"]) if (isObj(out[k]) && out[k].rows_encoding !== undefined) out = { ...out, [k]: restoreRows(out[k]) };
+  return out;
+}
+export function expandSection(sec) { return isObj(sec) && isObj(sec.data) ? { ...sec, data: expandSectionData(sec.data) } : sec; }
+export function expandDocument(doc) {
+  if (!isObj(doc) || !isObj(doc.sections)) return doc;
+  const sections = {};
+  for (const [k, v] of Object.entries(doc.sections)) sections[k] = expandSection(v);
+  return { ...doc, sections };
+}
 
 export class ReportError extends Error {
   constructor(info, cause) { super(info.message); this.name = "ReportError"; Object.assign(this, info); this.cause = cause; }
 }
 
+// This client restores DEFAULTS_V1 rows, so it asks for them with X-Report-Encoding. A caller without the header (older cached clients, Electron installations, scripts) is served the original representation.
 // transport({ name, args, token, signal, lossless }) -> { status, text }  (injectable for tests)
 export function browserTransport({ url, key }) {
   return async ({ name, args, token, signal }) => {
     const res = await fetch(`${url}/rest/v1/rpc/${name}`, {
       method: "POST", signal,
-      headers: { apikey: key, Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json", "Content-Profile": "public", "Accept-Profile": "public" },
+      headers: { apikey: key, Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json", "Content-Profile": "public", "Accept-Profile": "public", "X-Report-Encoding": "defaults-v1" },
       body: JSON.stringify(args || {}),
     });
     return { status: res.status, text: await res.text() };
@@ -54,7 +86,9 @@ export function createReportApi({ getToken, transport, now = () => Date.now() })
   }
 
   const context = (kind, end, o) => call("ei_periodic_report_context_v1", { p_kind: kind, p_end: end }, o);
-  const section = (kind, end, key, limit = 50, offset = 0, o = {}) => call("ei_periodic_report_section_v1", { p_kind: kind, p_end: end, p_section: key, p_limit: limit, p_offset: offset }, { ...o, lossless: kind === "wip" });
+  const section = async (kind, end, key, limit = 50, offset = 0, o = {}) => { const r = await call("ei_periodic_report_section_v1", { p_kind: kind, p_end: end, p_section: key, p_limit: limit, p_offset: offset }, { ...o, lossless: kind === "wip" }); return { ...r, data: expandSection(r.data) }; };
+  // The requirement quantities (R3): one on-demand read after the report, from the procurement planner; never part of the document so the document keeps its time budget.
+  const materialQuantities = (kind, end, o) => section(kind, end, "material_quantities", 200, 0, o);
   // On-demand complete read of one section: pages of 200 rows until the server says there are no more. Nothing is stored on the server.
   // A section is accepted only when the rows received equal the server's total; otherwise the read is rejected, never silently shortened.
   async function sectionAll(kind, end, key, { signal, pageSize = 200 } = {}) {
@@ -82,9 +116,12 @@ export function createReportApi({ getToken, transport, now = () => Date.now() })
     if (kind === "wip") args.p_stages = cleanStages(stages || STAGE_TOKENS);
     else if (stages !== undefined) throw Object.assign(new Error("Stages apply only to the manufacturing statement."), { code: "22023" });
     const { data, ms, bytes } = await call("ei_periodic_report_document_v1", args, { timeoutMs: DOCUMENT_CLIENT_TIMEOUT_MS, lossless: kind === "wip", signal });
-    return { doc: withoutOverdueAlerts(data), ms, bytes };
+    return { doc: withoutOverdueAlerts(expandDocument(data)), ms, bytes };
   }
-  return { call, context, section, sectionAll, document };
+  // The material evidence's own status (small, cheap): lets a reader re-check readiness without reading the report again. The request is an explicit user action; the server rate-limits it.
+  const readiness = (o) => call("ei_material_readiness_status_v1", {}, o);
+  const requestRefresh = (reason = "REPORT_READER_REQUEST", o) => call("ei_material_readiness_request_refresh_v1", { p_reason: reason }, o);
+  return { call, context, section, sectionAll, document, readiness, requestRefresh, materialQuantities };
 }
 
 // Build the live transport/token pair from the shared Supabase client.

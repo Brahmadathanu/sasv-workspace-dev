@@ -77,7 +77,7 @@ test("the stage and a continuous serial number stand on every row; subtotals fol
 
 test("batch numbers keep leading zeros on screen, in the PDF and in the CSV", async () => {
   const doc = await get(), html = ST.statementHtml(doc, ALL);
-  assert.match(html, /<td>007<\/td>/); assert.match(pdfOf(ST.statementPdf(doc, ALL, { exporter: { name: "A. Person", at: new Date() } })), /\b007\b/);
+  assert.match(html, /<td>007<\/td>/); assert.match(pdfOf(ST.statementPdf(doc, ALL, { exportedAt: new Date() })), /\b007\b/);
   assert.ok(csvOf(doc).some((l) => l.split(",")[3] === "007"));
 });
 

@@ -14,7 +14,7 @@
   const SEQ = [];
   for (const [k, c] of [["daily", "D"], ["weekly", "W"], ["monthly", "M"]]) { for (let i = 1; i <= 4; i++) SEQ.push({ id: `${c}-F${i}`, kind: k, mode: "fresh" }); for (let i = 1; i <= 4; i++) SEQ.push({ id: `${c}-R${i}`, kind: k, mode: "repeat" }); }
   const OVL = [["O1", "daily + daily, one account"], ["O2", "monthly + monthly, one account"], ["O3", "monthly then daily, one account"], ["O4", "weekly then monthly, one account"], ["O5", "monthly + monthly, two accounts"], ["O6", "weekly then daily, two accounts"], ["O7", "monthly then November statement"], ["O8", "monthly (issuer) then restricted-reader preview"]];
-  const S = { rows: [], inflight: 0, seq: 0, label: null, stopped: null, markCount: null, ovl: null, ovlSeen: 0 };
+  const S = { side: [], rows: [], inflight: 0, seq: 0, label: null, stopped: null, markCount: null, ovl: null, ovlSeen: 0 };
   const stop = (why) => {
     if (S.stopped) return;
     S.stopped = why;
@@ -27,6 +27,8 @@
     const m = url && RPC.exec(url);
     if (!m) return origFetch(input, init);
     let body = {}; try { body = JSON.parse((init && init.body) || (input && input.body) || "{}"); } catch { /* none */ }
+    // The requirement quantities are a follow-on read after the report (R3), not a report run: kept apart so the run plan and the overlap pairs are unaffected.
+    if (body.p_section === "material_quantities") { const q0 = performance.now(), r = await origFetch(input, init); S.side.push({ rpc: "material_quantities", kind: body.p_kind || "", period: body.p_end || "", status: r.status, ms: Math.round(performance.now() - q0) }); return r; }
     const rpc = m[1], t0 = performance.now(), start = new Date();
     S.inflight++;
     const overlapWith = S.inflight - 1; // requests of this page already running when this one started
@@ -86,6 +88,7 @@
     exportCheck() { const n = S.markCount === null ? NaN : S.rows.length - S.markCount; console.log(n === 0 ? "PASS: the export made no report request." : `FAIL: ${n} report request(s) since mark().`); return n === 0; },
     footerNow() { const d = new Date(); const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true }).formatToParts(d).map((x) => [x.type, x.value])); const t = `${p.day} ${p.month} ${p.year}, ${p.hour}:${p.minute} ${String(p.dayPeriod).toUpperCase()} IST`; console.log(t); return t; },
     rows: () => S.rows.map((r) => ({ ...r })),
+    side: () => S.side.map((r) => ({ ...r })),
     table() { console.table(S.rows.map((r) => Object.fromEntries(cols.map((c) => [c, r[c]])))); return S.rows.length; },
     csv() { const q = (v) => { const s = String(v ?? ""); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }; return [cols.join(","), ...S.rows.map((r) => cols.map((c) => q(r[c])).join(","))].join("\n"); },
     copy() { const t = API.csv(); if (typeof copy === "function") { copy(t); console.log("CSV copied to the clipboard"); } else console.log(t); return t; },

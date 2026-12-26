@@ -1845,6 +1845,8 @@ export function fgRowStatus(row) {
     if (c.key === "COVER_UNAVAILABLE") {
       // The server folds four different situations into one status; the row's own fields say which one applies.
       if (stock === null) return { key: c.key, label: "Stock unavailable", tone: "muted", note: "The stock for at least one location is not available from an accepted, reconciled source, so no total or cover is calculated. It is not zero." };
+      // Known traded stock has no manufacturing forecast or cover by design; the label says so (a real commercial forecast is never suppressed: this branch is reached only without one).
+      if (fc === null && row.is_traded_product === true) return { key: c.key, label: "Cover not available — traded stock", tone: "muted", note: "Manufacturing cover is not applicable to traded stock. The stock is held and valued commercially; no forecast or cover is inferred." };
       if (fc === null) return { key: c.key, label: "Forecast unavailable", tone: "muted", note: "No forecast is available for at least one location, so the forecast total and months of stock are not calculated. A missing forecast is not zero demand." };
       if (fc <= 0) return { key: c.key, label: "Zero forecast", tone: "muted", note: "The forecast is explicitly zero, so months of stock cannot be calculated (division by zero demand). This is not a shortage or a surplus." };
       return { key: c.key, label: c.label, tone: c.tone, note: "Months of stock could not be calculated from the stock and forecast supplied." };
@@ -1921,12 +1923,12 @@ const round2 = (v) => Math.round(v * 100) / 100;
 // A component is its value, or zero only when the server counted no rows for it; otherwise it is unavailable. A difference is
 // calculated only from complete evidence: all three godowns accepted and reconciled and every component and the total known.
 export const FG_RECON_PARTS = Object.freeze([
-  { key: "active", label: "Active SASV stock", note: "Stock of active SASV SKUs: the stock value of the whole active finished goods position.", tone: "active" },
-  { key: "inactive", label: "Inactive SASV residual stock", note: "Stock still held against SKUs that are no longer active. Outside active coverage.", tone: "inactive" },
+  { key: "active", label: "Manufactured active stock + held traded stock", note: "The commercial finished goods position: stock of active manufactured SASV SKUs plus stock held for traded products, whether or not their SKUs are commercially active. Traded stock is bought-in goods and has no manufacturing cover.", tone: "active" },
+  { key: "inactive", label: "Inactive manufactured residual stock", note: "Stock still held against manufactured SKUs that are no longer active. Outside active coverage.", tone: "inactive" },
   { key: "other", label: "Other manufacturing unit stock", note: "Products of other manufacturing units. They are not SASV products, have no SASV SKU, and are not part of SASV demand coverage.", tone: "other" },
   { key: "unclassified", label: "Unclassified stock", note: "Stock lines that could not be assigned to a godown, an SASV SKU or another manufacturing unit.", tone: "unclassified" },
 ]);
-export function fgReconciliation(evidence, activeValue) {
+export function fgReconciliation(evidence, activeValue, byOrigin) {
   if (!evidence || typeof evidence !== "object") return { state: "unavailable", parts: [], total: null, difference: null };
   const n = (v) => (hasValue(v) ? Number(v) : null);
   const part = (value, rows) => (n(value) !== null ? n(value) : hasValue(rows) && Number(rows) === 0 ? 0 : null);
@@ -1952,7 +1954,12 @@ export function fgReconciliation(evidence, activeValue) {
   if (total === null) reasons.push("the total reported godown stock is not available");
   if (missing.length) reasons.push(`${missing.join(", ").toLowerCase()} ${missing.length === 1 ? "is" : "are"} not available`);
   const stackable = reconciled && total > 0 && parts.every((p) => p.value >= 0);
-  return { state: reconciled ? "reconciled" : calculable ? "difference" : "incomplete", parts, total, sum, difference, reconciled, calculable, reasons, stackable, unaccepted, asOf: evidence.as_of || null };
+  // Origin split of the commercial line (server: stock_value_by_origin) and its cross-check with the evidence's traded stock.
+  const bo = byOrigin && typeof byOrigin === "object" ? byOrigin : null;
+  const origin = { manufactured: bo && n(bo.manufactured) !== null ? n(bo.manufactured) : null, traded: bo && n(bo.traded) !== null ? n(bo.traded) : null, evidenceTraded: n(evidence.traded_value) };
+  const originConsistent = origin.traded !== null && origin.evidenceTraded !== null ? Math.abs(origin.traded - origin.evidenceTraded) < 0.5 : null;
+  const originSumsToActive = origin.manufactured !== null && origin.traded !== null && values.active !== null ? Math.abs(origin.manufactured + origin.traded - values.active) < 0.5 : null;
+  return { state: reconciled ? "reconciled" : calculable ? "difference" : "incomplete", parts, total, sum, difference, reconciled, calculable, reasons, stackable, unaccepted, asOf: evidence.as_of || null, origin, originConsistent, originSumsToActive };
 }
 
 // Per-source snapshot dates of the materials stock (rm, plm, consumable, fuel). Never collapsed into an invented common date.
@@ -1993,6 +2000,7 @@ export const FG_EXPORT_COLUMNS = Object.freeze([
     { label: `Stock ${k.toUpperCase()}`, get: (r) => nz(r[`stock_${k}`]) }, { label: `Forecast ${k.toUpperCase()}`, get: (r) => nz(r[`forecast_${k}`]) },
     { label: `Months of stock ${k.toUpperCase()}`, get: (r) => nz(r[`mos_${k}`]) }, { label: `Stock value ${k.toUpperCase()} (INR)`, get: (r) => nz(r[`stock_value_${k}`]) },
   ]),
+  { label: "Origin", get: (r) => (r.is_traded_product === true ? "Traded" : r.is_traded_product === false ? "Manufactured" : "") },
   { label: "Cover status", get: (r) => fgRowStatus(r).label },
   { label: "Stock unavailable in", get: (r) => fgRowAvailability(r).stock.join("; ") }, { label: "Forecast unavailable in", get: (r) => fgRowAvailability(r).forecast.join("; ") },
   { label: "Same IK and OK MRP", get: (r) => (r.shade_flag === true ? "Yes" : r.shade_flag === false ? "No" : "") },

@@ -1,4 +1,4 @@
-// Export-content reconciliation for the management reports: screen, infographic (the PNG's source) and PDF carry the same disclosures; one stage palette; the exporter footer.
+// Export-content reconciliation for the management reports: screen, infographic (the PNG's source) and PDF carry the same disclosures; one stage palette; the export-time footer.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createMock } from "./mock-server.mjs";
@@ -15,10 +15,10 @@ const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&
 const pdfOf = (b) => [...Buffer.from(b).toString("latin1").matchAll(/\(((?:[^()\\]|\\.)*)\) Tj/g)].map((m) => m[1].replace(/\\([()\\])/g, "$1")).join(" ");
 const get = async (kind, opts = { final: true }) => { const m = createMock(opts); const api = createReportApi({ getToken: async () => "t", transport: m.transport }); return (await api.document(kind, C.defaultEnd(kind))).doc; };
 const plain = (doc) => JSON.parse(JSON.stringify(doc, (k, v) => (v && v.token !== undefined ? v.token : v)));
-const exporter = { name: "Verified Person", at: new Date("2026-12-21T09:05:00Z") };
-const surfaces = (doc, ex = exporter) => {
+const exportedAt = new Date("2026-12-21T09:05:00Z");
+const surfaces = (doc, ex = exportedAt) => {
   const s = story(doc, {}, {}), screen = text(`${s.headlines || ""} ${s.areas.join(" ")} ${detailHtml(doc, "sales")} ${detailHtml(doc, "materials")}`);
-  return { screen, info: text(briefingHtml(doc, { exporter: ex })), pdf: pdfOf(buildReportPdf({ doc, annexures: buildAnnexures(doc), exporter: ex })) };
+  return { screen, info: text(briefingHtml(doc, { exportedAt: ex })), pdf: pdfOf(buildReportPdf({ doc, annexures: buildAnnexures(doc), exportedAt: ex })) };
 };
 
 for (const kind of ["daily", "weekly", "monthly"]) {
@@ -26,15 +26,16 @@ for (const kind of ["daily", "weekly", "monthly"]) {
     const doc = await get(kind), v = surfaces(doc);
     for (const [name, t] of Object.entries(v)) {
       assert.match(t, /Consumables stock is stale/, `${name}: stale consumables evidence`);
-      assert.match(t, name === "info" ? /Sales not mapped to a product ₹18\.3 lakh · 8\.5% of raw sales/ : /312 of 5,400/, `${name}: unmapped sales disclosed`);
-      assert.match(t, /Indirect materials[^.]*(priority )?not established/i, `${name}: Indirect materials are never ranked by an alert the evidence does not support`);
+      // the infographic omits sales source coverage and indirect-material priority (issue 641 design, sections 6.5 and 7)
+      if (name !== "info") assert.match(t, /312 of 5,400/, `${name}: unmapped sales disclosed`);
+      if (name !== "info") assert.match(t, /Indirect materials[^.]*(priority not established|Consumables stock update pending|Priority data unavailable)/i, `${name}: Indirect materials are never ranked by an alert the evidence does not support`);
       assert.doesNotMatch(t, /no recorded mandatory requirement basis/i, `${name}: no blanket contradiction`);
       assert.doesNotMatch(t, /Packing-material priority is not established/i, `${name}: packing-material priority is established in this evidence`);
       assert.doesNotMatch(t, /\bundefined\b|\bNaN\b|\[object/, name);
     }
-    assert.match(v.pdf, /Exported by: Verified Person \| 21 Dec 2026, 02:35 PM IST/, "the PDF footer");
-    assert.match(v.info, /Exported by: Verified Person \| 21 Dec 2026, 02:35 PM IST/, "the infographic footer");
-    assert.doesNotMatch(text(briefingHtml(doc)), /Exported by:/, "the on-screen briefing is not an export");
+    assert.match(v.pdf, /Exported on 21 Dec 2026, 02:35 PM IST/, "the PDF footer");
+    assert.match(v.info, /Exported on 21 Dec 2026, 02:35 PM IST/, "the infographic footer");
+    assert.doesNotMatch(text(briefingHtml(doc)), /Exported on/, "the on-screen briefing is not an export");
   });
   test(`${kind}: a partly observed sales period is never described as complete, on any surface`, async () => {
     const doc = plain(await get(kind)), cov = doc.sections.sales_coverage.data;

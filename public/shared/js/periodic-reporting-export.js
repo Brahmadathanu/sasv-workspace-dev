@@ -1,10 +1,9 @@
 // Periodic Management Reporting — output: portrait share images, A4 PDF, print, downloads.
 // Images are drawn from the same report HTML through an SVG <foreignObject> (system and bundled fonts embedded), so what is shared is
 // what is on screen. Annexure tables are written as vector text so every row is present and searchable; nothing is truncated.
-import { PdfDoc, textWidth, fitText, winAnsi } from "./periodic-reporting-pdf.js?v=20261222-pr26";
-import { buildReportPdf } from "./periodic-reporting-report.js?v=20261222-pr26";
-import { zipStore } from "./periodic-reporting-wip.js?v=20261222-pr26";
-import { fmtDate, fmtInstant, periodLabel, KINDS } from "./periodic-reporting-contract.js?v=20261222-pr26";
+import { fitText, winAnsi } from "./periodic-reporting-pdf.js?v=20261226-pr36";
+import { buildReportPdf } from "./periodic-reporting-report.js?v=20261226-pr36";
+import { fmtDate } from "./periodic-reporting-contract.js?v=20261226-pr36";
 
 const FONT_FILES = [
   ["Inter", 400, "../fonts/inter/latin-400-normal.woff2"], ["Inter", 500, "../fonts/inter/latin-500-normal.woff2"], ["Inter", 600, "../fonts/inter/latin-600-normal.woff2"], ["Inter", 700, "../fonts/inter/latin-700-normal.woff2"],
@@ -13,7 +12,7 @@ let assets = null;
 const b64 = (buf) => { let s = ""; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
 export async function loadAssets(base = new URL("./", import.meta.url)) {
   if (assets) return assets;
-  const cssUrl = new URL("../periodic-reporting/sasv-periodic-reporting.css?v=20261222-pr26", base);
+  const cssUrl = new URL("../periodic-reporting/sasv-periodic-reporting.css?v=20261226-pr36", base);
   let css = await (await fetch(cssUrl)).text();
   css = css.replace(/@font-face\s*\{[^}]*\}/g, "").replace(/@import[^;]+;/g, "");
   const faces = [];
@@ -122,49 +121,10 @@ export async function cardImages(cards, { onProgress, scale = 2 } = {}) {
   return out;
 }
 
-// ---- A4 PDF ---------------------------------------------------------------------------------------------------------------------------
-const PX = 794; // A4 width at 96 dpi
-// Safe cut points: bottoms of panels/headers where no other panel straddles the line.
-function cutPoints(root) {
-  const base = root.getBoundingClientRect().top;
-  const boxes = [...root.querySelectorAll(".pr-panel, .pr-chh, .pr-mast, .pr-kpis, .pr-tablewrap, .pr-fine, .pd-block, .pr-st-sub, .pd-narr")].map((e) => { const r = e.getBoundingClientRect(); return [r.top - base, r.bottom - base]; });
-  const cuts = boxes.map((b) => b[1]).filter((y) => !boxes.some(([t, b]) => t < y - 1 && b > y + 1));
-  return [...new Set(cuts.map((y) => Math.round(y)))].sort((a, b) => a - b);
-}
-export async function executivePages(html, { pageH = 1000, scale = 2 } = {}) {
-  const { css } = await loadAssets();
-  const host = mountOffscreen(html, PX, "pr-a4host");
-  try {
-    await settle(host);
-    const root = host.firstElementChild;
-    const total = Math.ceil(root.getBoundingClientRect().height);
-    const cuts = cutPoints(root);
-    const forced = [...root.querySelectorAll(".pd-break")].map((e) => Math.round(e.getBoundingClientRect().top - root.getBoundingClientRect().top)); // an explicit page end (after the briefing)
-    const xhtml = new XMLSerializer().serializeToString(root);
-    const slices = [];
-    let y0 = 0;
-    while (y0 < total - 2) {
-      let y1 = Math.min(y0 + pageH, total);
-      const fb = forced.find((f) => f > y0 + 20 && f <= y0 + pageH);
-      if (fb) y1 = fb;
-      else if (y1 < total) { const ok = cuts.filter((c) => c > y0 + pageH * 0.45 && c <= y0 + pageH); if (ok.length) y1 = ok[ok.length - 1]; }
-      slices.push([y0, y1]); y0 = y1;
-    }
-    const pages = [];
-    for (const [a, b] of slices) {
-      const h = Math.max(1, Math.round(b - a));
-      const inner = `<div style="position:absolute;left:0;top:${-a}px;width:${PX}px">${xhtml}</div>`;
-      const svg = svgFor(`<div style="position:relative;width:${PX}px;height:${h}px;overflow:hidden">${inner}</div>`, PX, h, css);
-      const r = await drawSvg(svg, PX, h, scale, "image/jpeg", 0.9, "#ffffff");
-      pages.push({ ...r, bytes: new Uint8Array(await r.blob.arrayBuffer()), cssH: h });
-    }
-    return pages;
-  } finally { host.remove(); }
-}
 
 // The PDF carries the leading rows of each annexure (about one page each) so it stays a readable report; every row stays in the on-screen Annexures view.
 // The management PDF is a written, vector A4 report (no images): see periodic-reporting-report.js.
-export async function managementPdf({ doc, annexures = [], onStep, exporter = null }) { return buildReportPdf({ doc, annexures, onStep, exporter }); }
+export async function managementPdf({ doc, annexures = [], onStep, exportedAt = null }) { return buildReportPdf({ doc, annexures, onStep, exportedAt }); }
 
 // ---- download / share / print ---------------------------------------------------------------------------------------------------------
 export function download(blobOrBytes, filename, type = "application/octet-stream") {
@@ -179,21 +139,4 @@ export async function shareFiles(files, { title, text } = {}) {
   try { await navigator.share({ files, title, text }); return true; } catch (e) { if (e?.name === "AbortError") return true; return false; }
 }
 export const fileStem = (doc) => `SASV-${doc.kind}-${doc.to}`;
-export async function zipImages(images, stem) {
-  const files = [];
-  for (const [i, im] of images.entries()) files.push([`${stem}-${String(i + 1).padStart(2, "0")}-${im.id}.png`, new Uint8Array(await im.blob.arrayBuffer())]);
-  return zipStore(files);
-}
-export function printWith({ title, landscape = false, header = "", wip = false }) {
-  const prev = document.title;
-  const style = document.createElement("style");
-  style.id = "pr-print-page";
-  style.textContent = `@page{size:A4 ${landscape ? "landscape" : "portrait"};margin:${landscape ? "14mm 10mm 14mm" : "13mm 11mm 15mm"};@bottom-right{content:"Page " counter(page) " of " counter(pages);font:600 8pt Inter,Arial,sans-serif;color:#14263b}@bottom-left{content:${JSON.stringify(header)};font:7.5pt Inter,Arial,sans-serif;color:#55606e}@top-right{content:${JSON.stringify(wip ? "SASV · Monthly Consolidated WIP Statement" : "SASV · Production")};font:7.5pt Inter,Arial,sans-serif;color:#55606e}}`;
-  document.head.appendChild(style);
-  document.title = title;
-  const done = () => { document.title = prev; style.remove(); window.removeEventListener("afterprint", done); };
-  window.addEventListener("afterprint", done);
-  window.print();
-  setTimeout(done, 60000);
-}
 export { winAnsi, fitText, fmtDate };

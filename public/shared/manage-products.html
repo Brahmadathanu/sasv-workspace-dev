@@ -871,6 +871,7 @@
               <tr>
                 <th>Product</th>
                 <th>Malayalam name</th>
+                <th>Origin</th>
                 <th>Status</th>
               </tr>
             </thead>
@@ -1166,6 +1167,14 @@
                 placeholder="Manufacturing lead time in months e.g. 2"
                 style="flex: 1; min-width: 120px"
               />
+            </div>
+            <div class="row control-row">
+              <label for="originSelect" style="margin: 0">Origin</label>
+              <select id="originSelect" data-md-field aria-label="Product origin: manufactured or traded">
+                <option value="false" selected>Manufactured</option>
+                <option value="true">Traded</option>
+              </select>
+              <small id="originHint" style="flex-basis:100%;opacity:.75">Traded products are bought-in goods: no BOM, batch or route applies. Changing origin needs an approval reference.</small>
             </div>
             <div class="row control-row">
               <label style="margin: 0">

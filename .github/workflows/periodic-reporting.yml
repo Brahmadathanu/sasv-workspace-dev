@@ -4,15 +4,70 @@ on:
     paths:
       - 'supabase/migrations/20261215174138_ei_periodic_reporting_v1.sql'
       - 'supabase/migrations/20261216105254_ei_periodic_report_on_demand_v1.sql'
+      - 'supabase/migrations/20261222110046_ei_final_closure_traded_products_641.sql'
+      - 'supabase/migrations/20261222153000_ei_final_closure_stock_origin_split_641.sql'
+      - 'supabase/migrations/20261222190036_ei_final_closure_evidence_correction_641.sql'
+      - 'supabase/migrations/20261223120000_ind_canonical_stock_consumption_641.sql'
+      - 'supabase/migrations/20261224100000_ind_final_planning_correction_641.sql'
+      - 'supabase/migrations/20261225100000_material_readiness_content_aware_641.sql'
+      - 'supabase/migrations/20261225110000_material_requirement_quantities_641.sql'
+      - 'supabase/migrations/20261225120000_periodic_report_payload_compaction_641.sql'
+      - 'supabase/migrations/20261228100000_material_refresh_sequence_641.sql'
+      - 'supabase/migrations/20261228110000_material_supply_position_641.sql'
+      - 'scripts/ind-canonical-641/**'
+      - 'docs/executive-intelligence-r2/IND_CANONICAL_CUTOVER_PACKAGE_20261223.md'
+      - 'docs/executive-intelligence-r2/IND_FINAL_SERVER_CORRECTION_*'
+      - 'public/shared/js/peq-gate-state.js'
       - 'scripts/periodic-reporting/**'
       - 'docs/executive-intelligence-r2/PERIODIC_REPORTING_*'
       - '.github/workflows/periodic-reporting.yml'
 permissions:
   contents: read
 jobs:
+  material-refresh:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        pg: [16, 17]
+    services:
+      postgres:
+        image: postgres:${{ matrix.pg }}
+        env:
+          POSTGRES_PASSWORD: fixture-only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Ordered material refresh and supply position acceptance with rollbacks (#641)
+        env:
+          PGHOST: localhost
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: postgres
+          PGPASSWORD: fixture-only
+        run: |
+          set -euo pipefail
+          for part in p5-refresh p4-supply; do
+            bash scripts/ind-canonical-641/${part}-641-run.sh | tee "$RUNNER_TEMP/${part}.out"
+          done
+          grep -q P5_ACCEPTANCE_PASS "$RUNNER_TEMP/p5-refresh.out"
+          grep -q P5_ROLLBACK_AND_REAPPLY_PASS "$RUNNER_TEMP/p5-refresh.out"
+          grep -q P4_ACCEPTANCE_PASS "$RUNNER_TEMP/p4-supply.out"
+          grep -q P4_ROLLBACK_AND_REAPPLY_PASS "$RUNNER_TEMP/p4-supply.out"
+          grep -q P4_DEPLOY_PACKAGE_PASS "$RUNNER_TEMP/p4-supply.out"
+
   isolated:
     runs-on: ubuntu-24.04
-    timeout-minutes: 6
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -54,3 +109,122 @@ jobs:
 
           createdb periodic_operational_fixture
           psql -X -d periodic_operational_fixture -v ON_ERROR_STOP=1 -f final-operational-641-acceptance.sql
+
+      - name: EI final closure traded-product candidate (#641)
+        env:
+          PGHOST: localhost
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: postgres
+          PGPASSWORD: fixture-only
+          POSTGREST: ${{ github.workspace }}/scripts/periodic-reporting/postgrest
+        run: |
+          set -euo pipefail
+          test -x "$POSTGREST"
+          bash scripts/periodic-reporting/ei-final-closure-641-run.sh
+
+      - name: EI final closure stock/fill origin-split correction candidate (#641)
+        env:
+          PGHOST: localhost
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: postgres
+          PGPASSWORD: fixture-only
+          POSTGREST: ${{ github.workspace }}/scripts/periodic-reporting/postgrest
+        run: |
+          set -euo pipefail
+          test -x "$POSTGREST"
+          bash scripts/periodic-reporting/ei-final-closure-641-origin-run.sh
+
+      - name: EI evidence correction - queue gate parity with the production queue client (#641)
+        env:
+          PGHOST: localhost
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: postgres
+          PGPASSWORD: fixture-only
+        run: |
+          set -euo pipefail
+          node scripts/periodic-reporting/ei-final-closure-evidence-641-gate-parity.mjs
+
+      - name: IND canonical stock and consumption model - migration, writers, rollback (#641)
+        env:
+          PGHOST: localhost
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: postgres
+          PGPASSWORD: fixture-only
+          POSTGREST: ${{ github.workspace }}/scripts/periodic-reporting/postgrest
+        run: |
+          set -euo pipefail
+          test -x "$POSTGREST"
+          bash scripts/ind-canonical-641/ind-canonical-641-run.sh
+
+      - name: IND canonical cutover applied AFTER the real evidence-correction candidate - coupled apply, rollback, re-apply (#641)
+        env:
+          PGHOST: localhost
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: postgres
+          PGPASSWORD: fixture-only
+        run: |
+          set -euo pipefail
+          bash scripts/ind-canonical-641/ind-canonical-641-coupled-run.sh
+
+      - name: IND final correction - signed HTTP against the APPLIED migration, rollback and re-apply (#641)
+        env:
+          PGHOST: localhost
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: postgres
+          PGPASSWORD: fixture-only
+          POSTGREST: ${{ github.workspace }}/scripts/periodic-reporting/postgrest
+        run: |
+          set -euo pipefail
+          test -x "$POSTGREST"
+          bash scripts/ind-canonical-641/ind-final-641-http-run.sh
+
+      - name: IND final correction - production-scale timed acceptance with pre-correction baseline (#641)
+        env:
+          PGHOST: localhost
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: postgres
+          PGPASSWORD: fixture-only
+        run: |
+          set -euo pipefail
+          bash scripts/ind-canonical-641/ind-final-641-scale-run.sh "$RUNNER_TEMP/ind-scale"
+          cat "$RUNNER_TEMP/ind-scale/scale-report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: IND final correction - the permanent gate REJECTS the failed first correction by measured performance (#641 regression)
+        env:
+          PGHOST: localhost
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: postgres
+          PGPASSWORD: fixture-only
+        run: |
+          set -euo pipefail
+          bash scripts/ind-canonical-641/ind-final-641-scale-reject.sh "$RUNNER_TEMP/ind-scale-failed" | tee "$RUNNER_TEMP/ind-scale-failed.out"
+          grep -q IND_FINAL_641_SCALE_REJECTS_FAILED_HEAD_BY_PERFORMANCE "$RUNNER_TEMP/ind-scale-failed.out"
+          cat "$RUNNER_TEMP/ind-scale-failed/scale-report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: IND final correction - the deployment probe fails closed (missing baseline, malformed token, unreachable server) (#641)
+        env:
+          PGHOST: localhost
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: postgres
+          PGPASSWORD: fixture-only
+          PGDATABASE: postgres
+        run: |
+          set -euo pipefail
+          bash scripts/ind-canonical-641/ind-final-641-probe-selftest.sh | tee "$RUNNER_TEMP/probe-selftest.out"
+          grep -q IND_FINAL_641_PROBE_SELFTEST_PASS "$RUNNER_TEMP/probe-selftest.out"
+
+      - name: R3 server package - readiness, quantities and payload compaction acceptance with rollbacks (#641)
+        env:
+          PGHOST: localhost
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: postgres
+          PGPASSWORD: fixture-only
+        run: |
+          set -euo pipefail
+          for part in readiness quantities compaction; do
+            bash scripts/ind-canonical-641/r3-${part}-641-run.sh | tee "$RUNNER_TEMP/r3-${part}.out"
+          done
+          grep -q R3_P1_READINESS_PASS "$RUNNER_TEMP/r3-readiness.out"
+          grep -q R3_P1_ROLLBACK_PASS "$RUNNER_TEMP/r3-readiness.out"
+          grep -q R3_P2_QUANTITIES_PASS "$RUNNER_TEMP/r3-quantities.out"
+          grep -q R3_P3_COMPACTION_PASS "$RUNNER_TEMP/r3-compaction.out"

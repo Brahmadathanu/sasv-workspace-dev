@@ -29,17 +29,21 @@ for (const kind of ["daily", "weekly", "monthly"]) {
     assert.match(sh, /265 of 350 batches assessed need attention: 150/);
     assert.match(sh, /not a verified physical shortage/i);
     assert.match(sh, /2 with no recorded recipe/); assert.match(sh, /10 with no packing-material basis/);
-    assert.match(sh, /Indirect materials: priority not established/);
+    assert.match(sh, /Indirect materials: Consumables stock update pending/);
     assert.match(sh, /Consumables stock is stale: last recorded 12 Dec 2026 \(8 days old\)/);
     assert.match(sh, /₹?18\.3 lakh|18\.30 lakh|18,30,000|1\.83 crore/i, "the unmapped value is disclosed in the sales story");
     assert.match(sh, /312 of 5,400 raw rows/);
-    for (const [label, t] of [["detail", dt], ["pdf", pdf]]) {
+    for (const [label, t] of [["detail", dt]]) {
       assert.match(t, /248/, label); assert.match(t, /265/, label); assert.match(t, /Cow ghee/, label); assert.match(t, /Amber bottle 200 ml/, label); assert.match(t, /Neem oil/, label);
-      assert.match(t, /Consumables stock is stale/, label); assert.match(t, /Indirect materials: priority not established/, label);
+      assert.match(t, /Consumables stock is stale/, label); assert.match(t, /Indirect materials: Consumables stock update pending/, label);
       assert.match(t, /Commit packing material for packing now/, label); assert.match(t, /Correct the stock record/, label);
       assert.match(t, /No action yet: packing comes at a later stage/, label);
     }
-    assert.match(pdf, /312 of 5,400 raw rows/);
+    // Issue 641: the PDF shows material shortages only from the supply contract; this server has none, so it says so and never substitutes the queue counts.
+    assert.match(pdf, /Material shortages could not be assessed/); assert.doesNotMatch(pdf, /batches assessed need attention/);
+    assert.match(pdf, /Consumables stock is stale/); assert.match(pdf, /Indirect materials: Consumables stock update pending/);
+    assert.match(pdf, /Neem oil/, "stock records to correct are listed in Annexure C");
+    assert.match(pdf, /312/); assert.match(pdf, /5,400/);
     const card = briefingCards(doc).find((c) => c.id === "materials"), cardText = JSON.stringify(card);
     assert.match(JSON.stringify(briefingCards(doc).find((c) => c.id === "sales")), /Sales not mapped to a product/); assert.match(dt + text(D(doc, "sales")), /Sales not mapped/);
     assert.match(cardText, /248 of 295/); assert.match(cardText, /Indirect materials priority/); assert.match(cardText, /Consumables stock is stale/);

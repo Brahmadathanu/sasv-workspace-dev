@@ -2,25 +2,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { exportStamp, exporterFromUser, footerText, resolveExporter } from "../../../public/shared/js/periodic-reporting-footer.js";
+import { exportStamp, footerText } from "../../../public/shared/js/periodic-reporting-footer.js";
 import { classifyError } from "../../../public/shared/js/periodic-reporting-contract.js";
 import * as M from "../../../public/shared/js/periodic-reporting-model.js";
 import { startServer, launch, openApp } from "./harness.mjs";
 
-const U = "00000000-0000-4000-8000-0000000000aa";
-test("footer: IST export time, verified name, honest fallback, no hardcoded name", async () => {
+test("footer: IST export time only; no exporter identity is read, passed or printed", () => {
   assert.equal(exportStamp(new Date("2026-12-21T09:05:00Z")), "21 Dec 2026, 02:35 PM IST");
-  assert.equal(footerText({ name: "A B", at: new Date("2026-12-21T09:05:00Z") }), "Exported by: A B | 21 Dec 2026, 02:35 PM IST");
-  assert.match(footerText({ name: null, at: new Date() }), /^Exported by: name not verified \| /);
-  const mk = (user) => ({ auth: { getUser: async () => ({ data: { user } }) }, from: () => { throw new Error("no table or view may be read for the exporter"); } });
-  const u = { id: U, email: "x@y.z", user_metadata: { full_name: "Spoofable Name" } };
-  assert.equal((await resolveExporter(mk(u), U)).name, "x@y.z", "the verified e-mail; editable metadata is never used");
-  assert.equal((await resolveExporter(mk({ ...u, id: "other" }), U)).name, null, "a different signed-in account is never attributed");
-  assert.equal((await resolveExporter(mk(null), U)).name, null);
-  assert.equal(exporterFromUser(u, U).name, "x@y.z"); assert.equal(exporterFromUser({ id: "other", email: "a@b.c" }, U).name, null);
-  assert.equal((await resolveExporter({ auth: { getUser: async () => { throw new Error("x"); } } }, U)).name, null, "never throws");
+  assert.equal(footerText(new Date("2026-12-21T09:05:00Z")), "Exported on 21 Dec 2026, 02:35 PM IST");
+  assert.equal(footerText({ name: "A B", email: "x@y.z" }), "Exported on time unavailable", "an identity object is never printed");
   for (const f of fs.readdirSync(new URL("../../../public/shared/js/", import.meta.url)).filter((x) => /^periodic-reporting/.test(x)))
-    assert.doesNotMatch(fs.readFileSync(new URL(`../../../public/shared/js/${f}`, import.meta.url), "utf8"), /Exported by: [A-Z][a-z]+ [A-Z]/, `${f} hardcodes no exporter`);
+    assert.doesNotMatch(fs.readFileSync(new URL(`../../../public/shared/js/${f}`, import.meta.url), "utf8"), /Exported by|auth\.getUser|resolveExporter|exporterFromUser/, `${f} carries no exporter identity`);
 });
 
 test("error classes: busy, timeout, permission, network and raw database text", () => {

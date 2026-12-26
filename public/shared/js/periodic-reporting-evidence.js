@@ -3,8 +3,9 @@
 // the CURRENT active batches: it never states a physical shortage, a work stoppage, a ready batch or a readiness percentage. physical_shortage_count,
 // work_stoppage_count and ready_batch_count are deliberately null on the server and are never shown as zero. A missing, withheld, old or conflicting
 // contract fails closed: the report says the evidence is not available and prints no readiness reading from legacy flags.
-import { hasPayload, num, fmtInt, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261222-pr26";
-import { sec, pipelineVm, PIPELINE_ORDER, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261222-pr26";
+import { hasPayload, num, fmtInt, fmtQty, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261226-pr36";
+import { sec, pipelineVm, PIPELINE_ORDER, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261226-pr36";
+import { readinessOf, readinessNote } from "./periodic-reporting-readiness.js?v=20261226-pr36";
 
 const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -100,12 +101,10 @@ export function independentEvidence(doc) {
   const conflict = (why, extra = {}) => ({ status: "CONFLICT", state: String(e.state || "UNSTATED"), why, observedAt: e.observed_at || null, active: int(e.active_batches), evidenceRows: int(e.evidence_rows), evidenceKeys: int(e.evidence_keys), mismatched: int(e.mismatched_rows), invalid: int(e.invalid_rows), unsupported: int(e.unsupported_claim_rows), ...extra });
   // Stale, failed or not-yet-assessed serving states: the earlier assessment is never shown as current, and no reading is inferred.
   if (typeof e.state === "string" && (e.state === "NOT_ESTABLISHED" || e.state.startsWith("STALE_"))) {
-    const fr = obj(e.freshness) ? e.freshness : {}, when = ymd(fr.calculated_at || e.observed_at);
-    const why = e.state === "NOT_ESTABLISHED" ? "The material evidence has not been assessed yet, so no readiness reading is shown until the first assessment completes."
-      : e.state === "STALE_REFRESH_FAILED" ? `The latest material evidence refresh did not complete. The last successful assessment${when ? ` (${fmtDate(when)})` : ""} is not shown as current; a retry is scheduled.`
-      : e.state === "STALE_SOURCE_CHANGED" ? `Production stages or stock changed after the last material assessment${when ? ` (${fmtDate(when)})` : ""}, so that assessment is not shown as current; a refresh is queued.`
-      : `The last material assessment${when ? ` (${fmtDate(when)})` : ""} is older than the freshness limit, so it is not shown as current.`;
-    return { status: "STALE", state: e.state, why, observedAt: fr.calculated_at || e.observed_at || null };
+    const fr = obj(e.freshness) ? e.freshness : {};
+    // One reading of the server's status for every surface (headline, detail, PDF, infographic): what is happening, whether to wait, and who must act.
+    const rd = readinessOf({ ...fr, freshness_state: fr.freshness_state || e.state }), why = [rd.headline, rd.detail, rd.action].filter(Boolean).join(" ");
+    return { status: "STALE", state: e.state, why, readiness: rd, observedAt: fr.calculated_at || e.observed_at || null };
   }
   if (e.state !== "PLANNING_EVIDENCE_ONLY" || e.identity_reconciled !== true) return conflict("The source batch identities or evidence did not reconcile on the server, so no readiness reading is shown.");
   // Deliberately null claims: a value here would be an unsupported claim, and it is refused rather than displayed.
@@ -197,7 +196,6 @@ export function evidenceUnavailable(ev) {
   if (ev.status === "NOT_IN_REPORT") return "The material evidence section is not part of this report.";
   return "The material evidence could not be read for this report.";
 }
-const stageHead = (st) => `${st.label} (${fmtInt(st.batches)})`;
 const stageParts = (st, key, meta) => st[key].map((r) => ({ m: meta(r.code), n: r.n, code: r.code }));
 /** Sentences for the narrative, the PDF and the detail view: one per stage and material kind, each naming its cause. */
 export function evidenceStatements(ev, doc = null) {
@@ -272,7 +270,6 @@ export function missingBasisRows(ev, doc) {
  *  Each row also carries a category so the summary and the annexure agree: a missing recipe record, a missing packing record or route, or a residual bulk
  *  disposition (bulk below the smallest active pack, which is a disposition decision and not a missing record). When the recipe record is missing but the
  *  source classes the batch otherwise (for example routine intermediate storage), both facts are shown; neither is hidden. */
-const ROUTE_CODES = new Set(["PACKING_ROUTE_NOT_ESTABLISHED", "CURRENT_PACKING_SKU_MASTER_GAP"]);
 export const EXCEPTION_CATEGORY = Object.freeze({ RECIPE: "Recipe record missing", PACKING: "Packing requirement or route not recorded", RESIDUAL: "Residual bulk awaiting disposition" });
 export function requirementExceptions(ev, doc) {
   const rows = missingBasisRows(ev, doc);
@@ -337,9 +334,9 @@ export { deficitInsight, LEGACY_ASSESSMENTS };
 export function evidenceMarkers(doc) {
   const ev = independentEvidence(doc), out = {};
   out.production = ev.status === "OK" ? (ev.missingEither ? { tone: "watch", text: `${batches(ev.missingEither)} with a material requirement exception`, short: "Requirement exceptions" } : { tone: "dated", text: "Planning evidence only", short: "Planning evidence" })
-    : { tone: "unknown", text: "Material evidence not available", short: "Not available" };
+    : ev.status === "STALE" && ev.readiness ? { tone: "unknown", text: ev.readiness.headline, short: ev.readiness.short } : { tone: "unknown", text: "Material evidence not available", short: "Not available" };
   const di = ev.status === "OK" ? deficitInsight(doc) : null;
-  out.materials = !di || !di.readable ? { tone: "unknown", text: "Material evidence not available", short: "Not available" }
+  out.materials = !di || !di.readable ? (ev.status === "STALE" && ev.readiness ? { tone: "unknown", text: ev.readiness.headline, short: ev.readiness.short } : { tone: "unknown", text: "Material evidence not available", short: "Not available" })
     : di.lines ? { tone: "watch", text: `${di.lines} book-stock deficit line${di.lines === 1 ? "" : "s"} (dated book evidence)`, short: "Book-stock deficits" } : { tone: "dated", text: "Dated book evidence only", short: "Book evidence" };
   return out;
 }
@@ -348,9 +345,80 @@ export { fmtInstant };
 // ---- final server package (deployed 20 Dec 2026): distinct-batch material priority, requirement exceptions, source freshness ----------------------------
 // All three are read from the server's own counts. A block that is internally inconsistent is refused whole ({ invalid }), never partly shown, and nothing is derived from legacy flags.
 export const PRIORITY_CONTRACT = "MATERIAL_PRIORITY_V1";
+/** Whether the report as a whole is an INTERIM report: its material evidence is not current, so the material statements rest on an earlier assessment. One reading for the screen, the PDF and the infographic;
+ *  a report whose assessments are current (or that makes no material statement) is not marked. */
+export function interimStatus(doc) {
+  const ev = independentEvidence(doc);
+  if (ev.status !== "STALE") return { interim: false, label: "", reason: "" };
+  return { interim: true, label: "Interim material position: material evidence not current", reason: readinessNote(ev.readiness) || "Material evidence is not current." };
+}
+/** The three time scopes of a management report, kept apart: activity in the selected period, the position as it stands, and the procurement planning month. */
+export function reportScopes(doc) {
+  const q = quantitySection(doc), month = q?.month ? `${MONTHS[+q.month.slice(5, 7) - 1]} ${q.month.slice(0, 4)}` : "";
+  const period = doc.kind === "monthly" ? `${MONTHS[+doc.to.slice(5, 7) - 1]} ${doc.to.slice(0, 4)}` : doc.kind === "weekly" ? `${fmtDate(doc.from)} to ${fmtDate(doc.to)}` : fmtDate(doc.to);
+  return [["Sales and production activity", period], ["Stock, production and finance position", doc.generated_at ? `as read ${fmtInstant(doc.generated_at)}` : "latest read"], ...(month ? [["Procurement quantities", `${month} plan`]] : [])];
+}
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+/** Requirement quantities (R3): the on-demand section "material_quantities", read once per report. Every block is the procurement planner's own reading for one material (gross requirement,
+ *  stock, mrp net, outstanding indents, net after indents, MOQ) with an explicit state; the queue basis is a separate measure and is never added to or netted against it. A quantity the server
+ *  did not supply is null (shown as a dash), never zero. */
+export const QUANTITIES_CONTRACT = "MATERIAL_REQUIREMENT_QUANTITIES_V1";
+export const QTY_STATES = Object.freeze({
+  ESTABLISHED: "", PROVISIONAL: "provisional: purchase rounding is under review",
+  REVIEW_REQUIRED: "requirement under review: the stock or mapping record needs attention, so only the gross requirement is shown",
+  NOT_IN_PROCUREMENT_PLAN: "not in the procurement plan (made in-house or bought just in time)",
+  UNIT_MISMATCH: "the queue unit differs from the plan unit, so no quantity is shown",
+});
+/** One material's block -> { state, gate, uom, gross, stock, mrp, open, net, moq, queue } or null when the block is absent or inconsistent (refused whole, never partly shown). */
+export function parseQuantities(q) {
+  const x = obj(q);
+  if (!x || !Object.hasOwn(QTY_STATES, x.state)) return null;
+  const out = { state: x.state, gate: x.gate ? String(x.gate) : "", uom: x.uom ? String(x.uom) : "", gross: null, stock: null, mrp: null, open: null, net: null, moq: null, queue: null };
+  if (x.state === "NOT_IN_PROCUREMENT_PLAN" || x.state === "UNIT_MISMATCH") return out;
+  const gross = num(x.gross_required_qty);
+  if (gross === null || gross < 0) return null;
+  out.gross = gross;
+  if (x.state === "REVIEW_REQUIRED") return out;
+  const stock = num(x.stock_qty), mrp = num(x.mrp_net_qty), open = num(x.outstanding_indent_qty), net = num(x.net_requirement_qty), moq = num(x.moq_qty);
+  if (net === null || net < 0 || (open !== null && open < 0) || (mrp !== null && mrp < 0)) return null;
+  Object.assign(out, { stock, mrp, open, net, moq });
+  if (obj(x.queue_basis)) out.queue = { required: num(x.queue_basis.required_from_stock_qty), uncovered: num(x.queue_basis.uncovered_qty) };
+  return out;
+}
+/** The section as a whole: { state, note, month, stockAsOf, basis, counts, items } or null when the server (or the read) supplied none. */
+export function quantitySection(doc) {
+  const s = sec(doc, "material_quantities");
+  if (!s) return null;
+  if (s.status === "WITHHELD") return { state: "WITHHELD", note: "Requirement quantities are shown only to readers with procurement access.", items: null };
+  const d = hasPayload(s) ? obj(s.data) : null;
+  if (s.source_changed) return { state: "UNAVAILABLE", note: "The material evidence was refreshed while this report was being prepared, so the requirement quantities were not combined with it. Generate the report again.", items: null };
+  if (s.client_error || !d) return { state: "UNAVAILABLE", note: "Requirement quantities could not be read just now, so none are shown. A dash is never a zero.", items: null };
+  if (d.contract !== QUANTITIES_CONTRACT) return { state: "UNAVAILABLE", note: "The requirement quantities were not in the expected form, so none are shown.", items: null };
+  if (d.state === "UNAVAILABLE") return { state: "UNAVAILABLE", note: "The procurement plan could not be read just now, so no requirement quantity is shown. A dash is never a zero.", items: null };
+  const items = obj(d.items) || {};
+  return { state: String(d.state || ""), note: "", month: ymd(d.planning_month), stockAsOf: ymd(d.stock_as_of), basis: d.basis ? String(d.basis) : "", counts: obj(d.counts) || {}, items };
+}
 export const EXCEPTIONS_CONTRACT = "REQUIREMENT_EXCEPTIONS_V1";
 export const PRIORITY_CLASS = Object.freeze({ RECORDED_STOCK_DEFICIT: "Recorded stock deficit", COMPETING_DEMAND: "Competing demand", RECEIVING_BACKED: "Receiving backed", ISSUE_PENDING_STOCK_AVAILABLE: "Issue pending, stock available", EVIDENCE_REVIEW: "Evidence review" });
 export const RECORD_CLASS = Object.freeze({ NEGATIVE_STOCK_RECORD: "Negative stock record", MISSING_STOCK_RECORD: "No stock record", DUPLICATE_STOCK_RECORD: "More than one stock record", MISSING_STOCK_QUANTITY: "Stock record has no quantity", ISSUE_DISCREPANCY: "Issue or unit discrepancy", RECORDED_STOCK_DEFICIT: "Recorded stock below requirement", COMPETING_DEMAND: "Competing demand", INTERNAL_SEMI_ROUTE: "Made in-house (semi-process route)", EVIDENCE_REVIEW: "Evidence review" });
+// The readiness check behind `records` covers only raw-material batches not yet started, and its classes are not all record defects (issue #641).
+// defects = a record needs correcting; other = a shortage, shared demand or another reading that is not a defect.  When the supply position is assessed (`m`),
+// a material it already lists as short or as not assessed for the same reason is not repeated: `repeated` counts those, so nothing is silently dropped.
+const RECORD_DEFECTS = new Set(["NEGATIVE_STOCK_RECORD", "MISSING_STOCK_RECORD", "DUPLICATE_STOCK_RECORD", "MISSING_STOCK_QUANTITY", "ISSUE_DISCREPANCY"]);
+const SHORTAGE_CLASSES = new Set(["RECORDED_STOCK_DEFICIT", "COMPETING_DEMAND"]);
+const SAME_CAUSE = { NEGATIVE_STOCK_RECORD: ["NEGATIVE_STOCK"], MISSING_STOCK_RECORD: ["STOCK_ITEM_NOT_LINKED", "STOCK_ITEM_NOT_IN_LOAD"] };
+export function splitRecords(records, m = null) {
+  const assessed = m?.state === "ASSESSED";
+  const short = new Set(assessed ? (m.rows || []).filter((r) => r.kind === "RM").map((r) => r.name) : []);
+  const unassessed = new Map();
+  if (assessed) for (const g of m.notAssessed || []) for (const x of g.materials) if (x.kind === "RM") unassessed.set(x.name, g.code);
+  const out = { defects: [], other: [], repeated: 0 };
+  for (const r of records || []) {
+    if (SHORTAGE_CLASSES.has(r.klass) ? short.has(r.name) || unassessed.has(r.name) : SAME_CAUSE[r.klass]?.includes(unassessed.get(r.name))) out.repeated += 1;
+    else (RECORD_DEFECTS.has(r.klass) ? out.defects : out.other).push(r);
+  }
+  return out;
+}
 export const PM_CATEGORY = Object.freeze({ MISSING_PACKING_REQUIREMENT: "No packing requirement recorded", MISSING_PACKING_ROUTE: "No packing route recorded", RESIDUAL_BULK_DISPOSITION: "Residual bulk below the smallest pack: disposition decision", IMMEDIATE_PACKING_COMMITMENT_REQUIRED: "Packing commitment required now", RESIDUAL_BULK_PACK_COMMITMENT_REQUIRED: "Residual bulk: pack commitment required", LATER_STAGE_PACKING: "Packing is a later stage", OTHER_EVIDENCE_EXCEPTION: "Other evidence exception" });
 export const RM_CATEGORY = Object.freeze({ RECORDED_STOCK_DEFICIT: "Recorded stock deficit", COMPETING_DEMAND: "Competing demand", STOCK_RECORD_EXCEPTION: "Stock-record exception", ISSUE_DISCREPANCY: "Issue or unit discrepancy", INTERNAL_SEMI_ROUTE: "Made in-house (semi-process route)", MISSING_STOCK_LINE_EVIDENCE: "No stock line evidence", NO_DEFICIT_OBSERVED: "No deficit observed", PRIOR_STAGE_EVIDENCE_REQUIRED: "Prior-stage evidence required", HISTORICAL_RM_NOT_APPLICABLE_TO_CURRENT_STAGE: "Raw material no longer applies at this stage", CURRENT_OPERATION_RM_NOT_ESTABLISHED: "Current operation: raw material not established", ROUTINE_STORAGE_RM_NOT_ESTABLISHED: "Routine storage: raw material not established", OTHER_EVIDENCE_EXCEPTION: "Other evidence exception" });
 const label = (map, code) => map[code] || String(code || "Not stated").replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());
@@ -359,7 +427,7 @@ const priorityData = (doc) => { const s = sec(doc, "material_shortages"), d = ha
 
 /** Distinct-batch material priority (RM and PM). null when the server did not supply the contract (older server); { invalid } when it is inconsistent. Never a physical shortage. */
 export function materialPriority(doc) {
-  const d = priorityData(doc), p = d ? obj(d.material_priority_v1) : null;
+  const d = priorityData(doc), p = d ? obj(d.material_priority_v1) : null, qs = quantitySection(doc);
   if (!p) return null;
   if (p.contract !== PRIORITY_CONTRACT || !Array.isArray(p.kinds)) return { invalid: "The material priority block was not in the expected form, so it is not shown." };
   const kinds = {};
@@ -367,7 +435,7 @@ export function materialPriority(doc) {
     if (!obj(k) || !["RM", "PM"].includes(k.kind) || kinds[k.kind]) return { invalid: "The material priority block repeated or misnamed a material kind, so it is not shown." };
     const assessed = int(k.assessed_batches), actionable = int(k.actionable_batches), sum = int(k.sum_of_item_batches), ranked = int(k.ranked_items), included = int(k.items_included);
     if ([assessed, actionable, sum, ranked, included].some((x) => x === null) || actionable > assessed || sum < actionable || !Array.isArray(k.items) || k.items.length !== included || included > ranked) return { invalid: "The material priority counts do not reconcile, so the block is not shown." };
-    const items = k.items.map((x) => obj(x) ? { rank: int(x.rank), name: String(x.material || ""), uom: x.uom ? String(x.uom) : "", deficit: int(x.deficit_batches), competing: int(x.competing_demand_batches), affected: int(x.affected_batches), lines: int(x.requirement_lines) } : null);
+    const items = k.items.map((x) => obj(x) ? { rank: int(x.rank), name: String(x.material || ""), uom: x.uom ? String(x.uom) : "", deficit: int(x.deficit_batches), competing: int(x.competing_demand_batches), affected: int(x.affected_batches), lines: int(x.requirement_lines), q: qs?.items ? parseQuantities(qs.items[k.kind]?.[String(x.material_id)]) : null } : null);
     if (items.some((x) => !x || x.rank === null || !x.name || x.affected === null || x.deficit === null || x.competing === null || x.affected < x.deficit || x.affected < x.competing)) return { invalid: "A ranked material in the priority block is malformed, so the block is not shown." };
     kinds[k.kind] = { assessed, actionable, sum, ranked, included, complete: included === ranked, items, classes: countMap(k.distinct_batches_by_class, PRIORITY_CLASS), queue: countMap(k.actionable_batches_by_queue_state, {}) };
   }
@@ -383,7 +451,9 @@ export function requirementExceptionsV1(doc) {
   const d = priorityData(doc), e = d ? obj(obj(d.material_priority_v1)?.requirement_exceptions) : null;
   if (!e) return null;
   if (e.contract !== EXCEPTIONS_CONTRACT) return { invalid: "The requirement exceptions block was not in the expected form, so it is not shown." };
-  if (e.state !== "ESTABLISHED" && e.state !== "OK" && e.state !== "AVAILABLE") return { invalid: null, established: false, state: String(e.state || "NOT_ESTABLISHED") };
+  // The deployed readiness serving labels a current assessment PLANNING_EVIDENCE_ONLY (planning evidence, never a physical count): it is read when the server also marks it current.
+  const planning = e.state === "PLANNING_EVIDENCE_ONLY" && e.evidence_current === true && e.identity_reconciled !== false;
+  if (!planning && e.state !== "ESTABLISHED" && e.state !== "OK" && e.state !== "AVAILABLE") return { invalid: null, established: false, state: String(e.state || "NOT_ESTABLISHED") };
   const evidence = int(e.evidence_batches), active = int(e.active_batches), recipe = int(e.missing_recipe_batches), pack = int(e.missing_packing_material_basis_batches), both = int(e.missing_recipe_and_packing_basis_batches);
   const pm = countMap(e.pm_batches_by_category, PM_CATEGORY), rm = countMap(e.rm_batches_by_category, RM_CATEGORY), add = (l) => l.reduce((a, x) => a + x.n, 0);
   if ([evidence, active, recipe, pack, both].some((x) => x === null) || evidence > active || add(pm) !== evidence || add(rm) !== evidence || both > Math.min(recipe, pack)) return { invalid: "The requirement exception counts do not reconcile, so they are not shown." };
@@ -401,25 +471,67 @@ export function sourceFreshness(doc) {
 }
 /** One sentence per stale or missing source, for every surface. */
 export const freshnessNotes = (fr) => (fr ? [...fr.stale.map((x) => `${x.label} stock is stale: last recorded ${x.at ? fmtDate(x.at) : "on an unrecorded date"}${x.age ? ` (${x.age} days old)` : ""}.`), ...fr.missing.map((x) => `${x.label} stock has no recorded date.`)] : []);
+// ---- indirect materials (consumables and fuel): the server's own ranking, deployed 24 Dec 2026 (IND_REQUIREMENT_PRIORITY_V1) ----------------------------------
+// Read as supplied: the server ranks, nets stock and open indents and states the basis of each item. Nothing is recalculated here. A block that does not reconcile is refused whole.
+export const IND_PRIORITY_CONTRACT = "IND_REQUIREMENT_PRIORITY_V1";
+const IND_STATES = Object.freeze(["NOT_ESTABLISHED", "ESTABLISHED", "PROVISIONAL", "MIXED"]);
+export function indRequirementPriority(doc) {
+  const d = priorityData(doc), p = d ? obj(d.ind_requirement_priority) : null;
+  if (!p) return null;
+  if (p.contract !== IND_PRIORITY_CONTRACT || !IND_STATES.includes(p.state)) return { invalid: "The indirect-material priority was not in the expected form, so it is not shown." };
+  if (p.state === "NOT_ESTABLISHED") return { invalid: null, established: false, reason: p.reason ? String(p.reason) : "" };
+  const assessed = int(p.assessed_items), ranked = int(p.ranked_items), prov = int(p.provisional_items), provRanked = int(p.provisional_ranked_items);
+  const bad = (t) => ({ invalid: `The indirect-material priority ${t}, so it is not shown.` });
+  if ([assessed, ranked, prov, provRanked].some((x) => x === null) || !Array.isArray(p.items)) return bad("was incomplete");
+  if (ranked > assessed || prov > assessed || provRanked > prov || provRanked > ranked || p.items.length > ranked) return bad("did not reconcile");
+  if ((p.state === "ESTABLISHED" && prov !== 0) || (p.state === "PROVISIONAL" && prov !== assessed) || (p.state === "MIXED" && !(prov > 0 && prov < assessed))) return bad("did not agree with its own state");
+  const items = [];
+  for (const x of p.items) {
+    const rank = obj(x) ? int(x.rank) : null, net = obj(x) ? num(x.net_requirement_qty) : null;
+    if (!obj(x) || rank === null || !x.name || !["ESTABLISHED", "PROVISIONAL"].includes(x.evidence_state) || (net === null && x.procurement_restricted !== true)) return bad("had a malformed item");
+    items.push({ restricted: x.procurement_restricted === true, rank, name: String(x.name), uom: x.uom ? String(x.uom) : "", provisional: x.evidence_state === "PROVISIONAL", net, gross: num(x.demand_qty), stock: num(x.stock_qty), open: num(x.outstanding_indent_qty), stockAsOf: ymd(x.stock_as_of), basis: x.basis_text ? String(x.basis_text) : "" });
+  }
+  if (items.filter((i) => i.provisional).length > provRanked) return bad("did not reconcile");
+  return { invalid: null, established: true, state: p.state, assessed, ranked, provisional: prov, partial: p.partial_coverage === true, items };
+}
+/** The management reading of the ranking: one headline, one honest note about early indications, and one line per item. */
+export function indView(ip, nItems) {
+  const n = (c, one, many) => `${fmtInt(c)} ${c === 1 ? one : many}`;
+  const headline = ip.assessed === 0 ? "No indirect material could be assessed this month." : ip.ranked === 0 ? `None of the ${n(ip.assessed, "assessed item", "assessed items")} needs further supply after stock and open indents.`
+    : `${fmtInt(ip.ranked)} of ${n(ip.assessed, "assessed item", "assessed items")} still ${ip.ranked === 1 ? "needs" : "need"} supply after stock and open indents.`;
+  const early = ip.provisional === 0 ? "" : ip.provisional === ip.assessed ? "These readings rest on fewer than 12 months of recorded use, so they are early indications, not purchase recommendations."
+    : `${n(ip.provisional, "reading rests", "readings rest")} on fewer than 12 months of recorded use and ${ip.provisional === 1 ? "is an early indication" : "are early indications"}, not purchase recommendations.`;
+  const partial = ip.partial ? "Some items are not ranked because their records need review." : "";
+  const items = ip.items.slice(0, nItems).map((i) => ({ rank: i.rank, name: i.name, uom: i.uom, restricted: i.restricted, provisional: i.provisional, net: i.net, gross: i.gross, stock: i.stock, open: i.open, stockAsOf: i.stockAsOf, basis: i.basis,
+    line: `${i.restricted ? "" : `${fmtQty(i.net)}${i.uom ? ` ${i.uom}` : ""} still needed · `}${i.stock === null ? "stock not recorded" : `${fmtQty(i.stock)} in stock`}${i.open ? ` · ${fmtQty(i.open)} on open indents` : ""}${i.basis ? ` · ${i.basis.replace(/^Based on/, "based on")}` : ""}${i.provisional ? " · early indication" : ""}` }));
+  return { state: ip.state, headline, early, partial, assessed: ip.assessed, ranked: ip.ranked, provisional: ip.provisional, items, shown: items.length, complete: ip.items.length <= nItems && ip.items.length === ip.ranked, note: [early, partial].filter(Boolean).join(" ") };
+}
 export const PM_ACTION = Object.freeze({ MISSING_PACKING_REQUIREMENT: "Record the packing requirement", MISSING_PACKING_ROUTE: "Record the packing route", RESIDUAL_BULK_DISPOSITION: "Decide whether to pack, blend or dispose of the residual bulk", IMMEDIATE_PACKING_COMMITMENT_REQUIRED: "Commit packing material for packing now", RESIDUAL_BULK_PACK_COMMITMENT_REQUIRED: "Commit a pack size for the residual bulk", LATER_STAGE_PACKING: "No action yet: packing comes at a later stage", OTHER_EVIDENCE_EXCEPTION: "Review the batch evidence" });
 export const RM_ACTION = Object.freeze({ STOCK_RECORD_EXCEPTION: "Correct the stock record", RECORDED_STOCK_DEFICIT: "Arrange supply, or confirm the physical stock", COMPETING_DEMAND: "Decide the batch order, or arrange supply", ISSUE_DISCREPANCY: "Reconcile the issue or unit", INTERNAL_SEMI_ROUTE: "Check the in-house semi-process batch", MISSING_STOCK_LINE_EVIDENCE: "Add the missing stock line", NO_DEFICIT_OBSERVED: "No action: no deficit recorded", PRIOR_STAGE_EVIDENCE_REQUIRED: "Complete the earlier-stage evidence", HISTORICAL_RM_NOT_APPLICABLE_TO_CURRENT_STAGE: "No action: raw material no longer applies at this stage", CURRENT_OPERATION_RM_NOT_ESTABLISHED: "No action: operation in progress", ROUTINE_STORAGE_RM_NOT_ESTABLISHED: "No action: routine storage", OTHER_EVIDENCE_EXCEPTION: "Review the batch evidence" });
 /** One semantic reading of the material priorities, requirement exceptions and source freshness, shared by the screen, the PDF and the PNG so the three never differ. null when the server supplied none of it. */
 export function priorityView(doc, nItems = 5) {
   const p = materialPriority(doc), x = requirementExceptionsV1(doc), fr = sourceFreshness(doc);
   if (!p && !x && !fr) return null;
-  const out = { invalid: [], kinds: [], ind: null, records: [], exc: null, freshness: freshnessNotes(fr), freshnessRows: fr?.sources || [], wording: "Recorded in book stock; not a verified physical shortage." };
+  const out = { invalid: [], quantities: quantitySection(doc), kinds: [], ind: null, records: [], exc: null, freshness: freshnessNotes(fr), freshnessRows: fr?.sources || [], wording: "Recorded in book stock; not a verified physical shortage." };
   if (p?.invalid) out.invalid.push(p.invalid);
   else if (p) {
     for (const [k, name] of [["rm", "Raw materials"], ["pm", "Packing materials"]]) {
       const b = p[k], n = (c) => b.classes.find((y) => y.code === c)?.n || 0;
       out.kinds.push({ kind: k.toUpperCase(), name, assessed: b.assessed, actionable: b.actionable, deficit: n("RECORDED_STOCK_DEFICIT"), competing: n("COMPETING_DEMAND"), review: n("EVIDENCE_REVIEW"), ranked: b.ranked, shown: Math.min(nItems, b.items.length), complete: b.complete && b.items.length <= nItems,
-        items: b.items.slice(0, nItems).map((i) => ({ rank: i.rank, name: i.name, uom: i.uom, deficit: i.deficit, competing: i.competing, affected: i.affected, line: `${fmtInt(i.affected)} batch${i.affected === 1 ? "" : "es"} affected: ${fmtInt(i.deficit)} with a recorded deficit, ${fmtInt(i.competing)} competing for the same stock` })) });
+        toProcure: b.items.filter((i) => i.q && i.q.net !== null && i.q.net > 0).map((i) => ({ rank: i.rank, name: i.name, uom: i.uom, affected: i.affected, open: i.q.open, net: i.q.net, provisional: i.q.state === "PROVISIONAL" })),
+        items: b.items.slice(0, nItems).map((i) => ({ rank: i.rank, name: i.name, uom: i.uom, deficit: i.deficit, competing: i.competing, affected: i.affected, q: i.q, line: `${fmtInt(i.affected)} batch${i.affected === 1 ? "" : "es"} affected: ${fmtInt(i.deficit)} with a recorded deficit, ${fmtInt(i.competing)} competing for the same stock` })) });
     }
     out.records = p.records.filter((r) => r.name);
+    // The head states the genuine source state only: a stale or missing consumables/fuel stock source (an update is pending), or otherwise just that the priority data is unavailable. RM/PM methodology is never applied.
+    const indSrc = (fr?.sources || []).filter((s) => ["consumable", "fuel"].includes(String(s.kind).toLowerCase()));
+    out.indHead = p.indEstablished ? "" : indSrc.some((s) => s.state === "STALE" || s.state === "MISSING") ? "Consumables stock update pending" : "Priority data unavailable";
     out.ind = p.indEstablished ? null : (p.indReason || "Indirect materials (consumables and fuel) have no requirement basis in the evidence, so no priority is established for them.");
   }
+  { const ip = indRequirementPriority(doc);
+    if (ip?.invalid) out.invalid.push(ip.invalid);
+    else if (ip?.established) { out.indView = indView(ip, nItems); out.ind = null; out.indHead = ""; } }
   if (x?.invalid) out.invalid.push(x.invalid);
   else if (x?.established) out.exc = { active: x.active, evidence: x.evidence, recipe: x.recipe, pack: x.pack, both: x.both, observedAt: x.observedAt, pm: x.pm.map((c) => ({ ...c, action: PM_ACTION[c.code] || "Review the batch evidence", actionNeeded: !/^(LATER_STAGE_PACKING)$/.test(c.code) })), rm: x.rm.filter((c) => c.n > 0).map((c) => ({ ...c, action: RM_ACTION[c.code] || "Review the batch evidence", actionNeeded: !/^(NO_DEFICIT_OBSERVED|HISTORICAL_RM_NOT_APPLICABLE_TO_CURRENT_STAGE|CURRENT_OPERATION_RM_NOT_ESTABLISHED|ROUTINE_STORAGE_RM_NOT_ESTABLISHED)$/.test(c.code) })), note: x.note };
-  else if (x && !x.established) out.invalid.push(`Requirement exception causes are not available (${x.state.replace(/_/g, " ").toLowerCase()}): the breakdown by cause comes from the material-priority assessment, which is not current. Any batch count of requirement exceptions comes from the independent evidence and is a separate reading.`);
+  else if (x && !x.established) { const ev = independentEvidence(doc); out.invalid.push(ev.status === "STALE" ? `Requirement exception causes are waiting for the material assessment. ${ev.why}` : `Requirement exception causes are not available (${x.state.replace(/_/g, " ").toLowerCase()}) from the material-priority assessment. Where the independent evidence names batches, their causes and corrective actions are listed with them.`); }
   return out;
 }
