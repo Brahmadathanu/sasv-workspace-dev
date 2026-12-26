@@ -743,10 +743,10 @@ const completeDraft = {
 };
 const verifySummary = summarizeVerifyReviewedLines(
   [
-    { source_composition_line_id: 1, review_status: "IN_REVIEW" },
+    { source_composition_line_id: 1, review_status: "IN_REVIEW", raw_reference_text: "Licensed book, p. 1" },
     { source_composition_line_id: 2, review_status: "PENDING" },
     { source_composition_line_id: 3, review_status: "IN_REVIEW" },
-    { source_composition_line_id: 4, review_status: "IN_REVIEW" },
+    { source_composition_line_id: 4, review_status: "IN_REVIEW", raw_reference_text: "Licensed book, p. 1" },
     { source_composition_line_id: 5, review_status: "VERIFIED" },
   ],
   new Map([

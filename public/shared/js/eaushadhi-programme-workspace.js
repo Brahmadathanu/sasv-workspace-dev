@@ -205,6 +205,22 @@ function cardRows(cards, reqs) {
   return [...rows, ...reqs.map(requirementRow)];
 }
 
+/**
+ * The Composition lane shows its line counts, plus only what those counts do not already say: the title belongs to the Product
+ * Details lane, an unapproved formulation is the "Approved" count, and a missing terminology mapping is first of all a line
+ * without a source reference. Once every reference is set, a mapping still missing means the book has no portal name yet.
+ */
+function compositionRows(cards, reqs) {
+  const done = (title) => cards.some((c) => c.title === title && c.state === "done");
+  const mapping = ["TERMINOLOGY_MAPPING_MISSING", "TERMINOLOGY_MAPPING_CANDIDATE_ONLY"];
+  const repeated = ["COMPOSITION_LINE_OPTIONS_INCOMPLETE", "COMPOSITION_TITLE_MISSING", "COMPOSITION_AWAITING_REVIEW", "COMPOSITION_AWAITING_APPROVER", ...mapping];
+  if (!done("Approved")) repeated.push("APPROVED_FORMULATION_MISSING");
+  const extra = done("Source reference") && reqs.some((b) => mapping.includes(b.code))
+    ? [{ title: "Reference portal name", state: "todo", label: "Missing" }]
+    : [];
+  return cardRows([...cards, ...extra], reqs.filter((b) => !repeated.includes(b.code)));
+}
+
 export function boardHtml(item, { portalAvailable = false, detailsCards = null, compositionCards = null } = {}) {
   const entryRule = ` Being ready is not permission to enter: entry also needs authorisation for this product, a trusted preflight and the SASV desktop app.${portalAvailable ? "" : " This web version shows status only."}`;
   const buckets = { details: [], composition: [], qc: [], documents: [], other: [] };
@@ -221,7 +237,7 @@ export function boardHtml(item, { portalAvailable = false, detailsCards = null, 
       // requirements the seven cards already show are not repeated; anything else the server reports is still listed
       ? cardRows(detailsCards, (buckets.details || []).filter((b) => !STAGE_ITEMS.details.some(([, codes]) => codes.includes(b.code))))
       : s.tab === "composition" && compositionCards
-        ? cardRows(compositionCards, (buckets.composition || []).filter((b) => b.code !== "COMPOSITION_LINE_OPTIONS_INCOMPLETE"))
+        ? compositionRows(compositionCards, buckets.composition || [])
         : stageItemRows(s.tab, s.preparation.tone === "success", buckets[s.tab] || []),
     grid: !((s.tab === "details" && detailsCards) || (s.tab === "composition" && compositionCards)),
   }));
