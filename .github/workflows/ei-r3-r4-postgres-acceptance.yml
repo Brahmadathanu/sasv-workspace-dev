@@ -1,6 +1,8 @@
 name: EI R3 R4 PostgreSQL acceptance
 on:
   pull_request:
+    # Drafts skip the job (see "if" below). Mark the pull request ready, or add the full-checks label, to run it.
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'supabase/migrations/20261211125141_ei_r8_management_alerts_evidence_metadata.sql'
       - 'supabase/migrations/20261211034319_ei_r8_management_alerts_performance_recovery.sql'
@@ -30,6 +32,10 @@ on:
       - 'supabase/tests/mis_g7/ei_access_live_catalog_fixture.sql'
       - '.github/workflows/ei-r3-r4-postgres-acceptance.yml'
   workflow_dispatch:
+# A newer push to the same pull request cancels the older run. Runs on main and manual runs are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -45,6 +51,7 @@ jobs:
       - name: Verify production Data API schema boundary read-only
         run: node docs/executive-intelligence-r2/candidates/management-alerts-r8/verify_private_data_api.mjs
   isolated-postgres:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'full-checks')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -78,3 +85,4 @@ jobs:
         with:
           name: ei-pg-${{ matrix.pg }}
           path: ei-pg-results.txt
+          retention-days: 7
