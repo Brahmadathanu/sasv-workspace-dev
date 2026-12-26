@@ -116,13 +116,13 @@ function applyRmReturnFocusContext() {
 
   if (!RETURN_FROM_RM_CONTEXT.syncOk) {
     showToast(
-      "Allocation saved, but background sync reported a warning. Queue is reloading latest snapshot.",
+      "Allocation saved. Blocker lists are not updated yet and will catch up later.",
       "info",
       5200,
     );
   } else {
     showToast(
-      "Allocation saved and synced. Returned to Execution Queue.",
+      "Allocation saved. Blocker lists will update shortly. Returned to Execution Queue.",
       "success",
     );
   }
