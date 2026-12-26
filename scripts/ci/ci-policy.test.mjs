@@ -83,3 +83,15 @@ test("the release workflow and the gate are wired to these checks", () => {
   assert.match(fs.readFileSync(new URL("publish-sasv-release.yml", dir), "utf8"), /node scripts\/ci\/release-acceptance\.mjs/);
   assert.match(fs.readFileSync(new URL("final-acceptance.yml", dir), "utf8"), /statuses: write/);
 });
+
+// A workflow that skips drafts must skip every job on drafts. Otherwise its draft run ends "success" with work
+// not done, and the gate could read that as a pass before the ready-for-review run appears.
+test("in draft-gated workflows every job follows the draft rule", () => {
+  for (const name of fs.readdirSync(dir)) {
+    const text = fs.readFileSync(new URL(name, dir), "utf8").replace(/\r\n/g, "\n");
+    if (!text.includes("ready_for_review") || name === "final-acceptance.yml") continue;
+    const jobs = text.slice(text.indexOf("\njobs:\n") + 7).split(/^(?=  [\w-]+:\n)/m).filter((j) => /^  [\w-]+:\n/.test(j));
+    assert.ok(jobs.length, name);
+    for (const job of jobs) assert.match(job, /^    if: .*github\.event\.pull_request\.draft.*full-checks/m, `${name}: ${job.split("\n")[0].trim()}`);
+  }
+});
