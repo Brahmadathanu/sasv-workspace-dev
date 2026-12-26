@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 
 const root = new URL("../../../", import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, root), "utf8");
-const ORIGIN = "https://hub.test", TOKEN = "20261222-pr26";
+const ORIGIN = "https://hub.test", TOKEN = "20261225-pr33";
 const PEQ = "/shared/js/production-execution-queue.js", GATE = (t) => `/shared/js/peq-gate-state.js?v=${t}`;
 
 function sandbox() {

@@ -8,10 +8,10 @@
 //   BANK_MANUFACTURING_CLOSE_V1                    the existing server close (qualified; every figure present). Its bank-issue fields are the server's own safeguard and stay there.
 //   DEPARTMENTAL_MANUFACTURING_STATEMENT_V1        the departmental statement requested under server PR #638 (see PERIODIC_REPORTING_DEPARTMENTAL_STATEMENT_CONTRACT_20261218.md):
 //                                                  historical-cutoff rows, figures may be null with a reason, no bank total and no bank-issue right.
-import { tokenOf, fmtToken, fmtDate, fmtInstant, periodLabel } from "./periodic-reporting-contract.js?v=20261222-pr26";
-import { esc } from "./periodic-reporting-charts.js?v=20261222-pr26";
-import { PdfDoc, textWidth } from "./periodic-reporting-pdf.js?v=20261222-pr26";
-import { footerText } from "./periodic-reporting-footer.js?v=20261222-pr26";
+import { tokenOf, fmtToken, fmtDate, fmtInstant, periodLabel } from "./periodic-reporting-contract.js?v=20261225-pr33";
+import { esc } from "./periodic-reporting-charts.js?v=20261225-pr33";
+import { PdfDoc, textWidth } from "./periodic-reporting-pdf.js?v=20261225-pr33";
+import { footerText } from "./periodic-reporting-footer.js?v=20261225-pr33";
 
 export const BANK_CONTRACT = "BANK_MANUFACTURING_CLOSE_V1";
 export const DEPT_CONTRACT = "DEPARTMENTAL_MANUFACTURING_STATEMENT_V1";

@@ -1,14 +1,16 @@
 // Periodic Management Reporting — management report composition (daily, weekly, monthly).
 // Builds HTML strings from a document of sections (the complete on-demand report or the restricted preview). One composition feeds three outputs:
 // the screen/A4 report, the portrait share cards and the annexures. It displays server figures; it derives none.
-import { KINDS, SECTION_LABELS, CHAPTERS, hasPayload, statusInfo, reasonLabel, scopeLabel, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtInrFull, fmtDec, periodLabel, num, NO_PAYLOAD, fiscalLabel } from "./periodic-reporting-contract.js?v=20261222-pr26";
-import { esc, dumbbell, flow, chip, compare3, rankBars, stackBar, ring, columns, bullet, heat, TONES, MOTIF } from "./periodic-reporting-charts.js?v=20261222-pr26";
-import { briefingHtml, briefingCards, dashboardHtml, ORG_NAME, briefingDate } from "./periodic-reporting-brief.js?v=20261222-pr26";
-import { story, planCountsHtml, exceptionPair } from "./periodic-reporting-story.js?v=20261222-pr26";
-import * as M from "./periodic-reporting-model.js?v=20261222-pr26";
-import * as E from "./periodic-reporting-evidence.js?v=20261222-pr26";
+import { KINDS, SECTION_LABELS, CHAPTERS, hasPayload, statusInfo, reasonLabel, scopeLabel, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtInrFull, fmtDec, periodLabel, num, NO_PAYLOAD, fiscalLabel } from "./periodic-reporting-contract.js?v=20261225-pr33";
+import { esc, dumbbell, flow, chip, compare3, rankBars, stackBar, ring, columns, bullet, heat, TONES, MOTIF } from "./periodic-reporting-charts.js?v=20261225-pr33";
+import { briefingHtml, briefingCards, dashboardHtml, ORG_NAME, briefingDate } from "./periodic-reporting-brief.js?v=20261225-pr33";
+import { story, planCountsHtml, exceptionPair } from "./periodic-reporting-story.js?v=20261225-pr33";
+import * as M from "./periodic-reporting-model.js?v=20261225-pr33";
+import * as E from "./periodic-reporting-evidence.js?v=20261225-pr33";
 import { yieldText, pipelineTotals, exceptionReason, humanise, pipelineStateLabel, evidenceLabel, measureLabel } from "./ei-production-model.js?ei-r8=24";
-import { detailHtml } from "./periodic-reporting-detail.js?v=20261222-pr26";
+import { diagnosticsModel, diagnosticsButton } from "./periodic-reporting-diagnostics.js?v=20261225-pr33";
+import { readinessHtml } from "./periodic-reporting-readiness.js?v=20261225-pr33";
+import { detailHtml } from "./periodic-reporting-detail.js?v=20261225-pr33";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation, STATUS_TEXT } from "./ei-alerts-model.js?ei-r8=24";
 
@@ -442,13 +444,24 @@ export function composeManagement(doc, ctx = {}) {
 
 // The on-screen report: the same briefing cards as the share image (at a glance), what needs attention, then each lens's supporting visuals folded
 // under one heading, then the source notes. Restricted previews keep the gated areas, under the same header.
+// "Records to complete": a compact button at the end of the Materials Inventory card (every diagnostic group concerns materials or their planning records); the list opens in a dialog the controller draws. Screen only.
+export function diagnosticsModelOf(ctx) { return ctx?.diag?.state === "done" ? diagnosticsModel(ctx.diag.section) : null; }
+// The readiness strip: what the material evidence is doing and what to do; shown only when it is not current. A fresh check (ctx.ready) replaces the report's own reading.
+export function readinessStrip(doc, ctx) {
+  const ev = E.independentEvidence(doc);
+  const own = ev.status === "STALE" ? ev.readiness : null, r = ctx?.ready?.reading || own;
+  if (!r) return "";
+  const rr = ctx?.ready?.reading && ctx.ready.reading.kind === "READY" && own ? { ...r, kind: "READY_AFTER", headline: "The material evidence is now current.", detail: "", action: "Generate the report again to include it.", tone: "ok", wait: false, attention: false } : r;
+  if (rr.kind === "READY") return "";
+  return readinessHtml(rr, { checking: !!ctx?.ready?.checking, cooldown: ctx?.ready?.cooldown || 0, supported: ctx?.ready?.supported !== false, canRequest: ctx?.ready?.canRequest === true, esc });
+}
 export function screenHtml(doc, ctx = {}) {
-  const v = story(doc, ctx);
-  const wrap = (cls, inner) => `<article class="pr-doc pr-story ps-screen pr-kind-${esc(doc.kind)} ${cls}" data-report="${esc(doc.report_id || "")}">${inner}</article>`;
+  const v = story(doc, ctx), btn = diagnosticsButton(ctx.diag, diagnosticsModelOf(ctx)), strip = readinessStrip(doc, ctx);
+  const wrap = (cls, inner) => `<article class="pr-doc pr-story ps-screen pr-kind-${esc(doc.kind)} ${cls}" data-report="${esc(doc.report_id || "")}">${strip}${inner}</article>`;
   const cards = briefingCards(doc);
   if (doc.generation_state === "PREVIEW" || !cards.length) return wrap("ps-gated", v.areas.join(""));
   const det = {}; for (const id of ["sales", "production", "fg", "materials", "finance"]) if (detailHtml(doc, id)) det[id] = true;
-  return wrap("", dashboardHtml(doc, det, ""));
+  return wrap("", dashboardHtml(doc, det, "", btn));
 }
 // Source notes and data status: a reference view for the report's preparers, after the annexures. It is not part of the report or any export.
 export function sourceNotesHtml(doc) {

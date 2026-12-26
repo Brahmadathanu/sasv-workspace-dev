@@ -1603,7 +1603,7 @@ let PERIODIC = null;
 async function loadPeriodicLens() {
   const tab = ACTIVE_TAB;
   if (!PERIODIC && tabPanel) tabPanel.innerHTML = `<div class="ei-state" role="status"><span class="table-loading-spinner" aria-hidden="true"></span> Loading Periodic Reporting...</div>`;
-  try { PERIODIC ||= await import("./periodic-reporting.js?v=20261222-pr26"); }
+  try { PERIODIC ||= await import("./periodic-reporting.js?v=20261225-pr33"); }
   catch (e) { console.error("[MIS] periodic reporting failed to load", e); if (tabPanel) tabPanel.innerHTML = `<div class="ei-state error" role="alert">Periodic Reporting could not be loaded. Check your connection and choose the lens again.</div>`; ACTIVE_TAB_FAILED = true; return; }
   if (ACTIVE_TAB !== tab || !tabPanel) return;
   await PERIODIC.mountPeriodicLens(tabPanel);
@@ -1828,13 +1828,13 @@ const XS_INFO = {
   category: { note: "The category with the largest known value and its share of the known total.", detail: "Shares are shown only when every category value is known and non-negative." },
   compose: { note: "Known stock value by canonical category and each category's share of the known total.", detail: "Shares are drawn only when every category value is known and non-negative. Select a category to open its items in Stock." },
   fgCover: { note: "SKUs by months of stock; each SKU is in exactly one status.", detail: "\"Cover not available\" covers stock or forecast that is unavailable and an explicit zero forecast; the register status says which. Zero stock is confirmed zero, and without demand evidence it is not called a shortage. There is no target stock level here, so stock above 6 months is not called excess. Select a status to open those SKUs in Stock." },
-  fgRecon: { note: "Reported godown stock by classification, whole business; not affected by search or filters.", detail: "Active SASV stock, inactive SASV residual stock and other manufacturing unit stock are kept separate and added up against the total the stock source reports. Other manufacturing unit products are not SASV products: they have no SASV SKU, are not missing SKU mappings and are left out of SASV demand coverage. Inactive SKU stock is also outside active coverage." },
+  fgRecon: { note: "Reported godown stock by classification, whole business; not affected by search or filters.", detail: "Manufactured active stock plus held traded stock (shown with its manufactured / traded split), inactive manufactured residual stock and other manufacturing unit stock are kept separate and added up against the total the stock source reports. Other manufacturing unit products are not SASV products: they have no SASV SKU, are not missing SKU mappings and are left out of SASV demand coverage. Inactive SKU stock is also outside active coverage." },
   excQty: { note: "Quantity and valuation checks, most serious first.", detail: "Negative, missing and zero quantities and items whose value cannot be calculated. Select a flagged row to open those items in Stock." },
   excId: { note: "Category and identity checks.", detail: "Items outside the canonical categories and rows that cannot be matched to a single item. Select a flagged row to open those items in Stock." },
   sub: { note: "Known stock value by subcategory, in the category colours.", detail: "Select a subcategory to open its items in Stock. Subcategories with no stock rows are not listed." },
   top: { note: "Share of the known stock value held by the largest items, in value order.", detail: "The denominator is the known signed stock value, so negative balances reduce it. Items without a usable value are excluded." },
   fgSkus: { note: "SKUs in the current finished goods stock position.", detail: "A SKU is one product pack. Stock is the current position; transfers into finished goods are period flows on Production Performance." },
-  fgValue: { note: "Stock value of active SASV finished goods as reported by the stock source, across IK, KKD and OK.", detail: "Shown only when the stock of every SKU and location is known. It excludes inactive SKUs and other manufacturing units (see the reconciliation in Coverage). The valuation basis (cost, selling rate or MRP) is not stated by the source, so this is not described as cost or retail value." },
+  fgValue: { note: "Stock value of the commercial finished goods position: active manufactured SASV SKUs plus held traded stock, across IK, KKD and OK.", detail: "Shown only when the stock of every SKU and location is known. Held traded stock counts whether or not its SKUs are commercially active; it excludes inactive manufactured SKUs and other manufacturing units (see the reconciliation in Coverage). The valuation basis (cost, selling rate or MRP) is not stated by the source, so this is not described as cost or retail value." },
   fgZero: { note: "SKUs whose stock is confirmed zero in every location.", detail: "Zero comes from an accepted, reconciled stock source. A SKU with zero stock and no forecast has no demand evidence, so it is not called a shortage; a missing stock figure is counted as unavailable, not as zero." },
   fgBelow1: { note: "SKUs with stock whose months of stock (stock divided by forecast) is below 1.", detail: "Months of stock needs a forecast. A SKU with stock and a missing or zero forecast has no cover figure and is not in this count." },
 };
@@ -2050,7 +2050,7 @@ function fgFigures() {
   if (an?.scope) {
     const s = an.scope, sv = s.stock_value || {}, su = s.stock_units || {}, fu = s.forecast_units || {};
     const flat = { stock_value_overall: sv.overall, stock_value_ik: sv.ik, stock_value_kkd: sv.kkd, stock_value_ok: sv.ok, stock_units_ik: su.ik, stock_units_kkd: su.kkd, stock_units_ok: su.ok, stock_units_overall: su.overall, forecast_units_ik: fu.ik, forecast_units_kkd: fu.kkd, forecast_units_ok: fu.ok };
-    return { state: "ok", scoped: xsScoped("fg"), source: "scope", skus: s.skus, withStock: s.skus_with_stock, value: sv.overall, flat, statuses: an.statuses || null, gaps: fgDataGaps(s), forecastTotal: fu.overall, stockUnits: su.overall, asOf: an.as_of || null, reportDate: an.report_date || null };
+    return { state: "ok", scoped: xsScoped("fg"), source: "scope", skus: s.skus, withStock: s.skus_with_stock, value: sv.overall, flat, statuses: an.statuses || null, byOrigin: s.stock_value_by_origin || null, skusTraded: hasValue(s.skus_traded) ? Number(s.skus_traded) : null, gaps: fgDataGaps(s), forecastTotal: fu.overall, stockUnits: su.overall, asOf: an.as_of || null, reportDate: an.report_date || null };
   }
   if (L.sum.status !== "ok") return { state: L.sum.status };
   const s = L.sum.data;
@@ -2303,9 +2303,9 @@ function fgSummaryHtml(L) {
   const zero = st ? sc("ZERO_STOCK") : s.zero_stock_sku_count;
   const below = st ? sc("BELOW_1_MONTH") : s.below_1_month_cover_count;
   const noCover = st ? sc("COVER_UNAVAILABLE") : null;
-  const valueSub = f.source === "scope" && !hasValue(f.value) ? "Incomplete: some stock is unavailable" : "Active SASV · IK, KKD, OK";
+  const valueSub = f.source === "scope" && !hasValue(f.value) ? "Incomplete: some stock is unavailable" : "Manufactured active + held traded · IK, KKD, OK";
   const cells = [
-    xsKpi("SKUs", orWord(f.skus, formatIntegerIN), f.withStock != null ? `${formatIntegerIN(f.withStock)} hold stock` : "Product packs in the position", XS_INFO.fgSkus),
+    xsKpi("SKUs", orWord(f.skus, formatIntegerIN), f.withStock != null ? `${formatIntegerIN(f.withStock)} hold stock${f.skusTraded ? ` · ${formatIntegerIN(f.skusTraded)} traded` : ""}` : "Product packs in the position", XS_INFO.fgSkus),
     xsKpi("Stock value", orWord(f.value, formatCurrencyINR, "Not available"), valueSub, XS_INFO.fgValue),
     xsKpi("Zero stock", orWord(zero, formatIntegerIN), "Confirmed zero in every location", XS_INFO.fgZero),
     xsKpi("Below 1 month cover", orWord(below, formatIntegerIN), hasValue(noCover) && Number(noCover) ? `${formatIntegerIN(noCover)} more without a cover figure` : "SKUs with stock, cover under 1 month", XS_INFO.fgBelow1),
@@ -2371,19 +2371,22 @@ function fgReconHtml() {
   if (w.state === "error") return card(xsErrorHtml("The reconciliation could not be loaded.", x.wb.error || x.an.error, "wb-fg"));
   const ev = w.data?.whole_business_stock_evidence;
   if (!ev) return card(`<div class="ei-state ei-state-unavailable" role="status">The server does not report whole-business stock evidence, so stock held outside active SASV SKUs is not shown and no reconciliation is attempted.</div>`);
-  const r = fgReconciliation(ev, w.data?.scope?.stock_value?.overall);
+  const r = fgReconciliation(ev, w.data?.scope?.stock_value?.overall, w.data?.scope?.stock_value_by_origin);
   const show = r.parts.filter((p) => p.key !== "unclassified" || p.value === null || Number(p.value) !== 0 || Number(p.rows) > 0);
   const money = (v) => (v === null ? "Unavailable" : formatCurrencyINR(v));
   const rowsTxt = (p) => (p.key === "active" || p.rows === null || p.rows === 0 ? "" : `${formatIntegerIN(p.rows)} stock ${Number(p.rows) === 1 ? "line" : "lines"}`);
+  // The origin split sits on its own line under the commercial line, so a long label never competes with the figures.
+  const split = (p) => (p.key === "active" && r.origin.manufactured !== null && r.origin.traded !== null ? `<span class="xs-rc-split">Manufactured ${escapeHtml(money(r.origin.manufactured))} + traded ${escapeHtml(money(r.origin.traded))}</span>` : "");
   const stack = r.stackable ? `<div class="xs-stack" role="img" aria-label="${escapeHtml(`Reported godown stock by classification: ${show.filter((p) => p.value > 0).map((p) => `${p.label} ${formatCurrencyINR(p.value)}`).join(", ")}`)}">${show.filter((p) => p.value > 0).map((p) => `<span class="xs-seg xs-t-${FG_RECON_CLS[p.key]}" style="flex:${p.value} 1 0" title="${escapeHtml(`${p.label}: ${formatCurrencyINR(p.value)}`)}"></span>`).join("")}</div>` : "";
-  const lines = show.map((p) => `<li class="xs-rc-row"><span class="xs-lg-l"><i class="xs-dot xs-t-${FG_RECON_CLS[p.key]}" aria-hidden="true"></i>${escapeHtml(p.label)} ${xsInfoBtn(p.label, { note: p.note, detail: "" })}</span><span class="xs-lg-v">${escapeHtml(money(p.value))}</span><span class="xs-rc-s">${escapeHtml(rowsTxt(p))}${r.stackable && p.value > 0 && r.total > 0 ? `${rowsTxt(p) ? " · " : ""}${escapeHtml(xsPct((p.value / r.total) * 100))}` : ""}</span></li>`).join("");
+  const lines = show.map((p) => `<li class="xs-rc-row"><span class="xs-lg-l"><i class="xs-dot xs-t-${FG_RECON_CLS[p.key]}" aria-hidden="true"></i>${escapeHtml(p.label)} ${xsInfoBtn(p.label, { note: p.note, detail: "" })}${split(p)}</span><span class="xs-lg-v">${escapeHtml(money(p.value))}</span><span class="xs-rc-s">${escapeHtml(rowsTxt(p))}${r.stackable && p.value > 0 && r.total > 0 ? `${rowsTxt(p) ? " · " : ""}${escapeHtml(xsPct((p.value / r.total) * 100))}` : ""}</span></li>`).join("");
   const diff = r.calculable
     ? (r.reconciled ? `<span class="xs-badge xs-t-ok"><i aria-hidden="true"></i>Reconciled</span> <span class="xs-rc-d">Components add up to the reported total.</span>` : `<span class="xs-badge xs-t-danger"><i aria-hidden="true"></i>Difference ${escapeHtml(formatCurrencyINR(r.difference))}</span> <span class="xs-rc-d">The components do not add up to the reported total; the source needs review.</span>`)
     : `<span class="xs-badge xs-t-muted"><i aria-hidden="true"></i>Not calculated</span> <span class="xs-rc-d">${escapeHtml(`Evidence is incomplete: ${r.reasons.join("; ") || "the source did not report enough"}.`)}</span>`;
   return card(`${stack}
     <ul class="xs-rc">${lines}<li class="xs-rc-row xs-rc-total"><span class="xs-lg-l">Total reported godown stock</span><span class="xs-lg-v">${escapeHtml(money(r.total))}</span><span class="xs-rc-s">${ev.as_of ? escapeHtml(`as at ${xsWhen(ev.as_of)}`) : ""}</span></li></ul>
     <p class="xs-rc-diff" role="status">${diff}</p>
-    <p class="ei-note">Other manufacturing unit products are not SASV products and are outside SASV demand coverage.</p>`);
+    ${r.originConsistent === false || r.originSumsToActive === false ? `<p class="ei-note" role="status">The origin split does not agree with the reported traded stock or the commercial total; treat the split as unconfirmed.</p>` : ""}
+    <p class="ei-note">Traded stock is held for resale, is part of the commercial position and has no manufacturing cover. Other manufacturing unit products are not SASV products and are outside SASV demand coverage.</p>`);
 }
 
 // ---- Finished goods: register + distribution --------------------------------------------------------------------------
@@ -2411,9 +2414,25 @@ function fgMosText(row, k = "overall") {
   if (hasValue(row[`mos_${k}`])) return formatNumberIN(row[`mos_${k}`]);
   const st = row[`stock_${k}`], fc = row[`forecast_${k}`];
   if (!hasValue(st)) return "Stock unavailable";
-  if (!hasValue(fc)) return "Forecast unavailable";
+  if (!hasValue(fc)) return row.is_traded_product === true ? "Not applicable (traded)" : "Forecast unavailable";
   if (Number(fc) <= 0) return "Zero forecast";
   return "Not calculated";
+}
+// Origin of the displayed SKUs: one bounded read of the existing authorised products table (id, is_traded_product) for the distinct
+// product ids shown or exported. The register RPC carries no origin flag. Unknown (absent, denied or failed) stays unknown: it is never
+// inferred from COVER_UNAVAILABLE and never defaulted.
+const FG_ORIGIN_CHUNK = 150;
+async function fgAttachOrigin(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  const ids = [...new Set(list.map((r) => Number(r?.product_id)).filter((n) => Number.isFinite(n)))];
+  if (!ids.length) return;
+  const known = new Map();
+  for (let i = 0; i < ids.length; i += FG_ORIGIN_CHUNK) {
+    const r = await settle(supabase.from("products").select("id,is_traded_product").in("id", ids.slice(i, i + FG_ORIGIN_CHUNK)));
+    if (r.error || !Array.isArray(r.data)) return; // denied or failed: origin stays unknown for every row
+    for (const x of r.data) if (typeof x.is_traded_product === "boolean") known.set(Number(x.id), x.is_traded_product);
+  }
+  for (const row of list) { const f = known.get(Number(row?.product_id)); if (typeof f === "boolean") row.is_traded_product = f; }
 }
 function heatCell(row, k) {
   const c = locationCover(row[`stock_${k}`], row[`forecast_${k}`], row[`mos_${k}`]);
@@ -2422,7 +2441,7 @@ function heatCell(row, k) {
 }
 function fgTableHtml(rows) {
   const dist = XS.fg.mode === "distribution";
-  const name = (row) => `<td class="xs-item" title="${escapeHtml([row.item, pack(row), row.classification].filter(Boolean).join(" · "))}">${escapeHtml(row.item || "-")}${pack(row) ? `<span class="xs-code" data-card-skip>${escapeHtml(pack(row))}</span>` : ""}</td>`;
+  const name = (row) => `<td class="xs-item" title="${escapeHtml([row.item, pack(row), row.classification].filter(Boolean).join(" · "))}">${escapeHtml(row.item || "-")}${pack(row) ? `<span class="xs-code" data-card-skip>${escapeHtml(pack(row))}</span>` : ""}${row.is_traded_product === true ? `<span class="xs-code" data-card-skip title="Traded product (bought-in goods)">Traded</span>` : ""}</td>`;
   const pack = (row) => [row.pack_size, row.uom].filter((v) => v != null && String(v).trim() !== "").join(" ");
   if (dist) {
     return `<div class="xs-heat-legend" aria-label="Months of stock per location" title="Months of stock per location. Unavailable, zero and missing-forecast cells are not zero months.">${[["b1", "Below 1"], ["b2", "1 to 3"], ["b3", "3 to 6"], ["b4", "Above 6"], ["none", "Zero stock (confirmed)"], ["x", "Stock unavailable"], ["nocover", "Forecast unavailable or zero"]].map(([b, t]) => `<span><i class="xs-heat xs-h-${b}" aria-hidden="true"></i>${t}</span>`).join("")}</div>
@@ -2430,7 +2449,7 @@ function fgTableHtml(rows) {
     <tbody>${rows.map((row, i) => `<tr class="prd-row" data-x-i="${i}" tabindex="0" aria-haspopup="dialog">${name(row)}<td class="xs-packcol">${escapeHtml(pack(row) || "-")}</td>${heatCell(row, "ik")}${heatCell(row, "kkd")}${heatCell(row, "ok")}${heatCell(row, "overall")}<td class="num">${escapeHtml(orWord(row.stock_value_overall, formatCurrencyINR, "Unavailable"))}</td></tr>`).join("")}</tbody></table>`;
   }
   return `<table class="fg-table ei-detail-table" aria-label="Finished goods stock"><thead><tr>${xsSortHead("fg", "Item")}<th scope="col" class="xs-packcol">Pack</th>${xsSortHead("fg", "Stock", true)}${xsSortHead("fg", "Forecast", true)}${xsSortHead("fg", "MOS", true, "Months of stock: stock divided by forecast")}${xsSortHead("fg", "Stock Value", true)}${th("Status")}</tr></thead>
-    <tbody>${rows.map((row, i) => { const s = fgRowStatus(row); return `<tr class="prd-row" data-x-i="${i}" tabindex="0" aria-haspopup="dialog">${name(row)}<td class="xs-packcol">${escapeHtml(pack(row) || "-")}</td><td class="num">${escapeHtml(orWord(row.stock_overall, formatNumberIN, "Unavailable"))}</td><td class="num">${escapeHtml(orWord(row.forecast_overall, formatNumberIN, "Unavailable"))}</td><td class="num">${escapeHtml(fgMosText(row))}</td><td class="num">${escapeHtml(orWord(row.stock_value_overall, formatCurrencyINR, "Unavailable"))}</td><td>${xsToneBadge(s)}</td></tr>`; }).join("")}</tbody></table>`;
+    <tbody>${rows.map((row, i) => { const s = fgRowStatus(row); return `<tr class="prd-row" data-x-i="${i}" tabindex="0" aria-haspopup="dialog">${name(row)}<td class="xs-packcol">${escapeHtml(pack(row) || "-")}</td><td class="num">${escapeHtml(orWord(row.stock_overall, formatNumberIN, "Unavailable"))}</td><td class="num">${escapeHtml(orWord(row.forecast_overall, formatNumberIN, row.is_traded_product === true ? "Not applicable" : "Unavailable"))}</td><td class="num">${escapeHtml(fgMosText(row))}</td><td class="num">${escapeHtml(orWord(row.stock_value_overall, formatCurrencyINR, "Unavailable"))}</td><td>${xsToneBadge(s)}</td></tr>`; }).join("")}</tbody></table>`;
 }
 
 // ---- details ---------------------------------------------------------------------------------------------------------
@@ -2542,6 +2561,7 @@ async function xsExport(p) {
       `Rows: ${v.rows.length} of ${total} matching, read in ${pages.length} ordered page${pages.length === 1 ? "" : "s"}; scope verified identical before and after`,
       gaps ? (gaps.reported ? `Missing observations: stock unavailable for ${gaps.stockCells} and forecast unavailable for ${gaps.forecastCells} SKU-locations` : "Missing observations: not reported by the server") : "",
       "Values are native numbers in INR or the SKU's pack units; a blank cell is not available, never zero"];
+    if (p === "fg") await fgAttachOrigin(v.rows);
     const csv = buildContextCsv(lines, p === "inventory" ? invExportColumns(fig.sourceDates) : FG_EXPORT_COLUMNS, v.rows);
     downloadCsv(`${XS_EXPORT_NAME[p]}-${new Date().toISOString().slice(0, 10)}.csv`, csv);
     x.note = `Exported all ${formatIntegerIN(v.rows.length)} rows that match the current scope.`;
@@ -3421,6 +3441,7 @@ async function loadList(p, { append = false, retry = false } = {}) {
     return;
   }
   const parsed = L.parse(data);
+  if (p === "fg") { await fgAttachOrigin(parsed.rows); if (!isLatestRequest(key, token)) return; }
   const merged = append ? mergeRows(st.rows, parsed.rows, L.key) : { rows: parsed.rows, added: parsed.rows.length };
   if (!append) st.resetScroll = true; // a new query starts at the top; appends keep the position
   st.rows = merged.rows;

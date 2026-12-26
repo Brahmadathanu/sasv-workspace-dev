@@ -63,6 +63,7 @@ const subcategorySelect = document.getElementById("subcategorySelect");
 const groupSelect = document.getElementById("groupSelect");
 const subgroupSelect = document.getElementById("subgroupSelect");
 const isPtoCheckbox = document.getElementById("isPtoCheckbox");
+const originSelect = document.getElementById("originSelect");
 const uomBaseSelect = document.getElementById("uomBaseSelect");
 const conversionInput = document.getElementById("conversionInput");
 const isSeasonalCheckbox = document.getElementById("isSeasonalCheckbox");
@@ -200,11 +201,15 @@ function requireProductId(row, operationLabel) {
 
 function surfaceRpcError(error, fallback) {
   console.error(error);
-  const message =
+  let message =
     (error && (error.message || error.details || error.hint)) ||
     fallback ||
     "The operation failed.";
-  showToast(message, 6000);
+  // origin (trade classification) refusals: show the server's precise reason, never silently change the classification
+  if (/trade classification|classify product as traded|reclassify traded product|TRADED_PRODUCT_NOT_MANUFACTURED/i.test(String((error && error.message) || ""))) {
+    message = [error.message, error.details, error.hint].filter(Boolean).join(" — ") + " The product origin was not changed.";
+  }
+  showToast(message, 8000);
 }
 
 function setWriteBusy(busy) {
@@ -284,6 +289,7 @@ function applyAccessChrome() {
     groupSelect,
     subgroupSelect,
     isPtoCheckbox,
+    originSelect,
     uomBaseSelect,
     conversionInput,
     isSeasonalCheckbox,
@@ -643,6 +649,8 @@ function buildProductRpcPayloadFromForm({ reason, approvalReference }) {
   const newStat = statusSelect.value;
   const newSg = subgroupSelect.value ? Number(subgroupSelect.value) : null;
   const newPto = isPtoCheckbox ? isPtoCheckbox.checked : false;
+  // explicit origin flag (boolean); the server coalesces NULL/omitted (create -> false, update -> preserve)
+  const newTraded = originSelect ? originSelect.value === "true" : undefined;
   const newUom = uomBaseSelect ? uomBaseSelect.value || null : null;
   const newConversion =
     conversionInput && conversionInput.value !== ""
@@ -671,6 +679,7 @@ function buildProductRpcPayloadFromForm({ reason, approvalReference }) {
     p_manufacture_lead_time_months: newLeadTime,
     p_season_profile_id: newSeasonProfile,
     p_is_pto: newPto,
+    ...(newTraded === undefined ? {} : { p_is_traded_product: newTraded }),
     p_reason: reason,
     p_approval_reference: approvalReference || null,
   };
@@ -693,6 +702,8 @@ function buildProductRpcPayloadFromSnapshot(
     p_manufacture_lead_time_months: snapshot.manufacture_lead_time_months,
     p_season_profile_id: snapshot.season_profile_id,
     p_is_pto: !!snapshot.is_pto,
+    // re-send the stored origin unchanged; never reclassify as a side effect of a status change
+    ...(typeof snapshot.is_traded_product === "boolean" ? { p_is_traded_product: snapshot.is_traded_product } : {}),
     p_reason: reason,
     p_approval_reference: approvalReference || null,
   };
@@ -706,6 +717,7 @@ function captureLoadedSnapshot(prod, productId) {
     status: prod.status,
     sub_group_id: prod.sub_group_id != null ? Number(prod.sub_group_id) : null,
     is_pto: !!prod.is_pto,
+    is_traded_product: typeof prod.is_traded_product === "boolean" ? prod.is_traded_product : undefined,
     uom_base: prod.uom_base || null,
     conversion_to_base:
       prod.conversion_to_base === null || prod.conversion_to_base === undefined
@@ -822,7 +834,7 @@ async function fetchAllProducts() {
   while (true) {
     const { data, error } = await supabase
       .from("products")
-      .select("id, item, malayalam_name, status")
+      .select("id, item, malayalam_name, status, is_traded_product")
       .order("item")
       .range(from, from + CHUNK - 1);
     if (error) {
@@ -840,6 +852,10 @@ async function loadProducts() {
   allProducts = await fetchAllProducts();
   filtered = allProducts.slice();
   renderProductOptions();
+}
+
+function productOriginLabel(flag) {
+  return flag === true ? "Traded" : flag === false ? "Manufactured" : "Unavailable";
 }
 
 function productStatusBadge(status) {
@@ -874,9 +890,11 @@ function renderProductRegister() {
     nameCell.textContent = product.item || "";
     const malayalamCell = document.createElement("td");
     malayalamCell.textContent = product.malayalam_name || "";
+    const originCell = document.createElement("td");
+    originCell.textContent = productOriginLabel(product.is_traded_product);
     const statusCell = document.createElement("td");
     statusCell.appendChild(productStatusBadge(product.status));
-    tr.append(nameCell, malayalamCell, statusCell);
+    tr.append(nameCell, malayalamCell, originCell, statusCell);
     tr.addEventListener("click", () => selectProductRow(product.id));
     tr.addEventListener("dblclick", () => openSelectedProductDialog(product.id));
     tr.addEventListener("keydown", (event) => {
@@ -894,6 +912,7 @@ function renderProductRegister() {
     const sub = document.createElement("div");
     sub.className = "mp-ledger-sub";
     if (product.malayalam_name) sub.append(document.createTextNode(`${product.malayalam_name} · `));
+    sub.append(document.createTextNode(`${productOriginLabel(product.is_traded_product)} · `));
     sub.appendChild(productStatusBadge(product.status));
     ledgerRow.append(title, sub);
     ledgerRow.addEventListener("click", () => {
@@ -1088,6 +1107,7 @@ async function loadDetails(id) {
     form.reset();
     loadedProductSnapshot = null;
     if (isPtoCheckbox) isPtoCheckbox.checked = false;
+    if (originSelect) originSelect.value = "false";
     if (uomBaseSelect) uomBaseSelect.value = "";
     if (conversionInput) conversionInput.value = "";
     if (isSeasonalCheckbox) isSeasonalCheckbox.checked = false;
@@ -1105,7 +1125,7 @@ async function loadDetails(id) {
     const { data: prod, error } = await supabase
       .from("products")
       .select(
-        "item, malayalam_name, status, sub_group_id, is_pto, uom_base, conversion_to_base, is_seasonal, season_profile_id, is_llt, manufacture_lead_time_months",
+        "item, malayalam_name, status, sub_group_id, is_pto, is_traded_product, uom_base, conversion_to_base, is_seasonal, season_profile_id, is_llt, manufacture_lead_time_months",
       )
       .eq("id", id)
       .single();
@@ -1119,6 +1139,7 @@ async function loadDetails(id) {
     malInput.value = prod.malayalam_name;
     statusSelect.value = prod.status;
     if (isPtoCheckbox) isPtoCheckbox.checked = !!prod.is_pto;
+    if (originSelect) originSelect.value = prod.is_traded_product === true ? "true" : "false";
     if (uomBaseSelect) uomBaseSelect.value = prod.uom_base || "";
     if (conversionInput) conversionInput.value = prod.conversion_to_base ?? "";
     if (isSeasonalCheckbox) isSeasonalCheckbox.checked = !!prod.is_seasonal;
@@ -1178,6 +1199,7 @@ function buildSaveSummary(fields) {
     `Malayalam name: ${fields.p_malayalam_name}`,
     `Status: ${fields.p_status}`,
     `PTO: ${fields.p_is_pto ? "Yes" : "No"}`,
+    `Origin: ${fields.p_is_traded_product === true ? "Traded" : fields.p_is_traded_product === false ? "Manufactured" : "—"}`,
     `UOM Base: ${fields.p_uom_base || "None"}`,
     `Conversion: ${
       fields.p_conversion_to_base !== null ? fields.p_conversion_to_base : "—"
@@ -1501,6 +1523,7 @@ if (newInlineBtn) {
     inNewMode = true;
     form.reset();
     if (isPtoCheckbox) isPtoCheckbox.checked = false;
+    if (originSelect) originSelect.value = "false"; // new products default to Manufactured
     if (uomBaseSelect) uomBaseSelect.value = "";
     if (conversionInput) conversionInput.value = "";
     if (isSeasonalCheckbox) isSeasonalCheckbox.checked = false;
@@ -1655,6 +1678,7 @@ if (workspaceTabs) {
   groupSelect,
   subgroupSelect,
   isPtoCheckbox,
+  originSelect,
   uomBaseSelect,
   conversionInput,
   isSeasonalCheckbox,

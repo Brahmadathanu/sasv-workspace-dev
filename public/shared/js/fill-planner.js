@@ -281,8 +281,9 @@ async function loadProducts() {
   elProd.replaceChildren(h("option", { value: "", text: "Loading…" }));
   const { data, error } = await supabase
     .from("products")
-    .select("id,item,uom_base,status")
+    .select("id,item,uom_base,status,is_traded_product")
     .eq("status", "Active")
+    .eq("is_traded_product", false) // traded (bought-in) products are never fill-planned; explicit false, not "not true"
     .order("item");
   if (error) {
     const c = classifyRpcError(error);
@@ -298,6 +299,7 @@ async function loadProducts() {
   state.products = new Map();
   const opts = [h("option", { value: "" })];
   for (const p of data || []) {
+    if (p.is_traded_product !== false) continue; // unknown or traded origin is never selectable
     const id = String(p.id);
     state.products.set(id, { name: safeText(p.item, 200), uom: safeText(p.uom_base, 20) });
     opts.push(h("option", { value: id, text: safeText(p.item, 200) }));
@@ -799,6 +801,11 @@ async function handleFailure(err) {
   if (c.kind === "session") {
     clearAll();
     showAccess("expired", c.message);
+    return;
+  }
+  // a stale selection (product reclassified/deactivated meanwhile) is rejected clearly and never substituted
+  if (c.kind === "invalid" && /unknown\/inactive product/i.test(c.message)) {
+    elMsg.textContent = "This product is not available for fill planning (it is inactive or a traded product). Nothing was calculated. Choose another product.";
     return;
   }
   elMsg.textContent = c.message; // invalid input is shown safely and the form stays editable

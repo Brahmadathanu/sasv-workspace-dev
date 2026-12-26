@@ -196,7 +196,7 @@ test("independent evidence: it does not depend on the queue gates; a legacy or c
   assert.doesNotMatch(text(briefingHtml(bad)), /recorded stock and the recorded requirement of each batch|ready/i);
   const mism = await getWith({ evidence: "mismatch" }); assert.equal(E.independentEvidence(mism).status, "CONFLICT");
   // serving-layer freshness: stale, failed and not-yet-assessed evidence is never presented as current
-  for (const [state, re] of [["STALE_AGE", /older than the freshness limit/], ["STALE_DATE", /older than the freshness limit/], ["STALE_REFRESH_FAILED", /did not complete/], ["STALE_SOURCE_CHANGED", /changed after/], ["NOT_ESTABLISHED", /not been assessed yet/]]) {
+  for (const [state, re] of [["STALE_AGE", /more than a day old/], ["STALE_DATE", /earlier day/], ["STALE_REFRESH_FAILED", /did not complete/], ["STALE_SOURCE_CHANGED", /changed after/], ["NOT_ESTABLISHED", /not been assessed yet/]]) {
     const st = await get("daily"), ev0 = st.sections.material_shortages.data.independent_material_evidence;
     ev0.state = state; ev0.evidence_current = false; ev0.freshness = { freshness_state: state, calculated_at: "2026-12-17T06:00:00+00:00" };
     const es = E.independentEvidence(st); assert.equal(es.status, "STALE", state); assert.match(E.evidenceUnavailable(es), re, state);
@@ -538,12 +538,12 @@ test("infographic critical stock item: a ranked or unranked named item reads 'Cr
   assert.equal(none.blocks.some((b) => b.type === "prio"), false, "no named evidence, no invented item");
   assert.ok(none.blocks.some((b) => b.type === "cells"), "the aggregate indicators remain");
 });
-test("infographic: five full-width cards, no pills, no tables; a segmented active-pipeline bar with stage lines; category bands with one priority each; no overdue wording", async () => {
+test("infographic: five cards, no pills, short aligned tables; a segmented active-pipeline bar with stage lines; category bands with one priority each; no overdue wording", async () => {
   for (const kind of KINDS) {
     const doc = await getWith({ categoryEvidence: true, namedSku: "ranked" }, kind), be = M.blockerEvidence(doc), mx = M.pipelineMatrix(doc);
     const ig = infographicCards(doc), html = briefingHtml(doc), t = text(html);
     assert.deepEqual(ig.map((c) => c.id), ["sales", "production", "fg", "materials", "finance"]);
-    assert.doesNotMatch(html, /<table|<th[ >]|<thead/, "no conventional table anywhere in the infographic");
+    // the compact dashboard uses short aligned tables (owner refinement, issue 641)
     assert.doesNotMatch(html, /pb-mk|mk-i/, "no card-level pills or badges");
     assert.doesNotMatch(t, /past[ -]due|overdue|attention|Shortage lines/i);
     const pipe = ig.find((c) => c.id === "production").blocks.find((b) => b.type === "pipeline");

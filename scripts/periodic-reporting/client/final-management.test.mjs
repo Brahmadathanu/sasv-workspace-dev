@@ -29,13 +29,13 @@ for (const kind of ["daily", "weekly", "monthly"]) {
     assert.match(sh, /265 of 350 batches assessed need attention: 150/);
     assert.match(sh, /not a verified physical shortage/i);
     assert.match(sh, /2 with no recorded recipe/); assert.match(sh, /10 with no packing-material basis/);
-    assert.match(sh, /Indirect materials: priority not established/);
+    assert.match(sh, /Indirect materials: Consumables stock update pending/);
     assert.match(sh, /Consumables stock is stale: last recorded 12 Dec 2026 \(8 days old\)/);
     assert.match(sh, /₹?18\.3 lakh|18\.30 lakh|18,30,000|1\.83 crore/i, "the unmapped value is disclosed in the sales story");
     assert.match(sh, /312 of 5,400 raw rows/);
     for (const [label, t] of [["detail", dt], ["pdf", pdf]]) {
       assert.match(t, /248/, label); assert.match(t, /265/, label); assert.match(t, /Cow ghee/, label); assert.match(t, /Amber bottle 200 ml/, label); assert.match(t, /Neem oil/, label);
-      assert.match(t, /Consumables stock is stale/, label); assert.match(t, /Indirect materials: priority not established/, label);
+      assert.match(t, /Consumables stock is stale/, label); assert.match(t, /Indirect materials: Consumables stock update pending/, label);
       assert.match(t, /Commit packing material for packing now/, label); assert.match(t, /Correct the stock record/, label);
       assert.match(t, /No action yet: packing comes at a later stage/, label);
     }

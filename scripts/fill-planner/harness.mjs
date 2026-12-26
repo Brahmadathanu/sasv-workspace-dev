@@ -109,9 +109,10 @@ export async function launch() {
 
 export const SESSION = { user: { id: "user-1", email: "planner@example.test" } };
 export const PRODUCTS = [
-  { id: 247, item: "Sahacharadi Thailam", uom_base: "kg", status: "Active" },
-  { id: 115, item: "Ashta Choornam", uom_base: "kg", status: "Active" },
-  { id: 900, item: "Single <img src=x onerror=window.__xss=1> Pack", uom_base: "L", status: "Active" },
+  { id: 247, item: "Sahacharadi Thailam", uom_base: "kg", status: "Active", is_traded_product: false },
+  { id: 115, item: "Ashta Choornam", uom_base: "kg", status: "Active", is_traded_product: false },
+  { id: 900, item: "Single <img src=x onerror=window.__xss=1> Pack", uom_base: "L", status: "Active", is_traded_product: false },
+  { id: 1360, item: "Traded Test Honey", uom_base: "kg", status: "Active", is_traded_product: true }, // traded: must never be offered in the picker
 ];
 export const SKU_ROWS = [
   { id: 295, product_id: 247, pack_size: 100, uom: "mL", is_active: true, is_sample: false },
@@ -123,6 +124,7 @@ export const SKU_ROWS = [
   { id: 700, product_id: 115, pack_size: 100, uom: "g", is_active: true, is_sample: false },
   { id: 701, product_id: 115, pack_size: 500, uom: "g", is_active: true, is_sample: false },
   { id: 901, product_id: 900, pack_size: 1, uom: "L", is_active: true, is_sample: false },
+  { id: 13601, product_id: 1360, pack_size: 250, uom: "g", is_active: true, is_sample: false },
 ];
 export const MRP_ROWS = [
   { sku_id: 295, mrp_ik: 100, mrp_ok: 110 },

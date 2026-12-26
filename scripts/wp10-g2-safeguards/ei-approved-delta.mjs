@@ -226,7 +226,7 @@ export const PEQ_TOOLTIP_BLOBS = Object.freeze({
   "scripts/periodic-reporting/client/peq-render-regression.test.mjs": "e234d8b5df0a38fc118d1607dc01d485c3ca79bb",
 });
 export function eiClientApproved(path, branch, committedBlob, workingBlob) {
- const pins = branch === PEQ_TOOLTIP_BRANCH ? PEQ_TOOLTIP_BLOBS : EI_PMR_MATERIAL_BRANCHES.includes(branch) ? EI_PMR_MATERIAL_BLOBS : branch === EI_PERIODIC_CLIENT_BRANCH ? EI_PERIODIC_CLIENT_BLOBS : branch === EI_PERIODIC_C1_BRANCH ? EI_PERIODIC_C1_BLOBS : branch === EI_KYC_OVERVIEW_CLIENT_BRANCH ? EI_KYC_OVERVIEW_CLIENT_BLOBS : branch === EI_KYC_WORKBENCH_BRANCH ? EI_KYC_WORKBENCH_CLIENT_BLOBS : branch === EI_R8_FINAL_CLIENT_BRANCH ? EI_R8_FINAL_CLIENT_BLOBS : branch === EI_PRODUCTION_ALERTS_CLIENT_BRANCH ? EI_PRODUCTION_ALERTS_CLIENT_BLOBS : branch === EI_MATFG_REFINEMENT_BRANCH ? EI_MATFG_REFINEMENT_BLOBS : branch === EI_FINAL_RETIREMENT_BRANCH ? EI_FINAL_RETIREMENT_BLOBS : branch === EI_EXCEPTIONS_HEALTH_BRANCH ? EI_EXCEPTIONS_HEALTH_BLOBS : branch === EI_TERRITORY_CLOSURE_BRANCH ? EI_TERRITORY_CLOSURE_BLOBS : branch === EI_HISTORY_BRANCH ? EI_HISTORY_BLOBS : branch === EI_PORTFOLIO_FINANCE_BRANCH ? EI_PORTFOLIO_FINANCE_BLOBS : branch === EI_PRODUCTS_GROWTH_BRANCH ? EI_PRODUCTS_GROWTH_BLOBS : branch === EI_SCOPE_TERRITORY_BRANCH ? EI_SCOPE_TERRITORY_BLOBS : branch === EI_SHELL_PRODUCTS_BRANCH ? EI_SHELL_PRODUCTS_BLOBS : branch === EI_FINANCE_ANALYTICS_BRANCH ? EI_FINANCE_ANALYTICS_BLOBS : branch === EI_BRANCH ? EI_CLIENT_BLOBS : branch === EI_R5_BRANCH ? EI_R5_CLIENT_BLOBS : branch === EI_MATURITY_BRANCH ? EI_MATURITY_CLIENT_BLOBS : branch === EI_COSMETIC_BRANCH ? EI_COSMETIC_CLIENT_BLOBS : branch === EI_R6_BRANCH ? EI_R6_CLIENT_BLOBS : branch === EI_R7_BRANCH ? EI_R7_CLIENT_BLOBS : branch === EI_R8_BRANCH ? EI_R8_CLIENT_BLOBS : branch === EI_R8_N1_BRANCH ? EI_R8_N1_CLIENT_BLOBS : branch === EI_KYC_PLACEMENT_BRANCH ? EI_KYC_PLACEMENT_BLOBS : branch === EI_SALES_R8_BRANCH ? EI_SALES_R8_BLOBS : branch === EI_ACCESS_CLIENT_BRANCH ? EI_ACCESS_CLIENT_BLOBS : branch === EI_DEBTOR_KYC_CLIENT_BRANCH ? EI_DEBTOR_KYC_CLIENT_BLOBS : null;
+ const pins = branch === IND_EI_INTEGRATION_BRANCH ? { ...IND_EI_INTEGRATION_CLIENT_BLOBS, ...IND_EI_INTEGRATION_CI_BLOBS } : branch === EI_FINAL_CLOSURE_BRANCH ? EI_FINAL_CLOSURE_BLOBS : branch === PEQ_TOOLTIP_BRANCH ? PEQ_TOOLTIP_BLOBS : EI_PMR_MATERIAL_BRANCHES.includes(branch) ? EI_PMR_MATERIAL_BLOBS : branch === EI_PERIODIC_CLIENT_BRANCH ? EI_PERIODIC_CLIENT_BLOBS : branch === EI_PERIODIC_C1_BRANCH ? EI_PERIODIC_C1_BLOBS : branch === EI_KYC_OVERVIEW_CLIENT_BRANCH ? EI_KYC_OVERVIEW_CLIENT_BLOBS : branch === EI_KYC_WORKBENCH_BRANCH ? EI_KYC_WORKBENCH_CLIENT_BLOBS : branch === EI_R8_FINAL_CLIENT_BRANCH ? EI_R8_FINAL_CLIENT_BLOBS : branch === EI_PRODUCTION_ALERTS_CLIENT_BRANCH ? EI_PRODUCTION_ALERTS_CLIENT_BLOBS : branch === EI_MATFG_REFINEMENT_BRANCH ? EI_MATFG_REFINEMENT_BLOBS : branch === EI_FINAL_RETIREMENT_BRANCH ? EI_FINAL_RETIREMENT_BLOBS : branch === EI_EXCEPTIONS_HEALTH_BRANCH ? EI_EXCEPTIONS_HEALTH_BLOBS : branch === EI_TERRITORY_CLOSURE_BRANCH ? EI_TERRITORY_CLOSURE_BLOBS : branch === EI_HISTORY_BRANCH ? EI_HISTORY_BLOBS : branch === EI_PORTFOLIO_FINANCE_BRANCH ? EI_PORTFOLIO_FINANCE_BLOBS : branch === EI_PRODUCTS_GROWTH_BRANCH ? EI_PRODUCTS_GROWTH_BLOBS : branch === EI_SCOPE_TERRITORY_BRANCH ? EI_SCOPE_TERRITORY_BLOBS : branch === EI_SHELL_PRODUCTS_BRANCH ? EI_SHELL_PRODUCTS_BLOBS : branch === EI_FINANCE_ANALYTICS_BRANCH ? EI_FINANCE_ANALYTICS_BLOBS : branch === EI_BRANCH ? EI_CLIENT_BLOBS : branch === EI_R5_BRANCH ? EI_R5_CLIENT_BLOBS : branch === EI_MATURITY_BRANCH ? EI_MATURITY_CLIENT_BLOBS : branch === EI_COSMETIC_BRANCH ? EI_COSMETIC_CLIENT_BLOBS : branch === EI_R6_BRANCH ? EI_R6_CLIENT_BLOBS : branch === EI_R7_BRANCH ? EI_R7_CLIENT_BLOBS : branch === EI_R8_BRANCH ? EI_R8_CLIENT_BLOBS : branch === EI_R8_N1_BRANCH ? EI_R8_N1_CLIENT_BLOBS : branch === EI_KYC_PLACEMENT_BRANCH ? EI_KYC_PLACEMENT_BLOBS : branch === EI_SALES_R8_BRANCH ? EI_SALES_R8_BLOBS : branch === EI_ACCESS_CLIENT_BRANCH ? EI_ACCESS_CLIENT_BLOBS : branch === EI_DEBTOR_KYC_CLIENT_BRANCH ? EI_DEBTOR_KYC_CLIENT_BLOBS : null;
  return !!pins && Object.hasOwn(pins,path) && committedBlob === pins[path] && workingBlob === committedBlob;
 }
 export function eiRegistryApproved(path, branch, committedBlob, workingBlob, baseBlob) {
@@ -337,7 +337,7 @@ export const EI_PERIODIC_BLOCKER_BLOBS = Object.freeze({
   "supabase/migrations/20261217072142_ei_periodic_canonical_blocker_evidence.sql": "05d9e53d7223c234c7d3036687f97f8b29cd5eda"
 });
 export function eiServerApproved(path,branch,committedBlob,workingBlob) {
- const pins = branch === EI_PERIODIC_BLOCKER_BRANCH ? EI_PERIODIC_BLOCKER_BLOBS : branch === EI_PERIODIC_EVIDENCE_BRANCH ? EI_PERIODIC_EVIDENCE_BLOBS : branch === EI_FG_PRIORITY_SERVER_BRANCH ? EI_FG_PRIORITY_SERVER_BLOBS : branch === EI_ALERTS_CLOSURE_BRANCH ? EI_ALERTS_CLOSURE_SERVER_BLOBS : branch === EI_ALERTS_RECOVERY_BRANCH ? EI_ALERTS_RECOVERY_SERVER_BLOBS : branch === EI_PRODUCTION_SCOPE_BRANCH ? EI_PRODUCTION_SCOPE_BLOBS : branch === EI_PRODUCTION_ALERTS_BRANCH ? EI_PRODUCTION_ALERTS_SERVER_BLOBS : branch === EI_ACCESS_GOVERNANCE_BRANCH ? EI_ACCESS_GOVERNANCE_SERVER_BLOBS
+ const pins = branch === IND_EI_INTEGRATION_BRANCH ? IND_EI_INTEGRATION_SERVER_BLOBS : branch === EI_FINAL_CLOSURE_BRANCH ? EI_FINAL_CLOSURE_SERVER_BLOBS : branch === EI_PERIODIC_BLOCKER_BRANCH ? EI_PERIODIC_BLOCKER_BLOBS : branch === EI_PERIODIC_EVIDENCE_BRANCH ? EI_PERIODIC_EVIDENCE_BLOBS : branch === EI_FG_PRIORITY_SERVER_BRANCH ? EI_FG_PRIORITY_SERVER_BLOBS : branch === EI_ALERTS_CLOSURE_BRANCH ? EI_ALERTS_CLOSURE_SERVER_BLOBS : branch === EI_ALERTS_RECOVERY_BRANCH ? EI_ALERTS_RECOVERY_SERVER_BLOBS : branch === EI_PRODUCTION_SCOPE_BRANCH ? EI_PRODUCTION_SCOPE_BLOBS : branch === EI_PRODUCTION_ALERTS_BRANCH ? EI_PRODUCTION_ALERTS_SERVER_BLOBS : branch === EI_ACCESS_GOVERNANCE_BRANCH ? EI_ACCESS_GOVERNANCE_SERVER_BLOBS
    : branch === EI_KYC_OVERVIEW_SERVER_BRANCH ? EI_KYC_OVERVIEW_SERVER_BLOBS
    : branch === EI_KYC_SERVER_FINAL_BRANCH ? EI_KYC_SERVER_FINAL_BLOBS
    : branch === EI_DEBTOR_KYC_BRANCH ? EI_DEBTOR_KYC_SERVER_BLOBS
@@ -509,6 +509,57 @@ export const RUNTIME_RELIABILITY_BLOBS = Object.freeze({
 });
 export const runtimeReliabilityPins = (branch) => (branch === RUNTIME_RELIABILITY_BRANCH ? Object.entries(RUNTIME_RELIABILITY_BLOBS) : []);
 
+// EI final closure (#641, PR #675): exact owner-approved blobs (22 Dec 2026), active on that head branch only; every other branch gets an empty list.
+// Client/test blobs and the two already-deployed migrations are pinned separately. Any later edit to a listed file fails the guards until re-reviewed.
+export const EI_FINAL_CLOSURE_BRANCH = "claude/fervent-curie-9js68j";
+export const EI_FINAL_CLOSURE_BLOBS = Object.freeze({
+  "public/shared/css/sasv-stock-checker.css": "5a91f40446e2a4deefdc9d6c0943e547891b4c3e",
+  "public/shared/executive-mis-dashboard.html": "54f45b5125005643605fefeaa90e94ac66449de7",
+  "public/shared/js/executive-intelligence-model.js": "9be135c3c2811821edac8713f2b6645b1c686f16",
+  "public/shared/js/executive-mis-dashboard.js": "04bdc43567ac72d6d9d0ff19c4edd4898d2f0834",
+  "public/shared/js/fill-planner.js": "a453c8ce46be1b36f6fc094d1c5913a41d9e3f93",
+  "public/shared/js/periodic-reporting-annex.js": "1345938567ec1a1487c46ff180ecf795798962b4",
+  "public/shared/js/periodic-reporting-api.js": "2604cc3c4e0b6f35bbefde77764263dd34f196b5",
+  "public/shared/js/periodic-reporting-brief.js": "23bc1dab96d1a67d2fdfe84c68268cc591bf0dcb",
+  "public/shared/js/periodic-reporting-detail.js": "9c769c4c29fee65060b8af999c7b21f79f478ffa",
+  "public/shared/js/periodic-reporting-evidence.js": "2dfd1d021f65988c4c74c6cb1f721ad5cdfe5609",
+  "public/shared/js/periodic-reporting-export.js": "dccb51c9b0e568c63b2636b30e3a1398c55aceac",
+  "public/shared/js/periodic-reporting-model.js": "8b186b861e845e31f2f34348077e6e2327622d13",
+  "public/shared/js/periodic-reporting-report.js": "f0a747501dbe459d74c9fbd097b4622256fef5f6",
+  "public/shared/js/periodic-reporting-statement.js": "44c390721b5f059b375146dae394a6ab9457488c",
+  "public/shared/js/periodic-reporting-story.js": "369c99011ae95705ee80b74f8b1f5401a92dd576",
+  "public/shared/js/periodic-reporting-view.js": "3782a65e488ab4afb3dfce1f59efbd9576e5f2de",
+  "public/shared/js/periodic-reporting.js": "1cad2185011dd0d14cd08f0af5d60ba4142e8fcc",
+  "public/shared/js/production-execution-queue.js": "1651230fc7c1708b173deeb3bc3256abd0cc0097",
+  "public/shared/js/products.js": "afd3a7fab7ccd8468d4d999f7f13f07d4cfa6f4c",
+  "public/shared/js/stock-checker.js": "4e5f741aa31d69b74a79a47c315b3a68aa54f945",
+  "public/shared/manage-products.html": "67d3a6a4415ad8a10c1a381e091601849022a951",
+  "public/shared/stock-checker.html": "377548e7f5b29d86e5a259d3d65f06ee1304f515",
+  "scripts/fill-planner/browser.test.mjs": "f6d5a8834671f053710ce345bf62932e6a161fff",
+  "scripts/fill-planner/harness.mjs": "5458a5a44fd8b3d35160d9028e033dbe823f5a71",
+  "scripts/mis-c1/ei-stock-fixture.mjs": "e42485e24366e2dcbd7ea5a0751b63bbaceccafb",
+  "scripts/mis-g7-reporting/executive-intelligence-r8-stock.test.mjs": "65bb2a979a867f1df9041aad8f2d2fdac54541d0",
+  "scripts/periodic-reporting/client/ei-final-closure-traded-products.test.mjs": "60c7455191b40a4748eac00b715b74c403ec0f25",
+  "scripts/periodic-reporting/client/final-client-browser.test.mjs": "24cb32fc73d694d84dfed20378b4aa75724c438e",
+  "scripts/periodic-reporting/client/final-management.test.mjs": "2376d11b2684477e8f1d6af3fa34e24481a76ef8",
+  "scripts/periodic-reporting/client/harness.mjs": "8fa0b54486917085cc4ab26138318ed1bdc6eb07",
+  "scripts/periodic-reporting/client/integration.test.mjs": "ce78f14a0c4b1ae9675d35484285e8a5dd668314",
+  "scripts/periodic-reporting/client/management-reconciliation.test.mjs": "56a5354926b03f35fa41744de49498db02fed9a7",
+  "scripts/periodic-reporting/client/peq-pwa.test.mjs": "fbff39f743f67240b024b57c5ba8629e6103f789",
+  "scripts/product-sku-lifecycle-smoke.mjs": "bef4bf9dddde2f2da5cf6f0b2e743e7507e916ad"
+});
+export const EI_FINAL_CLOSURE_SERVER_BLOBS = Object.freeze({
+  "supabase/migrations/20261222110046_ei_final_closure_traded_products_641.sql": "f4e19a393d4e90ecf49975dad7bc8e98ccb83eef",
+  "supabase/migrations/20261222153000_ei_final_closure_stock_origin_split_641.sql": "a5abd467d655a09e839a7c27b476b920fbf46b97"
+});
+// The candidate-harness workflow change already reviewed in the server phase (commits 4e12435, 6d58530: two candidate steps and the two migration path triggers).
+export const EI_FINAL_CLOSURE_CI_BLOBS = Object.freeze({
+  ".github/workflows/periodic-reporting.yml": "1cfec6aaf677709809216c7e277a2e6ed6b3aa12"
+});
+export const eiFinalClosurePins = (branch) => (branch === IND_EI_INTEGRATION_BRANCH ? [...Object.entries(IND_EI_INTEGRATION_CLIENT_BLOBS), ...Object.entries(IND_EI_INTEGRATION_SERVER_BLOBS), ...Object.entries(IND_EI_INTEGRATION_CI_BLOBS)] : branch === EI_FINAL_CLOSURE_BRANCH ? [...Object.entries(EI_FINAL_CLOSURE_BLOBS), ...Object.entries(EI_FINAL_CLOSURE_SERVER_BLOBS), ...Object.entries(EI_FINAL_CLOSURE_CI_BLOBS)] : []);
+// A migration addition is approved only for the exact branch, exact path, status "A" (added, never modified, deleted or renamed) and exact blob.
+export const eiFinalClosureMigrationApproved = (path, branch, status, blob) => status === "A" && ((branch === EI_FINAL_CLOSURE_BRANCH && Object.hasOwn(EI_FINAL_CLOSURE_SERVER_BLOBS, path) && EI_FINAL_CLOSURE_SERVER_BLOBS[path] === blob) || (branch === IND_EI_INTEGRATION_BRANCH && Object.hasOwn(IND_EI_INTEGRATION_SERVER_BLOBS, path) && IND_EI_INTEGRATION_SERVER_BLOBS[path] === blob));
+
 // ---------------------------------------------------------------------------------------------------------------
 // e-Aushadhi EA-SERVER-FINAL-CLOSURE server lane (draft PR #661). Active on the exact head branch below and nowhere else.
 // Every supabase/ path the branch adds is pinned by exact Git blob and by change type; nothing is wildcarded. The lane admits
@@ -641,3 +692,158 @@ export function eaushadhiClosureScopeViolations(branch, entries, pins = EAUSHADH
   for (const u of untracked) out.push(`${u}: untracked supabase path is not admitted`);
   return out;
 }
+
+// IND/EI integration lane (issue #641): exact Git blobs of what the integration branch adds or changes on top of main. Active on the exact head branch below and nowhere else.
+// Generated by scripts/mis-g7-reporting/gen-ind-ei-integration-pins.mjs after the content is frozen; do not edit by hand. A later edit to a listed file fails the guards until re-generated and re-reviewed.
+// IND_EI_INTEGRATION_PINS_BEGIN
+export const IND_EI_INTEGRATION_BRANCH = "claude/ind-ei-integration-641";
+export const IND_EI_INTEGRATION_CLIENT_BLOBS = Object.freeze({
+  "public/shared/css/sasv-stock-checker.css": "5a91f40446e2a4deefdc9d6c0943e547891b4c3e",
+  "public/shared/executive-mis-dashboard.html": "a43c419f2437c31bea52559f44966aff15de2640",
+  "public/shared/js/executive-intelligence-model.js": "9be135c3c2811821edac8713f2b6645b1c686f16",
+  "public/shared/js/executive-mis-dashboard.js": "2ebd44576c0ccfad57d200f83cc84f9afd4f4b76",
+  "public/shared/js/fill-planner.js": "a453c8ce46be1b36f6fc094d1c5913a41d9e3f93",
+  "public/shared/js/periodic-reporting-annex.js": "6f1e4c94c4ad46bb6fd1241f2f1e8f4b65b8c8d9",
+  "public/shared/js/periodic-reporting-api.js": "893baef921cfe1742dcaf3f6d741a0f30bae54ce",
+  "public/shared/js/periodic-reporting-brief.js": "bf0ad0006574f04de0a502ab6f862f101901a302",
+  "public/shared/js/periodic-reporting-detail.js": "aee35046b32752441503cae0fde051e448faca47",
+  "public/shared/js/periodic-reporting-diagnostics.js": "ff7896a15f8758a455282faeffef390e8800412b",
+  "public/shared/js/periodic-reporting-evidence.js": "a1fa5d17c8a8902a1769677c819c5c69e617cea0",
+  "public/shared/js/periodic-reporting-export.js": "504b7cc47aa7d4bc871cc2fcd8a26eee7c8f35bc",
+  "public/shared/js/periodic-reporting-matrix.js": "799d7f4e9e5e0d29652f2ec8c714f54f0114a2c5",
+  "public/shared/js/periodic-reporting-model.js": "718f05d938df565f5b0d876227ca595d72bf35ee",
+  "public/shared/js/periodic-reporting-readiness.js": "33cb8863bab5698d9ced3c8cb691d33d253f29f5",
+  "public/shared/js/periodic-reporting-report.js": "90b57de76013fe8ad25ce3d161c3b55a56ced2cf",
+  "public/shared/js/periodic-reporting-statement.js": "80730f4feffb2c135e79c07d590ff082be24ac97",
+  "public/shared/js/periodic-reporting-story.js": "d84ccecaf44110243d02c47166bf78dee392dccd",
+  "public/shared/js/periodic-reporting-view.js": "a7fe679fdc324ba87aa688b3947b568566e779e1",
+  "public/shared/js/periodic-reporting.js": "900cacbce4605dbb0d9596f0e8cf593bc1387979",
+  "public/shared/js/production-execution-queue.js": "1f9e61064d8185ec19ebb6d8359a7f02eb7ea88a",
+  "public/shared/js/products.js": "afd3a7fab7ccd8468d4d999f7f13f07d4cfa6f4c",
+  "public/shared/js/stock-checker.js": "4e5f741aa31d69b74a79a47c315b3a68aa54f945",
+  "public/shared/manage-products.html": "67d3a6a4415ad8a10c1a381e091601849022a951",
+  "public/shared/periodic-reporting/sasv-periodic-reporting.css": "aa605a8407f284820ede742595a9b0c48ed1834f",
+  "public/shared/stock-checker.html": "377548e7f5b29d86e5a259d3d65f06ee1304f515",
+  "scripts/fill-planner/browser.test.mjs": "f6d5a8834671f053710ce345bf62932e6a161fff",
+  "scripts/fill-planner/harness.mjs": "5458a5a44fd8b3d35160d9028e033dbe823f5a71",
+  "scripts/ind-canonical-641/.gitattributes": "b62063a78c128acd0201f01a594731fe554d9a89",
+  "scripts/ind-canonical-641/deploy-atomic-641.sql": "4182c43b99b85b4882af80d84f81f21567f9c97c",
+  "scripts/ind-canonical-641/failed-head-3288c769/migration.sql": "f588fc8f16973543dade9529a21c9358fa20f628",
+  "scripts/ind-canonical-641/failed-head-3288c769/rollback.sql": "fff36cb2334924e4e3e2224384077941c19caeb3",
+  "scripts/ind-canonical-641/ind-canonical-641-acceptance.sql": "8522f75ee3e7de0a9a217127a1f05c6711fffbc5",
+  "scripts/ind-canonical-641/ind-canonical-641-api-setup.sql": "b2e7839d2f62873944f845a1d556ea92661dba3d",
+  "scripts/ind-canonical-641/ind-canonical-641-api.py": "04f7717aa196caae82b618483c73cda24571a0b7",
+  "scripts/ind-canonical-641/ind-canonical-641-concurrency.sql": "ac8d978ce5963cc3c18fe4aad71aa58ec30be5e9",
+  "scripts/ind-canonical-641/ind-canonical-641-coupled-preimage.sql": "bdc20aa16871e06e6bd4b788fca4561d213ed1ee",
+  "scripts/ind-canonical-641/ind-canonical-641-coupled-run.sh": "8e878ea6c75ed9d59a961afcdb73605d7dfb4623",
+  "scripts/ind-canonical-641/ind-canonical-641-coupled.sql": "7de756f721d99fc56477012fc58171af758f2b44",
+  "scripts/ind-canonical-641/ind-canonical-641-preacceptance.sql": "1ef679c5588559b152133b526fd2a40bf0a10cb3",
+  "scripts/ind-canonical-641/ind-canonical-641-rollback-acceptance.sql": "331a0873d4a483abee5e0f8003e65d730608c49d",
+  "scripts/ind-canonical-641/ind-canonical-641-rollback-prepare.sql": "82d61acdbc6e9bf7d579100519f11d84793286bf",
+  "scripts/ind-canonical-641/ind-canonical-641-rollback.sql": "53598dfb7e47aa8070387ba07f308dbb6becff87",
+  "scripts/ind-canonical-641/ind-canonical-641-run.sh": "2af4c57e3cd6056af5543ac8540f662201232b50",
+  "scripts/ind-canonical-641/ind-final-641-acceptance.sql": "c3d83be497eac411d450317cdb7da375706c85e5",
+  "scripts/ind-canonical-641/ind-final-641-api.py": "1742122a3df79e698019ad58605a55d695c70bcb",
+  "scripts/ind-canonical-641/ind-final-641-deployed-ledger.txt": "a0d504512b322d7e5e9b4f06334c9606470c5b9b",
+  "scripts/ind-canonical-641/ind-final-641-http-prep.sql": "127c45ec92fc50f72d54d8d5a268b77374c41334",
+  "scripts/ind-canonical-641/ind-final-641-http-run.sh": "691894b80eaef3ccf7d6628dbcdc1b58aef7f08f",
+  "scripts/ind-canonical-641/ind-final-641-http-setup.sql": "d8c26aa3fc66562162e0e3fdc0f0dc5f2d2766c5",
+  "scripts/ind-canonical-641/ind-final-641-probe-run.sh": "dbab196dc6d47d2907234d590d7c49c14c06da7a",
+  "scripts/ind-canonical-641/ind-final-641-probe-selftest.sh": "224d462e2df02222681ded6783309023c3fe3f84",
+  "scripts/ind-canonical-641/ind-final-641-prod-probe.sql": "eb34b27fd3b5932537dcd58dea649e6308e4a6cd",
+  "scripts/ind-canonical-641/ind-final-641-scale-check.py": "10475ba8144290b91aa8ca4b46d6bd515677a40a",
+  "scripts/ind-canonical-641/ind-final-641-scale-reject.sh": "ae1e35df21b740c2582762463709b63d9d9796c1",
+  "scripts/ind-canonical-641/ind-final-641-scale-run.sh": "629709667e4b4692b7da472d70c4e391a5b73646",
+  "scripts/ind-canonical-641/ind-final-641-scale.sql": "890d4f80599cf97560795f254f08c2a5e5843ec1",
+  "scripts/ind-canonical-641/ind-final-641-seed.sql": "1f563419346bb27153a202eab863d9b659f961b1",
+  "scripts/ind-canonical-641/ind-final-correction-641-rollback.sql": "5e26cb017d22d3173579d05acaa26467dc96c678",
+  "scripts/ind-canonical-641/ind-monthly-recurring-641-rollback.sql": "9d01797f1043e91e2aa91cca6308f5166f980aba",
+  "scripts/ind-canonical-641/pipeline-alias-fix-641-rollback.sql": "b1e0a4b896babf4cc6af9ae527d92b9ce5dc6967",
+  "scripts/ind-canonical-641/preimage-fixture.sql": "bb1ab4e95063fa49af1ec890beda5c0e0b942583",
+  "scripts/ind-canonical-641/production-functions-641.sql": "6844fd86eea7dc512a0d9f8d7001d7a5d2eaae1e",
+  "scripts/ind-canonical-641/production-views-641.sql": "e32608968a5532986776e0801c78009812c57046",
+  "scripts/ind-canonical-641/r3-compaction-641-acceptance.sql": "9afe7e55fca0af41efa90d9c84cf27243d3110f3",
+  "scripts/ind-canonical-641/r3-compaction-641-rollback.sql": "a73304746493e408b02f76aa2d9082520247da42",
+  "scripts/ind-canonical-641/r3-compaction-641-run.sh": "8728b15eda1faa2698fe95df0d148efdc804c64a",
+  "scripts/ind-canonical-641/r3-deploy-verify.sql": "e1f7ba55dab885ecc0223cf39cbe30465a77b031",
+  "scripts/ind-canonical-641/r3-p1-etl-observe.sql": "b5b62a9685e34f65b7534debe3cb2dcda7d8774e",
+  "scripts/ind-canonical-641/r3-quantities-641-acceptance.sql": "c1294ca604bcb7c4b7d0514fc64d6b0b3ae3fc27",
+  "scripts/ind-canonical-641/r3-quantities-641-rollback.sql": "369e735a960f49c8607d8b0db263d97249ea3c41",
+  "scripts/ind-canonical-641/r3-quantities-641-run.sh": "414e3b368ed0ba73b5f02cd8d031b9f70e506926",
+  "scripts/ind-canonical-641/r3-readiness-641-acceptance.sql": "3d38517245c86c6aa0bd39251d9772f8ab0f42f8",
+  "scripts/ind-canonical-641/r3-readiness-641-rollback.sql": "ad9cfe9613498db974ba4df9c975767708858a60",
+  "scripts/ind-canonical-641/r3-readiness-641-run.sh": "2a1f7ffce66da5a3634f446967a9622f5bf827b0",
+  "scripts/ind-canonical-641/r3-readiness-preimage.sql": "e336d97fbbfbd81eceb8b4cefa8de018d7e4e970",
+  "scripts/ind-canonical-641/r3-rehearse.mjs": "5089e0caca573ed295b818163f65773dea93c508",
+  "scripts/ind-canonical-641/r3-rollback-defs-cleanup.sql": "e1895fe07dabb01ccfd79aab2086f728b7367831",
+  "scripts/ind-canonical-641/r3-verify-run.mjs": "82fcfb5f0f277a2d844144b94497adc648b8aac0",
+  "scripts/ind-canonical-641/r3-verify-selftest.mjs": "fb54f8899d6cfb80e906334e22789f55ca374d9d",
+  "scripts/ind-canonical-641/rollback-atomic-641.sql": "53c652378f5c99e34158df32083324eaf2b7fe14",
+  "scripts/ind-canonical-641/verify-merge-sequence-641.sh": "92ef7f1f9d1a39cdce3be80f97f6297a7b36d07b",
+  "scripts/lib/pec-protected-path-guard.mjs": "c1f5ea7d37bfa358c293343c1616209f5ca56d35",
+  "scripts/mis-c1/ei-stock-fixture.mjs": "e42485e24366e2dcbd7ea5a0751b63bbaceccafb",
+  "scripts/mis-g7-reporting/debtor-kyc-overview.test.mjs": "74124dbb828caebd3dd9fc156c2a20e5bfa0be32",
+  "scripts/mis-g7-reporting/executive-intelligence-live.test.mjs": "95ba9a2e6d373ebc896408402e5590e14eafa46a",
+  "scripts/mis-g7-reporting/executive-intelligence-r5.test.mjs": "16f327c7ff676aa51ea631c0cf01c16cf4b41183",
+  "scripts/mis-g7-reporting/executive-intelligence-r8-stock.test.mjs": "65bb2a979a867f1df9041aad8f2d2fdac54541d0",
+  "scripts/periodic-reporting/client/ei-final-closure-traded-products.test.mjs": "3fa30d87fa15ee05d4f7294ac864ec6f1e4d37ca",
+  "scripts/periodic-reporting/client/final-client-browser.test.mjs": "5c39885553fc63977b1d6ae9ff60da0786d3e6dd",
+  "scripts/periodic-reporting/client/final-management.test.mjs": "2376d11b2684477e8f1d6af3fa34e24481a76ef8",
+  "scripts/periodic-reporting/client/fixtures.mjs": "1c4772bfab6f5ba01ff5d6288bbde9023621c1c8",
+  "scripts/periodic-reporting/client/harness.mjs": "eb2e6ccc5d6936aa38f0008c49303fa1d61697c4",
+  "scripts/periodic-reporting/client/ind-client-641-browser.test.mjs": "996bf107af07665d109aaaa86b5df07e99bd51dc",
+  "scripts/periodic-reporting/client/ind-client-641.test.mjs": "0dcc2daa351f11dee98bbaa323d69a29d7c27044",
+  "scripts/periodic-reporting/client/integration.test.mjs": "3ff2c2cd012a6c9a8f5815cd6108ea39d216e346",
+  "scripts/periodic-reporting/client/management-reconciliation.test.mjs": "56a5354926b03f35fa41744de49498db02fed9a7",
+  "scripts/periodic-reporting/client/mock-server.mjs": "f67cfeeb38d2b69bc37d5460be78996eb44f44c8",
+  "scripts/periodic-reporting/client/peq-pwa.test.mjs": "7fbf05d21c9be7b40a35097b105162b36babe5b8",
+  "scripts/periodic-reporting/client/r3-refinements-browser.test.mjs": "2a6dd2de4caac336a7666ceaa81faca1f9699f64",
+  "scripts/periodic-reporting/client/r3-refinements.test.mjs": "431d6cd54726042c26a4709b1286229bd560ccf0",
+  "scripts/periodic-reporting/client/refinement.test.mjs": "271b89f0909c648d23241b605802956bf6ba3647",
+  "scripts/periodic-reporting/ei-final-closure-641-acceptance-postrollback.sql": "d71a308507d2163c0d815fb15a1aca3a541ef417",
+  "scripts/periodic-reporting/ei-final-closure-641-acceptance.sql": "0fe85d6c19751d9d0426f269171de0eb9def42ee",
+  "scripts/periodic-reporting/ei-final-closure-641-api-setup.sql": "0ffef4254a37d45a96c06c8a8551d57d830d1fc7",
+  "scripts/periodic-reporting/ei-final-closure-641-api.py": "15c008088dafd58cc5d068a839e38ab8389b5bab",
+  "scripts/periodic-reporting/ei-final-closure-641-fixture-stockchecker.sql": "bd48c5780e844d55db431c6cc30f4a8e5335952b",
+  "scripts/periodic-reporting/ei-final-closure-641-fixture.sql": "2330fbacef0b95abc46a11db52096144df6b513b",
+  "scripts/periodic-reporting/ei-final-closure-641-origin-acceptance-pre.sql": "e47a9fe53d6fbb905b9b4d23a631a5f2c3312fc8",
+  "scripts/periodic-reporting/ei-final-closure-641-origin-acceptance.sql": "699e475e9d843fe9855bfd64901b468bf14475a3",
+  "scripts/periodic-reporting/ei-final-closure-641-origin-api.py": "ca9e28a7811bed424bbea709186f004dcfa3902e",
+  "scripts/periodic-reporting/ei-final-closure-641-origin-data.sql": "6a4c94f652d3e32ceff3ba81b0d60214ee077aa5",
+  "scripts/periodic-reporting/ei-final-closure-641-origin-fg-fixture.sql": "3dfb7ad15743df4ad70308d38bf2fc2d9823ec68",
+  "scripts/periodic-reporting/ei-final-closure-641-origin-fixture.sql": "45158d3833e40e12edcfea4627af2896765ea53a",
+  "scripts/periodic-reporting/ei-final-closure-641-origin-run.sh": "e5bf5b4019f804412e091f377596b4a0f1dbf548",
+  "scripts/periodic-reporting/ei-final-closure-641-origin-split-rollback.sql": "ba279c93b6dafe39139497599d87086b8da29294",
+  "scripts/periodic-reporting/ei-final-closure-641-readonly-probes.sql": "feb18f08b4f554eca9467446b5710a7c1b0f2c80",
+  "scripts/periodic-reporting/ei-final-closure-641-rollback-prepare.sql": "a925efb6dfbac7dd564ff048ef8faa573594c3fd",
+  "scripts/periodic-reporting/ei-final-closure-641-rollback.sql": "76f1c01357fd6822c1b500d8d9ff6bd3b2001f72",
+  "scripts/periodic-reporting/ei-final-closure-641-run.sh": "12fa5dcd85e24ba9e4b1bcde44341da56e2de47e",
+  "scripts/periodic-reporting/ei-final-closure-641-seed-acceptance.sql": "28c260830965b4968322c6af69740729c5176231",
+  "scripts/periodic-reporting/ei-final-closure-641-seed-fixture-data.sql": "3727fcd61485d8fe8f0e276f6a6f28366c5a0f43",
+  "scripts/periodic-reporting/ei-final-closure-641-seed-fixture-sales.sql": "df10e038858fce8ae774107657eb2e11fd227713",
+  "scripts/periodic-reporting/ei-final-closure-641-seed.sql": "c98d47c248609f73b303b1d05c0eea7d1ffabbe0",
+  "scripts/periodic-reporting/ei-final-closure-evidence-641-acceptance.sql": "713c9e000e43a70ccb9be50f8d5ea9afca90c1d5",
+  "scripts/periodic-reporting/ei-final-closure-evidence-641-gate-parity.mjs": "d7e0721b6277581a88a93896cc502a5f2d5aab32",
+  "scripts/periodic-reporting/ei-final-closure-evidence-641-rollback.sql": "f5dda6eb37bca582f13a72bff50c9951bf226d9f",
+  "scripts/periodic-reporting/prepared/pec-s5-planner-preimage.sql": "7956e8e4d09410c868e10e4271e2c9a0c2fedd3e",
+  "scripts/periodic-reporting/valuation-641b-acceptance.sql": "5cd9eb21de3faa01b960d9d2b11402b13fbc6f64",
+  "scripts/product-sku-lifecycle-smoke.mjs": "bef4bf9dddde2f2da5cf6f0b2e743e7507e916ad"
+});
+export const IND_EI_INTEGRATION_SERVER_BLOBS = Object.freeze({
+  "supabase/migrations/20261222110046_ei_final_closure_traded_products_641.sql": "f4e19a393d4e90ecf49975dad7bc8e98ccb83eef",
+  "supabase/migrations/20261222153000_ei_final_closure_stock_origin_split_641.sql": "a5abd467d655a09e839a7c27b476b920fbf46b97",
+  "supabase/migrations/20261222190036_ei_final_closure_evidence_correction_641.sql": "3a893e40525792d33eda2d55d42de008e005147e",
+  "supabase/migrations/20261223120000_ind_canonical_stock_consumption_641.sql": "8e08ed70ca31eb696d757303df7c59ec7dcb7633",
+  "supabase/migrations/20261223183000_ind_monthly_recurring_acquisition_641.sql": "3b0e0eb11b043eb3ab8c30cd7240aa6ff98c5f75",
+  "supabase/migrations/20261223190000_ind_monthly_recurring_current_fy_only_641.sql": "66e0e88e343b90db3c911bf073fedb5a553de3cb",
+  "supabase/migrations/20261223193000_ind_fy_recovery_driver_641.sql": "09a6ab3106f906dde9a653899e376d672d4ff908",
+  "supabase/migrations/20261224100000_ind_final_planning_correction_641.sql": "46851352272543cf45138b451c626dd9528b8f0c",
+  "supabase/migrations/20261224150000_periodic_pipeline_gate_alias_fix_641.sql": "2f16bad482d21a47cf8bb00a76cc205fcd6e3de3",
+  "supabase/migrations/20261225100000_material_readiness_content_aware_641.sql": "9a5a918275d54b9113cc6cd9a7e3494733993c7f",
+  "supabase/migrations/20261225110000_material_requirement_quantities_641.sql": "f30c800e7c2faa868af548efc33d75ae2a118e13",
+  "supabase/migrations/20261225120000_periodic_report_payload_compaction_641.sql": "42503bbdbbecbd483ae750045b9864b3bca13c20"
+});
+export const IND_EI_INTEGRATION_CI_BLOBS = Object.freeze({
+  ".github/workflows/periodic-reporting.yml": "c2a6aeb36e0fd475b2a72e139b7f979cdafc5503"
+});
+// IND_EI_INTEGRATION_PINS_END

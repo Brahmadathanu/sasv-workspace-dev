@@ -270,6 +270,15 @@ assert(
   "view-only users do not see Product deactivate",
 );
 
+// EI final closure (#641): product origin is explicit, governed and never inferred.
+assert(html.includes('id="originSelect"') && html.includes('<option value="false" selected>Manufactured</option>') && html.includes('<option value="true">Traded</option>'), "origin select defaults to Manufactured and offers Traded");
+assert(products.includes("p_is_traded_product: newTraded") && products.includes("originSelect.value"), "create and update send the explicit origin flag through the existing governed RPCs");
+assert(products.includes("typeof snapshot.is_traded_product") , "deactivate re-sends the stored origin so it never reclassifies");
+assert(products.includes("is_traded_product") && products.includes("productOriginLabel"), "register and detail show the origin");
+assert(!/is_traded_product\s*=\s*[^=]*\b(name|item)\b/.test(products), "origin is never inferred from the product name");
+assert(products.includes("The product origin was not changed."), "an origin refusal says the classification was not changed");
+assert(!/\.from\("products"\)\s*\.(insert|update|upsert)/.test(products), "no direct write to products");
+
 if (failed) {
   console.error(`FAILED product-sku-lifecycle-smoke (${failed})`);
   process.exit(1);
