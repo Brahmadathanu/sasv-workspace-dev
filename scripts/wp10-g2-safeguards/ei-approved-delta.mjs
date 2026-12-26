@@ -789,7 +789,7 @@ export const IND_EI_INTEGRATION_CLIENT_BLOBS = Object.freeze({
   "scripts/ind-canonical-641/r3-quantities-641-acceptance.sql": "c1294ca604bcb7c4b7d0514fc64d6b0b3ae3fc27",
   "scripts/ind-canonical-641/r3-quantities-641-rollback.sql": "369e735a960f49c8607d8b0db263d97249ea3c41",
   "scripts/ind-canonical-641/r3-quantities-641-run.sh": "414e3b368ed0ba73b5f02cd8d031b9f70e506926",
-  "scripts/ind-canonical-641/r3-readiness-641-acceptance.sql": "3d38517245c86c6aa0bd39251d9772f8ab0f42f8",
+  "scripts/ind-canonical-641/r3-readiness-641-acceptance.sql": "2cc361fe4da75d0c82cad78fe81602bd6a25221e",
   "scripts/ind-canonical-641/r3-readiness-641-rollback.sql": "ad9cfe9613498db974ba4df9c975767708858a60",
   "scripts/ind-canonical-641/r3-readiness-641-run.sh": "2a1f7ffce66da5a3634f446967a9622f5bf827b0",
   "scripts/ind-canonical-641/r3-readiness-preimage.sql": "e336d97fbbfbd81eceb8b4cefa8de018d7e4e970",

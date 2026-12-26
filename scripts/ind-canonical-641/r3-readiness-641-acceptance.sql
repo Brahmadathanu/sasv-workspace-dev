@@ -314,6 +314,9 @@ SELECT 'R3_P1_READINESS_PASS' AS result;
 CREATE SCHEMA IF NOT EXISTS supabase_migrations;
 CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations(version text PRIMARY KEY,name text,statements text[]);
 INSERT INTO supabase_migrations.schema_migrations(version,name) VALUES('20261225100000','material_readiness_content_aware_641');
+-- The restored (counter-based) fingerprint reads pg_stat insert/update/delete counters, which a session publishes late: at most once a second.  Publish the writes made
+-- by the sections above NOW, so they cannot surface between the rollback's re-baseline and the tick below and look like a new source change.
+SELECT pg_stat_force_next_flush();
 BEGIN;
 \ir r3-readiness-641-rollback.sql
 COMMIT;
