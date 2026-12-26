@@ -1,5 +1,7 @@
 # Issue #641: production deployment of 20261224150000_periodic_pipeline_gate_alias_fix_641 (2026-12-24)
 
+> **Confidentiality note (26 December 2026):** live business figures and names tied to them have been withheld from this public copy. Technical decisions, pins, migration identifiers and outstanding work are unchanged. The originals are held privately by the owner.
+
 Authorised by the owner. Project `qhmoqtxpeasamtlxaoak`. **Applied and committed.** No `db push`, no other migration touched, no merge, no client publish, no Electron release. #641 stays open.
 
 ## 1. Preconditions (reconfirmed immediately before the apply)
@@ -26,9 +28,9 @@ Change: two alias tokens, `to_jsonb(s)` to `to_jsonb(qs)` and `priority_queue_sn
 
 | Document | Sections | Pipeline | Gate matched | Server time (in txn / after commit) | Size |
 |---|---|---|---|---|---|
-| daily 2026-12-23 | 23, all with a status | PROVISIONAL, 2 688 rows | 343 of 2 688 | 12.9 s / 12.2 s | 10.3 MB |
-| weekly 2026-12-20 | 25 | PROVISIONAL, 2 688 rows | 343 of 2 688 | 13.6 s / 13.2 s | 10.8 MB |
-| monthly 2026-11-30 | 30 | PROVISIONAL, 2 688 rows | 343 of 2 688 | 16.8 s / 15.9 s | 11.8 MB |
+| daily 2026-12-23 | 23, all with a status | PROVISIONAL, [withheld] rows | [withheld] | 12.9 s / 12.2 s | 10.3 MB |
+| weekly 2026-12-20 | 25 | PROVISIONAL, [withheld] rows | [withheld] | 13.6 s / 13.2 s | 10.8 MB |
+| monthly 2026-11-30 | 30 | PROVISIONAL, [withheld] rows | [withheld] | 16.8 s / 15.9 s | 11.8 MB |
 | manufacturing statement (WIP, FG_BULK, BOTTLED) | `wip` AVAILABLE | n/a | n/a | 0.9 s | 228 KB |
 
 Every section reports a status (none ERROR, FAILED or blank; statuses are PARTIAL, PROVISIONAL, COMING_SOON). Exception diagnostics (`EI_EXCEPTION_DIAGNOSTICS_V1`) returns PARTIAL with 10 groups in 4.0 s. Material shortages is PARTIAL as before.

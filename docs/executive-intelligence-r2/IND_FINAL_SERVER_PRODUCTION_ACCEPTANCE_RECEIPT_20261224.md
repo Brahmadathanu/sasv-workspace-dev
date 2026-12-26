@@ -1,5 +1,7 @@
 # IND final server correction (#641): production acceptance receipt, 2026-12-24
 
+> **Confidentiality note (26 December 2026):** live business figures and names tied to them have been withheld from this public copy. Technical decisions, pins, migration identifiers and outstanding work are unchanged. The originals are held privately by the owner.
+
 Status: **server correction DEPLOYED and ACCEPTED in production.** Issue #641 stays open (client, agent and operational work below).
 Project `qhmoqtxpeasamtlxaoak` (PG 17.4). PR #677, head `04880f98` (documentation commit follows).
 
@@ -29,7 +31,7 @@ Project `qhmoqtxpeasamtlxaoak` (PG 17.4). PR #677, head `04880f98` (documentatio
   reactivation without approval blocked; delete of a retired alias blocked; approval without reason blocked; authority + approval + reason allowed; change after the approval is cleared blocked.
 - Retirements: exactly 8 retired aliases; A5 mapped (alias 2321 -> item 2663, current). Retired names still resolve (status stays `mapped`), so purchases and history keep resolving.
 - Stock reconciliation: consumable stock total in `v_stock_current_by_item` 598.000 = latest snapshot 598.000; 70 consumable/fuel rows, 0 withheld. The 8 affected items each have 1 current alias and the old names retired; stock 0 equals the source (0).
-- Consumption reconciliation: 12-month raw observed quantity 312,227.505; evidence view total 312,225.505. The 2.000 difference is Carbon Paper (item 2811): 8 months withheld as `UOM_MISMATCH` (quantity 2.000). **Carbon Paper remains an unresolved UOM review; no conversion factor was assumed.** All 8 review rows are this item.
+- Consumption reconciliation: 12-month raw observed quantity [withheld]; evidence view total [amount withheld]. The 2.000 difference is Carbon Paper (item 2811): 8 months withheld as `UOM_MISMATCH` (quantity 2.000). **Carbon Paper remains an unresolved UOM review; no conversion factor was assumed.** All 8 review rows are this item.
 - FY roster boundary: 2026-03-31 closes FY 2024-25; 2026-04-01 closes FY 2025-26 with roster 44 items (snapshots 2026-03-31, both groups); FY 2025-26 is `NOT_ASSESSABLE` (FY_NOT_ACQUIRED: a historical gap, not a pending close); 2027-04-01 gives `FY_CLOSE_PENDING` (expected 70, observed 0). Missing-group handling is covered by the CI scale suite; production has no missing-group case to observe (a date before any snapshot returns an empty roster and `NOT_ASSESSABLE`).
 - PEC planning: `proc_pec_s5_review_plan` as `authenticated` (owner account, `auth.uid()` confirmed) returns normally in about 1.07 s; `proc_pec_s5_unified_plan` is unchanged.
 - EI reporting: `ind_priority_v1`: state PROVISIONAL, 27 assessed, 15 ranked, 27 provisional (basis months stated, no recommended quantity); `exception_diagnostics_v1(false)`: 3 groups (`IND_CONSUMPTION_MONTHS_MISSING` 4, `IND_CONSUMPTION_EVIDENCE_CONFLICT` 1, `IND_IND_DEMAND_SOURCE_REVIEW` 28).

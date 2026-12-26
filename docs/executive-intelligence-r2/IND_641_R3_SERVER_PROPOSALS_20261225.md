@@ -1,5 +1,7 @@
 # IND #641 · PR #682 refinement round: server findings and proposals (25 Dec 2026)
 
+> **Confidentiality note (26 December 2026):** live business figures and names tied to them have been withheld from this public copy. Technical decisions, pins, migration identifiers and outstanding work are unchanged. The originals are held privately by the owner.
+
 > **Update 2026-12-25:** P1, P2 and P3 were approved and implemented (not applied). See `IND_641_R3_SERVER_DEPLOYMENT_RECEIPT_20261225.md`. P2 is served as an on-demand section rather than inside the report document.
 
 **Status: PROPOSAL ONLY. Nothing here has been applied to production. No migration file exists for it.** The SQL below is proposed text kept under `docs/` on purpose, so it cannot be picked up by `db push`. It needs owner approval, a reviewed migration, a rollback script and the same atomic apply as the pipeline alias fix.
@@ -15,7 +17,7 @@ Not a scheduler fault and not a missing record. It is **repeated invalidation by
 | `ei_material_readiness_status_v1()` at 08:49 IST | `STALE_SOURCE_CHANGED`; last good assessment 08:20 IST (run 102, 22.9 s, reconciled); `source_changed_at` 08:40 IST; `consecutive_failures` 0; `tick_ok` true; `scheduled_refresh_ok` true |
 | Fingerprint | only the `dependencies` key differed. Stock, pipeline, stock-item hashes and assessment date were unchanged |
 | `dependencies` | md5 of `relfilenode` and `pg_stat` insert/update/delete counters of 58 tables, plus view and function definitions. Any write or delete-and-reinsert flips it, even with identical content |
-| ETL | `etl_jobs` for 25 Dec: 294 snapshot jobs (stock, FG transfer chunks, RM/PM issues, IND stock) completed between 05:50 and 07:56 IST; the same pattern on 22, 23 and 24 Dec (296, 300, 296 jobs; finishing as late as 09:19 and 21:58 on two days). Each batch rewrites tables such as `tally_fg_transfer_snapshot` (about 104 k inserts/deletes) |
+| ETL | `etl_jobs` for 25 Dec: [withheld] snapshot jobs (stock, FG transfer chunks, RM/PM issues, IND stock) completed between 05:50 and 07:56 IST; the same pattern on 22, 23 and 24 Dec ([withheld], [withheld], [withheld] jobs; finishing as late as 09:19 and 21:58 on two days). Each batch rewrites tables such as `tally_fg_transfer_snapshot` (about [withheld] k inserts/deletes) |
 | Throttle | when the fingerprint changes the tick refreshes only if the last attempt is older than 30 minutes (`SOURCE_CHANGED_THROTTLED`). The 08:20 refresh therefore blocked a re-assessment until 08:50 |
 | Scheduler | tick (cron 82): 1,800 successful runs, about 0.75 s each. Scheduled refresh (cron 81, 04:25 and 10:25 IST): healthy, about 23.7 s |
 | Diagnostics | `exception_diagnostics_v1` listed one `MATERIAL_EVIDENCE_UNAVAILABLE` group at that moment |
@@ -62,10 +64,10 @@ Indirect materials already carry the full set (`demand_qty`, `stock_qty`, `outst
 
 Measured on production, monthly 2026-11-30, through the public RPCs:
 
-| Section | Size | Server time (200 rows) |
+| Section | Size | Server time ([withheld] rows) |
 |---|---|---|
-| `pipeline` (2,688 rows, about 1.85 KB each) | 4.99 MB | 1.9 s |
-| `material_shortages` | 4.62 MB (about 107 KB per 200 rows) | 5.4 s |
+| `pipeline` ([withheld] rows, about 1.85 KB each) | 4.99 MB | 1.9 s |
+| `material_shortages` | 4.62 MB (about 107 KB per [withheld] rows) | 5.4 s |
 | `exception_diagnostics` | small | 4.1 s |
 | sales_skus / sales_products / kyc / filling_packing / manufacturing | 0.66 / 0.52 / 0.47 / 0.26 / 0.15 MB | under 0.3 s |
 | whole document | 11.9 MB | 16.2 s (statement timeout 30 s; client budget 45 s) |

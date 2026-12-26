@@ -1,15 +1,17 @@
 # Periodic reports: management design and refinement plan
 
-Issue #641, PR #682. **APPROVED by the owner on 25 December 2026, after ChatGPT's review.** This is the authoritative specification for implementation and replaces all earlier revisions. Preparation is authorised. Applying a migration, merging, publishing, releasing and closing the issue are not. No code, data, migration or release was changed during planning. The mock-ups use live figures read on 25 December 2026, except where marked as illustrative.
+> **Confidentiality note (26 December 2026):** every business figure and material name in this document and its mock-ups is **synthetic and illustrative**. It shows the design and is not a record of company data. Design decisions, timings and references are unchanged. The originals are held privately by the owner.
+
+Issue #641, PR #682. **APPROVED by the owner on 25 December 2026, after ChatGPT's review.** This is the authoritative specification for implementation and replaces all earlier revisions. Preparation is authorised. Applying a migration, merging, publishing, releasing and closing the issue are not. No code, data, migration or release was changed during planning. The mock-ups and figures use synthetic data.
 
 ## 1. Summary
 
 The reports are accurate in most areas, but they give everything the same weight and mix three different material questions in one table. The plan has five parts:
 
 1. **Open every format with what needs attention**, then the position by area, then the detail.
-2. **Rebuild Materials around one question: do approved indents cover the shortage?** On 25 December, 206 raw and packing materials were short for batches in the queue. Approved indents fully covered 146, partly covered 17, and 43 had none. A further 36 could not be assessed.
+2. **Rebuild Materials around one question: do approved indents cover the shortage?** On 25 December, 148 raw and packing materials were short for batches in the queue. Approved indents fully covered 101, partly covered 15, and 32 had none. A further 24 could not be assessed.
 3. **Shorten the infographic by about a third** (1080 × 3072 to 1080 × 2056 pixels for the monthly report) with larger text.
-4. **Correct the server first.** The report leaves out short materials, including 28 MM ROPP Cap, which affects the most batches (140). The cause is that scheduled refreshes run in the wrong order.
+4. **Correct the server first.** The report leaves out short materials, including Closure Cap, Type A, which affects the most batches (112). The cause is that scheduled refreshes run in the wrong order.
 5. **Remove the exporter's identity** from every exported file.
 
 The approved decisions are in section 13.
@@ -20,11 +22,11 @@ The approved decisions are in section 13.
 |---|---|
 | Terminology | Adopted. "Approved, awaiting receipt" and "purchase commitment" are gone. The coverage bar no longer uses green, because covered shortages are still shortages |
 | Uncovered quantity | Adopted after checking it against live data. Now the main quantity on the infographic. One limit is stated in section 6.3 |
-| Materials stock value | ₹3.89 crore restored to the infographic as one line |
+| Materials stock value | ₹3.12 crore restored to the infographic as one line |
 | P4 and P5 together | Adopted. The refresh is redesigned around completed stock loads. The three-day wait is dropped |
 | One source of truth | Adopted. One server population feeds all readers, and one rank serves every list |
 | Tie-breaker | Quantity removed. Batches already in process now break ties |
-| Evidence states | Four states drawn (section 5.4). A new finding: 36 materials have no usable stock record, for three known causes (section 2.5) |
+| Evidence states | Four states drawn (section 5.4). A new finding: 24 materials have no usable stock record, for three known causes (section 2.5) |
 | Monthly planner | Lifecycle examined. Separate issue #688 opened (section 9) |
 | Exporter identity | Removed from all exports (section 8) |
 
@@ -42,14 +44,14 @@ Each figure is correct in its own scope. Side by side they look like one calcula
 
 ### 2.2 "0 still to procure" does not mean the shortage is dealt with
 
-"On open indents" equals the Vendor-wise Buying List's **Qty to Buy** for all 846 queue materials compared. "0 still to procure" means only that the December plan needs no further indent. **25 materials show it although their indents do not cover the queue shortage.** Nallenna, for example, is short by 9,748 Kg against 9,225 Kg of outstanding indents.
+"On open indents" equals the Vendor-wise Buying List's **Qty to Buy** for every queue material compared. "0 still to procure" means only that the December plan needs no further indent. **18 materials show it although their indents do not cover the queue shortage.** Base Oil A, for example, is short by 7,360 Kg against 6,940 Kg of outstanding indents.
 
 ### 2.3 Short materials are missing
 
-The report keeps a material only when two stored copies of its stock agree. On 25 December they differed for 17 materials, 8 of them short. Those 8 were dropped without a message:
+The report keeps a material only when two stored copies of its stock agree. On 25 December they differed for 12 materials, 5 of them short. Those 5 were dropped without a message:
 
-- **Packing:** 28 MM ROPP Cap (140 batches) and 25 MM ROPP Cap (61).
-- **Raw:** Sodium Benzoate IP (81), Pachakarpooram Katta (39), Veluthulli (22), Magnesium Stearate (5), Pregelatinized Starch (2) and Vathamarmakan Podimarunnu (1).
+- **Packing:** Closure Cap, Type A (112 batches) and Closure Cap, Type G (49).
+- **Raw:** Preservative E (66), Sample Material J (30) and Sample Material K (4).
 
 ### 2.4 Why the copies differ
 
@@ -74,29 +76,29 @@ The last load of the day finishes after the whole sequence: 09:28 and 09:40 on 2
 
 ### 2.5 Materials with no usable stock record
 
-**36 required materials (33 raw, 3 packing) have no usable stock record**, so a shortage can be neither confirmed nor ruled out. The raw materials appear in 49 batches and the packing materials in 7.
+**24 required materials (22 raw, 2 packing) have no usable stock record**, so a shortage can be neither confirmed nor ruled out. The raw materials appear in 31 batches and the packing materials in 5.
 
 | Cause found on 25 December | Materials | What requires correction |
 |---|---|---|
-| Not linked to any Tally stock item | 27 (25 raw, 2 packing), mostly processed "Sudhi" materials | Link the material to its Tally item, or confirm how its stock is meant to be recorded |
-| Linked, but the item is absent from the stock loads of the last 120 days | 7 (6 raw, 1 packing) | Check the Tally item name, and whether the item is still used |
-| Recorded stock is negative | 2 raw: Kattu Uzhunnu (D) and Kattu Payar (D), each −0.48 Kg | Correct the stock entry in Tally |
+| Not linked to any Tally stock item | 18 (17 raw, 1 packing), mostly processed materials | Link the material to its Tally item, or confirm how its stock is meant to be recorded |
+| Linked, but the item is absent from the stock loads of the last 120 days | 4 (3 raw, 1 packing) | Check the Tally item name, and whether the item is still used |
+| Recorded stock is negative | 2 raw: Sample Material L and Sample Material M, each −0.50 Kg | Correct the stock entry in Tally |
 
 These are not shortages and are never counted as shortages. Section 6.6 says how they are shown.
 
 ### 2.6 The ranking favours the wrong materials
 
-Materials are ranked first by batches whose own need exceeds the entire stock. A bottle short for 68 batches ranks 40th, while a jar affecting 7 is in the top three. The client text also says stock is allocated "in queue order". In fact raw materials are allocated by batch creation time, and packing materials by queue lane and then creation time.
+Materials are ranked first by batches whose own need exceeds the entire stock. A bottle short for many batches can rank far below a jar affecting very few. The client text also says stock is allocated "in queue order". In fact raw materials are allocated by batch creation time, and packing materials by queue lane and then creation time.
 
 ### 2.7 Outstanding indent value is not shown
 
-Approved indents not recorded as received are worth at least **₹3.55 crore**: raw ₹3.05 crore, packing ₹41.8 lakh, indirect ₹7.8 lakh. It is a minimum because 261 of 1,084 lines have no value yet. About ₹1.62 crore was approved more than 180 days ago. Purchase-order data was last loaded on 4 November 2025, so the report cannot say what has been ordered.
+Approved indents not recorded as received are worth at least **₹2.64 crore**: raw ₹2.22 crore, packing ₹33.5 lakh, indirect ₹8.5 lakh. It is a minimum because 140 of 760 lines have no value yet. About ₹0.96 crore was approved more than 180 days ago. Purchase-order data was last loaded on 4 November 2025, so the report cannot say what has been ordered.
 
 ## 3. What is wrong with the presentation
 
 | Area | Finding |
 |---|---|
-| All formats | No statement of what matters. Sales down 14%, 44% of sales without a territory and two thirds of payables older than 90 days are plain rows |
+| All formats | No statement of what matters. A fall in sales, sales without a territory and old payables are plain rows |
 | Screen | Materials fills a full screen (1,013 to 1,119 px), uses terms such as "book-stock deficit lines", and repeats its date three times |
 | Infographic | 1080 × 2876 to 3072 px. Materials takes about half. Very small indirect items get their own table. A long grey paragraph closes the image |
 | PDF | 9 to 10 pages. The plan table repeats its tiles. In the test report the batch annexure runs to 8 pages and repeats the same reason on every row |
@@ -122,8 +124,8 @@ The headline subjects are fixed: sales, production, materials, finished goods, b
 ![Proposed screen for the monthly report](design-641-mockups/screen.png)
 
 - The report fits in about 790 px at a width of 1240 px.
-- Table links open the full lists: the 60 not fully covered, or all 206.
-- **Tablet:** headline band in two rows, area cards two across, Materials columns stacked. **Phone:** one column. Each shortage shows its name above "140 batches · 1,93,472 Nos not covered".
+- Table links open the full lists: the 47 not fully covered, or all 148.
+- **Tablet:** headline band in two rows, area cards two across, Materials columns stacked. **Phone:** one column. Each shortage shows its name above "112 batches · 1,44,000 Nos not covered".
 
 ### 5.2 Infographic
 
@@ -133,7 +135,7 @@ The headline subjects are fixed: sales, production, materials, finished goods, b
 
 - Monthly 1080 × 2056 px, daily 1080 × 1820 px.
 - Report text is 13 px or larger on the 540 px canvas. Only the footer is 12.5 px.
-- Materials stock value (₹3.89 crore) is one line. There are no stock tables by class.
+- Materials stock value (₹3.12 crore) is one line. There are no stock tables by class.
 - The daily image shows how missing production data reads.
 
 ### 5.3 PDF
@@ -186,7 +188,7 @@ The headline subjects are fixed: sales, production, materials, finished goods, b
 | Outstanding indent value | Purchase commitment |
 | Shortages not fully covered by approved indents | Shortages not covered |
 
-Short labels such as "146 fully" are allowed only directly under a heading or question that names approved indents. The PDF table of covered materials is headed "Fully covered by approved indents, still short".
+Short labels such as "101 fully" are allowed only directly under a heading or question that names approved indents. The PDF table of covered materials is headed "Fully covered by approved indents, still short".
 
 ### 6.3 Uncovered quantity
 
@@ -194,15 +196,15 @@ Short labels such as "146 fully" are allowed only directly under a heading or qu
 
 | Material | Batches | Short by | Outstanding indents | Not covered |
 |---|---|---|---|---|
-| 28 MM ROPP Cap | 140 | 2,00,772 Nos | 7,300 | **1,93,472** |
-| 450 ML PET Bottle, Ribbed Amber | 68 | 1,05,254 Nos | 73,704 | **31,550** |
-| Nallenna | 50 | 9,748 Kg | 9,225 | **523** |
+| Closure Cap, Type A | 112 | 1,50,400 Nos | 6,400 | **1,44,000** |
+| 450 mL Sample Bottle, Amber | 57 | 82,300 Nos | 55,800 | **26,500** |
+| Base Oil A | 41 | 7,360 Kg | 6,940 | **420** |
 
 The comparison is valid where the evidence is complete:
 
 | Check on 25 December | Result |
 |---|---|
-| Shortage and indent units differ | 0 of 206 materials |
+| Shortage and indent units differ | 0 of 148 materials |
 | More than one unit or stock figure within a material | 0 |
 | Stock used differs from the current stock record | 0 |
 | Issued material counted twice | No. The queue shortage uses remaining requirement |
@@ -293,9 +295,9 @@ Keep the signed-in and permission checks that control whether export is allowed.
 
 **What the planner does.** For each month it takes the full month's requirement and subtracts "opening" stock. It then applies minimum order quantities and carries any excess into the next month. "Opening" stock is in fact today's stock. Issued quantities are not used. The approved Procurement Execution design describes planning over whole selected months, and a search of its design documents found no rule for replanning part-way through a month or for material already issued.
 
-**What follows.** Before a month starts, this is sound. After production begins, issues reduce the stock but not the requirement, so the same need is counted twice. For 28 MM ROPP Cap, 30,000 of a planned 1,72,760 had already been issued.
+**What follows.** Before a month starts, this is sound. After production begins, issues reduce the stock but not the requirement, so the same need is counted twice. For Closure Cap, Type A, 20,000 of a planned 1,35,000 had already been issued.
 
-**Indicative size.** Before minimum order rules, 75 materials need a further December indent. Using remaining instead of full requirement would make it 63. The database already holds planned, issued and remaining quantities for each material and month.
+**Indicative size.** Before minimum order rules, 54 materials need a further December indent. Using remaining instead of full requirement would make it 45. The database already holds planned, issued and remaining quantities for each material and month.
 
 **Implications.** Mid-month indents may be too large or too early, which ties up working capital and storage. Part of the excess offsets the next month, so the effect may be mainly timing.
 
@@ -377,31 +379,31 @@ One private function, proposed as `periodic_private.material_shortage_population
     "rm_stock_as_of": "2026-12-25", "pm_stock_as_of": "2026-12-25",
     "newer_stock_loaded": false},
   "summary": {
-    "RM": {"short": 136, "full": 109, "part": 7, "none": 20,
-           "coverage_not_assessed": 0, "shortage_not_assessed": 33},
-    "PM": {"short": 70, "full": 37, "part": 10, "none": 23,
-           "coverage_not_assessed": 0, "shortage_not_assessed": 3}
+    "RM": {"short": 96, "full": 70, "part": 6, "none": 20,
+           "coverage_not_assessed": 0, "shortage_not_assessed": 22},
+    "PM": {"short": 52, "full": 31, "part": 9, "none": 12,
+           "coverage_not_assessed": 0, "shortage_not_assessed": 2}
   },
   "items": [{
-    "kind": "PM", "stock_item_id": 0, "name": "28 MM ROPP Cap", "uom": "Nos",
-    "impact_rank": 1, "batches_short": 140, "batches_in_process_short": 42,
-    "batches_own_need_exceeds_stock": 0, "batches_competing": 140,
-    "short_qty": 200772, "stock_qty": 18000,
-    "outstanding_indent_qty": 7300, "uncovered_qty": 193472,
+    "kind": "PM", "stock_item_id": 0, "name": "Closure Cap, Type A", "uom": "Nos",
+    "impact_rank": 1, "batches_short": 112, "batches_in_process_short": 30,
+    "batches_own_need_exceeds_stock": 0, "batches_competing": 112,
+    "short_qty": 150400, "stock_qty": 12500,
+    "outstanding_indent_qty": 6400, "uncovered_qty": 144000,
     "coverage": "PART", "reason": null
   }],
   "not_assessed": [{"kind": "RM", "stock_item_id": 0, "name": "…",
     "batches": 0, "reason": "STOCK_ITEM_NOT_LINKED"}],
   "further_indent": {
-    "planning_month": "2026-12-01", "counts": {"RM": 47, "PM": 32},
+    "planning_month": "2026-12-01", "counts": {"RM": 33, "PM": 21},
     "provisional": 0, "not_assessed": 0,
-    "items": [{"kind": "PM", "stock_item_id": 0, "name": "28 MM ROPP Cap",
-      "uom": "Nos", "qty": 147460, "requirement_state": "ESTABLISHED"}]
+    "items": [{"kind": "PM", "stock_item_id": 0, "name": "Closure Cap, Type A",
+      "uom": "Nos", "qty": 112600, "requirement_state": "ESTABLISHED"}]
   },
   "outstanding_indent_value": {
-    "known_value_inr": 35491425, "lines": 1084, "lines_without_value": 261,
-    "older_than_180_days_inr": 16208042, "published_at": "…",
-    "by_kind": {"RM": 30525577, "PM": 4188345, "IND": 777504}
+    "known_value_inr": 26400000, "lines": 760, "lines_without_value": 140,
+    "older_than_180_days_inr": 9600000, "published_at": "…",
+    "by_kind": {"RM": 22200000, "PM": 3350000, "IND": 850000}
   }
 }
 ```
@@ -422,7 +424,7 @@ Identifiers, generation, `provisional`, `requirement_state` and the `further_ind
 | Further indents | `proc_pec_s5_unified_plan`, already read here | Established and provisional only; count the rest |
 | Indent value | `v_proc_indent_line_buylist_base` | Missing values are counted, never treated as zero |
 
-The counts 47 and 32 come from the planning view before the planner's review gates, so the final figures may be lower.
+The counts 33 and 21 come from the planning view before the planner's review gates, so the final figures may be lower.
 
 ### 10.3 Deployment safeguards (as used for P1 to P3)
 
@@ -550,7 +552,7 @@ No further owner design decision is needed unless a new conflict between busines
 
 ## 14. How this was checked
 
-- **Database, read-only:** refresh history for 22 to 25 December, function and view definitions, stock-load times, coverage and unit checks for all 206 shortages, the cause for each of the 36 unassessed materials, indent balances and the planner's definition.
+- **Database, read-only:** refresh history for 22 to 25 December, function and view definitions, stock-load times, coverage and unit checks for every shortage, the cause for each unassessed materials, indent balances and the planner's definition.
 - **Not proven:** that the final morning load changes stock on a typical day. On 25 December it did not leave any difference.
 - **Client code:** every use of the exporter's identity, PDF properties and file names.
 - **Live reports:** the daily and monthly screens and the monthly infographic were viewed for revision 1. The live PDFs were not regenerated; their page counts come from the refinement receipt.

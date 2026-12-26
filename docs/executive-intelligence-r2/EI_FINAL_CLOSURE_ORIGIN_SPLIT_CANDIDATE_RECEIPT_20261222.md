@@ -1,5 +1,7 @@
 # EI Final Closure #641 — origin-split and commercial finished-goods correction (pre-deployment receipt, exact head)
 
+> **Confidentiality note (26 December 2026):** live business figures and names tied to them have been withheld from this public copy. Technical decisions, pins, migration identifiers and outstanding work are unchanged. The originals are held privately by the owner.
+
 Date: 2026-12-22 · Draft PR #675 · Branch `claude/fervent-curie-9js68j`
 Status: DEPLOYED to production on 2026-12-22 — see EI_FINAL_CLOSURE_SERVER_FINAL_PRODUCTION_RECEIPT_20261222.md.
 Code head verified by CI: `3e7912585595473edc98317810e0d33b24183e71` (this receipt is a documentation-only commit on top).
@@ -10,9 +12,9 @@ Previously applied migrations (`20261222110046` and earlier) are untouched.
 ## 1. Defects and policy
 
 1. **Stock Checker origin defect.** `v_stock_checker` serves rows by origin; the traded widening sat only in the stock-checker-without-fill-planner branch, so a user holding both modules saw no held traded stock.
-2. **Commercial finished-goods contract.** `v_mis_fg_inventory_position` and `v_mis_finished_goods_tab_summary` are the Finished Goods lens position (commercial inventory; the scope note says manufacturing inventory is handled separately). They read the module-gated `v_stock_checker`, so their value depended on the viewer's modules. Production finding: lens-only holders saw ₹0 / NULL while the executive scope analytics showed ₹18,513,845.13.
+2. **Commercial finished-goods contract.** `v_mis_fg_inventory_position` and `v_mis_finished_goods_tab_summary` are the Finished Goods lens position (commercial inventory; the scope note says manufacturing inventory is handled separately). They read the module-gated `v_stock_checker`, so their value depended on the viewer's modules. Production finding: lens-only holders saw [amount withheld] / NULL while the executive scope analytics showed [amount withheld].
 
-Policy applied: commercial finished-goods valuation includes legitimately held traded stock regardless of SKU activation; manufacturing and production metrics exclude traded products; commercial figures are identical for every lens holder; the manufactured/traded split is separately identifiable. ₹258,158.80 of held stock is **not** excluded to obtain viewer independence.
+Policy applied: commercial finished-goods valuation includes legitimately held traded stock regardless of SKU activation; manufacturing and production metrics exclude traded products; commercial figures are identical for every lens holder; the manufactured/traded split is separately identifiable. [amount withheld] of held stock is **not** excluded to obtain viewer independence.
 
 ## 2. Changed objects (9) — no tables, no data writes, no refresh work
 
@@ -36,10 +38,10 @@ Asserted unchanged: `stock_checker_query` (`f69009a1…`), `get_mis_finished_goo
 - Hosted CI at `3e79125…`: `isolated (16)` PostgreSQL 16.16 (job 157787933563) and `isolated (17)` PostgreSQL 17.12 (job 157787934203) both green, including the earlier closure, seed, rollback and signed-HTTP markers.
 - Earlier client regressions (unaffected by server-only changes): Fill Planner core 20/20, browser 56/56; `executive-intelligence-r8-stock` 32/32; PEQ compat 22, pwa 5, render-regression 1.
 - **Production rehearsal (22 Dec, single transaction, deliberately rolled back, nothing persisted):** unmodified migration + post-conditions + role-switched checks + rollback + md5 verification of all 11 objects → rollback restored exact pre-image. Results under real `authenticated` role:
-  - Stock Checker owner (SC+FP) 595 rows / 10 traded / ₹18,772,003.93; SC-only 595; SC+lens 595; FP-only 585 (no traded); lens-only and non-holder 0; no duplicate SKU rows.
-  - `stock_checker_query` traded-only: 10 SKUs, IK 79,209.32 / OK 115,526.82 / KKD 63,422.66 = 258,158.80, manufactured 0.
-  - MIS position and tab: ₹18,772,003.93 for owner **and lens-only** (previously 0); counts NULL for lens-only; owner counts 585 SKUs; non-lens users get no rows / denial; anon denied.
-  - Analytics: 640 SKUs, `skus_traded` 10, by-origin 18,513,845.13 / 258,158.80; evidence `inactive_value` 173,934.56, `traded_value` 258,158.80, raw 18,945,938.49.
+  - Stock Checker owner (SC+FP) [withheld] rows / 10 traded / [amount withheld]; SC-only [withheld]; SC+lens [withheld]; FP-only [withheld] (no traded); lens-only and non-holder 0; no duplicate SKU rows.
+  - `stock_checker_query` traded-only: [withheld] SKUs, IK [amount withheld] / OK [amount withheld] / KKD [amount withheld] = [amount withheld], manufactured 0.
+  - MIS position and tab: [amount withheld] for owner **and lens-only** (previously 0); counts NULL for lens-only; owner counts [withheld] SKUs; non-lens users get no rows / denial; anon denied.
+  - Analytics: [withheld] SKUs, `skus_traded` 10, by-origin [amount withheld] / [amount withheld]; evidence `inactive_value` [amount withheld], `traded_value` [amount withheld], raw [amount withheld].
   - Fill Planner: 0 traded rows in `v_fill_inputs`, `v_fill_inputs_monthly`, `v_demand_products_current_month`; `calc_fill_plan` on a traded id → "Unknown/inactive product".
   - Observation: the `service_role` simulation errors with `permission denied for table sku_mrp_policy` for `v_stock_checker`/position; to be compared with the pre-image after deployment (expected pre-existing, not introduced here).
 
@@ -53,5 +55,5 @@ Apply the unmodified file as one migration (ledger `20261222153000 / ei_final_cl
 - Client reconciliation label "Active SASV stock" should include traded; traded SKUs carry cover status COVER_UNAVAILABLE ("not applicable (traded)" in the client).
 - Legacy count columns remain manufactured-only by contract.
 - `mv_mis_executive_summary` picks up the new valuation at its next scheduled refresh (no forced refresh).
-- Consumables ETL, IND consumption/UOM evidence, territory ₹42,003 reconciliation, performance A/B, historical alias exceptions, SKU activation pending MRP/selling-price/GST approvals remain open.
+- Consumables ETL, IND consumption/UOM evidence, territory [amount withheld] reconciliation, performance A/B, historical alias exceptions, SKU activation pending MRP/selling-price/GST approvals remain open.
 - PR #675 not merged; no client work; no Electron release; #641 open.

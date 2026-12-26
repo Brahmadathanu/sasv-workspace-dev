@@ -1,5 +1,7 @@
 # Issue #641, R3 P3: production deployment and server acceptance receipt (2026-12-25)
 
+> **Confidentiality note (26 December 2026):** live business figures and names tied to them have been withheld from this public copy. Technical decisions, pins, migration identifiers and outstanding work are unchanged. The originals are held privately by the owner.
+
 **Result: P3 (`20261225120000`) is DEPLOYED to production project `qhmoqtxpeasamtlxaoak` and passed every required verification.** No rollback was needed. P1 and P2 are unchanged. PR #682 is not merged, no client is published, no `db push`, no ledger repair, no Tally agent, no Electron release. Issue #641 stays open.
 
 ## 1. Authorisation and exact pins (all re-checked before starting)
@@ -84,7 +86,7 @@ No file was saved to the owner's computer and nothing was shared: the PDF bytes 
 | Compressed size | The wire size is not readable from the page (no Timing-Allow-Origin). Local gzip of the received bodies, an ESTIMATE: daily 453 to 387 KB (-14%), weekly 530 to 464 KB (-12%), monthly 629 to 564 KB (-10%) |
 | Decode cost in the browser (parse plus restore) | 23 to 107 ms compact, 16 to 19 ms original |
 | Report generation on screen | Daily, weekly and monthly render; weekly 24 s and monthly 28 s until the export buttons enable (they wait for the on-demand material quantities) |
-| PDF | Daily 8, weekly 10, monthly 9 pages; no encoding marker, `undefined` or `NaN`. Daily and monthly key figures agree with the screen (monthly: every screen amount present, some as full rupee figures). Weekly: every screen amount present, some as full rupee figures. The daily screen line "580 book-stock deficit lines" is not printed in the concise PDF |
+| PDF | Daily 8, weekly 10, monthly 9 pages; no encoding marker, `undefined` or `NaN`. Daily and monthly key figures agree with the screen (monthly: every screen amount present, some as full rupee figures). Weekly: every screen amount present, some as full rupee figures. The daily screen line "[withheld] book-stock deficit lines" is not printed in the concise PDF |
 | Infographic | Daily 1080 x 3764, weekly and monthly 1080 x 4016 px, all render; daily and weekly headline figures viewed and agree with the screen |
 | Records to complete | Opens and closes, desktop and 375 px width |
 | Narrow screen | Daily at 375 px: no unclipped overflow, readable |
@@ -92,7 +94,7 @@ No file was saved to the owner's computer and nothing was shared: the PDF bytes 
 
 **Reading of the size result:** the 40 to 50% reduction holds for uncompressed bytes (and therefore for what the browser must hold and parse); on the compressed transfer the estimated saving is only about 10 to 14%. This is a limit of the package, not a defect.
 
-**For owner judgement:** "0 to procure" appears beside materials with recorded deficit batches. These are the procurement planner's figures: open indents already cover the month (for example Elakka: gross requirement 107.8 Kg, open indents 1,147 Kg). Whether those open indents are still live is a records question for the owner.
+**For owner judgement:** "0 to procure" appears beside materials with recorded deficit batches. These are the procurement planner's figures: open indents already cover the month (for example [material A]: gross requirement [withheld] Kg, open indents [withheld] Kg). Whether those open indents are still live is a records question for the owner.
 
 **Not exercised:** an interim report (the period pickers offer only closed periods: yesterday, the last complete week, the last complete month), a non-procurement account in the browser (verified server-side only), a real phone.
 
@@ -107,7 +109,7 @@ On `a7fcb401…` one job failed: `integrated-pec`, check "no unauthorized new SQ
 
 ### 9.1 What changed since the previous token `a2756faf`
 - `main` merged in (e-Aushadhi pull requests #683 to #686). No conflict. One protected pin refreshed for `peq-pwa.test.mjs`; the guard is unchanged in strength.
-- Infographic priority line now names the indent cover: "1,147 Kg on open indents · 0 Kg still to procure". The figures are the server's.
+- Infographic priority line now names the indent cover: "[withheld] Kg on open indents · [withheld] Kg still to procure". The figures are the server's.
 - "Interim report: material evidence not current" is now "Interim material position: material evidence not current". The period pickers offer only closed periods, so the marker concerns material evidence, never an unfinished week or month. Verified with the stale-evidence test fixture on screen, briefing and PDF; not triggered live.
 - ETL script window fixed at "from 05:00 IST on 26 December", so a late run still covers the window.
 
@@ -118,18 +120,18 @@ Passed: `client`, `contrast`, `explorer-chromium`, `hosted-provenance`, `integra
 Daily report generates; PDF and infographic render with the separate indent and procurement figures; e-Aushadhi overview and product list load with no failed request. The e-Aushadhi canonical documents migration in `main` is not applied to production (ledger 965). Weekly, monthly, dialog and narrow-screen checks of section 7 were not repeated.
 
 ### 9.4 Zero procurement despite recorded deficits (read-only, December 2026 plan)
-- 185 materials have a recorded queue deficit (RM 116, PM 69). 161 show nothing further to procure (RM 107, PM 54):
+- [withheld] materials have a recorded queue deficit (RM 116, PM 69). 161 show nothing further to procure (RM 107, PM 54):
   - 49: the planner finds no monthly requirement left after stock;
   - 94: covered by indent balances approved on or after 1 September 2026;
   - 18 (RM 13, PM 5): covered only with help from balances approved before 1 September 2026. Two of them (Irumbu Podi, Rasa Karpooram) rest wholly on a February 2026 balance.
-- **The 18:** Thamara Alli (D), Champa Pachari, Thina, Ragi, Njavara Nellu, Aval, Irumbu Podi, Malaru, Muthira, Rasa Karpooram, Meera (D), Malli, Paruthi Kuru (D); Printed Cover Roll - Meninokki, Mailanchi Podi - Dangler, 450 ML PET Bottle Ribbed Amber, 450 ML PET Bottle Ribbed Natural, 100 ML PET Bottle Natural.
-- **Elakka:** 1,147.03 Kg = indent 84 (27 Oct 2025) 48.82 of 750, 118 (17 Feb 2026) 250, 156 (13 Jun) 312, 191 (17 Sep) 536.21. Receipts since October 2025 total 701.18 Kg, all allocated, last on 23 December. Indent 191 alone exceeds the 107.8 Kg requirement.
-- **Canonical status:** the planner's outstanding quantity equals the indent balance view for every assessed material. All 73 indents are `approved`; none is closed or cancelled; there is no age limit. Receipts are matched first-in first-out, net of returns, on or after approval. Of 1,047 open RM and PM lines, 146 were approved before April 2026 and 733 have no receipt allocated.
+- **Materials relying on older balances:** names withheld.
+- **Example material:** name, indent numbers and quantities withheld. One recent indent alone exceeds the current requirement.
+- **Canonical status:** the planner's outstanding quantity equals the indent balance view for every assessed material. All [withheld] indents are `approved`; none is closed or cancelled; there is no age limit. Receipts are matched first-in first-out, net of returns, on or after approval. Of 1,047 open RM and PM lines, 146 were approved before April 2026 and 733 have no receipt allocated.
 - **Not verifiable:** whether an open indent has actually been ordered. The purchase-order snapshot was last loaded on 4 November 2025.
 - No indent or procurement record was changed.
 
 ### 9.5 Deficit count in the PDF
-The concise PDF omits the material-by-batch line count (580). It reports batches with a recorded stock deficit (RM 207, PM 101), the number of priority materials and each listed material's deficit batches. Retained as is.
+The concise PDF omits the material-by-batch line count ([withheld]). It reports batches with a recorded stock deficit (RM [withheld], PM [withheld]), the number of priority materials and each listed material's deficit batches. Retained as is.
 
 ### 9.6 Performance
 Compressed-transfer savings (about 10 to 14%) are ESTIMATES from local gzip, not measured wire bytes. Current performance is accepted; no further optimisation.
@@ -144,6 +146,6 @@ Compressed-transfer savings (about 10 to 14%) are ESTIMATES from local gzip, not
 7. Decide on the open-indent question, then separately authorise merge and publication of the release token.
 
 ### 9.8 Decision for the owner
-Are the older open indent balances still live? Recommendation: publish with the figures as recorded, since they match the planner, and review the 18 materials and older indents in the procurement console afterwards. Closing or cancelling an indent is the owner's records action.
+Are the older open indent balances still live? Recommendation: publish with the figures as recorded, since they match the planner, and review the [withheld] materials and older indents in the procurement console afterwards. Closing or cancelling an indent is the owner's records action.
 
 **Owner decision (25 December 2026):** quantities accepted as recorded, including approved open indent balances. Indent validity and the purchase-order snapshot are a separate procurement-record integrity follow-up (see the authoritative workflow status).

@@ -1,5 +1,7 @@
 # EI Final Closure #641 — Taxonomy and Mapping Manifest (for owner approval; NOTHING applied)
 
+> **Confidentiality note (26 December 2026):** live business figures and names tied to them have been withheld from this public copy. Technical decisions, pins, migration identifiers and outstanding work are unchanged. The originals are held privately by the owner.
+
 Status: **proposal only.** No production write was made. Sub-group 65 (`Ayurveda > Special > Miscellaneous Items`) is **not** used. No licensing classification, MRP, selling price or GST approval is asserted; all SKUs are created inactive.
 
 ## Governed creation path (existing, unmodified)
@@ -15,18 +17,18 @@ Taxonomy is created only through the existing WP10 RPCs (require `module:manage-
 | Kripa Virgin Coconut Oil 100 mL | Food Products > Misc. Items - FSSAI > Edible Oils > 66 — **only if pack documentation confirms food nature** | none |
 | Honey 250 g | a governed Honey sub-group under a suitable Food Products hierarchy (owner names it) | sub-group (+ group if absent) |
 | Agarbathi Jasmin / Raat Rani / Sandal 27 g | Other Products > (owner-named incense group) > incense sub-group | group + sub-group |
-| Charma Mahima 75 g (+MRP ?68/-, ?35/- variants), 15 g sample | Other Products > commercial-goods subcategory > neutral "Charma" group > sub-group | group + sub-group |
+| Charma Mahima 75 g (+MRP [price withheld], [price withheld] variants), 15 g sample | Other Products > commercial-goods subcategory > neutral "Charma" group > sub-group | group + sub-group |
 | Charma Sudhi 75 g, 15 g sample | same Charma group, distinct sub-group | sub-group |
 | Nallamangalam Blue 150 g | Other Products > neutral "Nallamangalam" group > sub-group | group + sub-group |
 ## Option B (single neutral hierarchy)
 `Other Products > Traded Goods > <one group per brand/line> > <sub-group per product>` for all eight, owner-approved; no licensing inference.
 
 ## Mapping manifest (identical under both options)
-8 traded products, 10 SKUs (2 samples separate), 14 raw aliases (resolved through `normalize_key`, the one canonical identity shared by sales, stock and the governed writer): `CHARMA MAHIMA 75 GM`, `… MRP ?68/-`, `… - ?35/-`, 15 g sample; Charma Sudhi likewise; `KRIPA VIRGIN COCONUT OIL 100 ML`; `NALLAMANGALAM-BLUE 150 GM`; `AGARBATHI - JASMIN / RAAT RANI / SANDAL 27 GM`; `HONEY 250 GM`. Excluded and left visible as exceptions: `?33/-` variants (map only when the same physical SKU is verified), `HONEY 100 GM`, 25 g agarbathi, BOM-prefixed spellings.
-Expected effect (read-only baseline, to be re-measured by the seed's own `SEED_SALES_RECON` / stock reconciliation, not assumed): stock unmapped 258,158.80 → mapped and visible; sales 1–21 Dec unresolved 185,541.54 → attributed (21 Dec 16,118.88).
+[withheld] traded products, [withheld] SKUs (2 samples separate), [withheld] raw aliases (resolved through `normalize_key`, the one canonical identity shared by sales, stock and the governed writer): `CHARMA MAHIMA 75 GM`, `… MRP [price withheld]`, `… - [price withheld]`, 15 g sample; Charma Sudhi likewise; `KRIPA VIRGIN COCONUT OIL 100 ML`; `NALLAMANGALAM-BLUE 150 GM`; `AGARBATHI - JASMIN / RAAT RANI / SANDAL 27 GM`; `HONEY 250 GM`. Excluded and left visible as exceptions: `[price withheld]` variants (map only when the same physical SKU is verified), `HONEY 100 GM`, 25 g agarbathi, BOM-prefixed spellings.
+Expected effect (read-only baseline, to be re-measured by the seed's own `SEED_SALES_RECON` / stock reconciliation, not assumed): stock unmapped [amount withheld] → mapped and visible; sales 1–21 Dec unresolved [amount withheld] → attributed (21 Dec [amount withheld]).
 
 ## Owner decision required
 Approve Option A or B with exact names and `kind_id`s (and confirm Kripa coconut oil's food nature), then a controlled apply of: the migration, the taxonomy creation via the WP10 RPCs, and the seed with the resulting `sg_map`.
 
 ## Owner decision recorded 2026-12-22 and applied (taxonomy only)
-Approved hierarchy (manufacturer-based) was created through `rpc_wp10_create_subcategory/product_group/subgroup` as the owner account: Other Products (3) > Traded Goods (25) > {Santhigiri Herbal Soaps (105) > Soaps (153): Charma Mahima, Charma Sudhi, Nallamangalam Blue}, {Santhigiri Incense (106) > Agarbathi (154): Agarbathi – Jasmin / Raat Rani / Sandal}, {Santhigiri Sneha Oil Mill, Vadakara (107) > Virgin Coconut Oil (155): Kripa Virgin Coconut Oil}, {Santhigiri Bhagini Nikethan (108) > Honey (156): Honey}. Group kind 30 (Miscellaneous Items) reused for all four; no licensing classification inferred; `is_traded_product` remains the canonical flag independent of the hierarchy. Seed `sg_map` = {"Charma Mahima":153,"Charma Sudhi":153,"Nallamangalam Blue":153,"Agarbathi – Jasmin":154,"Agarbathi – Raat Rani":154,"Agarbathi – Sandal":154,"Kripa Virgin Coconut Oil":155,"Honey":156}. Seed commit pending — see the deployment receipt (existing Sales scope classification of all 14 names).
+Approved hierarchy (manufacturer-based) was created through `rpc_wp10_create_subcategory/product_group/subgroup` as the owner account: Other Products (3) > Traded Goods (25) > {Santhigiri Herbal Soaps ([withheld]) > Soaps ([withheld]): Charma Mahima, Charma Sudhi, Nallamangalam Blue}, {Santhigiri Incense ([withheld]) > Agarbathi ([withheld]): Agarbathi – Jasmin / Raat Rani / Sandal}, {Santhigiri Sneha Oil Mill, Vadakara ([withheld]) > Virgin Coconut Oil ([withheld]): Kripa Virgin Coconut Oil}, {Santhigiri Bhagini Nikethan ([withheld]) > Honey ([withheld]): Honey}. Group kind 30 (Miscellaneous Items) reused for all four; no licensing classification inferred; `is_traded_product` remains the canonical flag independent of the hierarchy. Seed `sg_map` = {"Charma Mahima":153,"Charma Sudhi":153,"Nallamangalam Blue":153,"Agarbathi – Jasmin":154,"Agarbathi – Raat Rani":154,"Agarbathi – Sandal":154,"Kripa Virgin Coconut Oil":155,"Honey":156}. Seed commit pending — see the deployment receipt (existing Sales scope classification of all [withheld] names).
