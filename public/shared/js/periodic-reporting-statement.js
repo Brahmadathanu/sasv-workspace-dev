@@ -8,17 +8,16 @@
 //   BANK_MANUFACTURING_CLOSE_V1                    the existing server close (qualified; every figure present). Its bank-issue fields are the server's own safeguard and stay there.
 //   DEPARTMENTAL_MANUFACTURING_STATEMENT_V1        the departmental statement requested under server PR #638 (see PERIODIC_REPORTING_DEPARTMENTAL_STATEMENT_CONTRACT_20261218.md):
 //                                                  historical-cutoff rows, figures may be null with a reason, no bank total and no bank-issue right.
-import { tokenOf, fmtToken, fmtDate, fmtInstant, periodLabel } from "./periodic-reporting-contract.js?v=20261226-pr34";
-import { esc } from "./periodic-reporting-charts.js?v=20261226-pr34";
-import { PdfDoc, textWidth } from "./periodic-reporting-pdf.js?v=20261226-pr34";
-import { footerText } from "./periodic-reporting-footer.js?v=20261226-pr34";
+import { tokenOf, fmtToken, fmtDate, fmtInstant, periodLabel } from "./periodic-reporting-contract.js?v=20261226-pr35";
+import { esc } from "./periodic-reporting-charts.js?v=20261226-pr35";
+import { PdfDoc, textWidth } from "./periodic-reporting-pdf.js?v=20261226-pr35";
+import { footerText } from "./periodic-reporting-footer.js?v=20261226-pr35";
 
 export const BANK_CONTRACT = "BANK_MANUFACTURING_CLOSE_V1";
 export const DEPT_CONTRACT = "DEPARTMENTAL_MANUFACTURING_STATEMENT_V1";
 export const STAGES = Object.freeze([["WIP", "Work in process"], ["FG_BULK", "Finished bulk"], ["BOTTLED", "Bottled stock"]]);
 export const STAGE_TOKENS = Object.freeze(STAGES.map((s) => s[0]));
 export const stageLabel = (t) => (STAGES.find((s) => s[0] === t) || [, String(t || "Unknown stage").replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase())])[1];
-export const SUBSTAGE_LABEL = Object.freeze({ RM_COMPLETE: "Raw material complete", RM_PENDING: "Raw material pending", BULK: "Bulk", PACKED: "Packed" });
 export const DEFAULT_STAGES = Object.freeze([...STAGE_TOKENS]);
 /** Display precision. The source figures are never altered: the CSV carries them exactly as the server sent them. */
 export const DP = Object.freeze({ qty: 3, rate: 4, value: 2 });
@@ -49,8 +48,6 @@ const shown = (v, dp) => (isTok(v) ? fmtToken(tok(v), dp) : "—");
 export const money = (v) => shown(v, DP.value);
 export const qty = (v) => shown(v, DP.qty);
 export const rate = (v) => shown(v, DP.rate);
-const text = (v) => (v === null || v === undefined || v === "" ? "—" : String(v));
-const basisText = (v) => (present(v) ? String(v).replace(/_/g, " ").toLowerCase() : "—");
 const RATE_FIELDS = ["quantity", "rate", "value_exact"];
 export const CLASS_LABEL = Object.freeze({ ESTABLISHED: "Established", PROVISIONAL: "Provisional", UNAVAILABLE: "Unavailable", STANDARD_COST_ESTIMATE: "Estimate" });
 const isProv = (r) => r.valuation_class === "PROVISIONAL";
@@ -218,8 +215,6 @@ function reviewOf(d, rows) {
   return { ...out, affected: ids.size, reviewed: true };
 }
 const classCounts = (rows) => rows.reduce((a, r) => { if (r.stage !== "WIP" && present(r.valuation_class)) a[r.valuation_class] = (a[r.valuation_class] || 0) + 1; return a; }, {});
-// ---- the combined table, one model for the screen, the PDF and the CSV ---------------------------------------------------------------------------
-export const detailOf = (r) => [r.sku_name ? `SKU ${r.sku_name}` : null, r.batch_number ? `Batch ${r.batch_number}` : null, r.substage ? SUBSTAGE_LABEL[r.substage] || String(r.substage).replace(/_/g, " ").toLowerCase() : null].filter(Boolean).join(" · ");
 const productOf = (r) => r.product_name || (r.product_id != null ? `Product ${r.product_id}` : "Product not identified");
 /** Remarks in plain words for a line that is not an established, evidenced value. */
 export const REMARK_TEXT = Object.freeze({ INTERNAL_SOURCE_REVIEW_REQUIRED: "No value: raw-material source under internal review", HISTORICAL_BALANCE_DISCREPANCY: "No value: recorded and dated balances differ (late entry)", BULK_COST_COMPONENT_INCOMPLETE: "No value: a bulk cost component is incomplete", NO_COSTING_SNAPSHOT_FOR_PRODUCT: "No value: no costing for this product", NO_SKU_COST_SNAPSHOT: "No value: no costing for this pack", RM_RATE_MISSING: "No value: a raw-material rate is missing", UOM_INCONSISTENT: "No value: the cost unit differs from the stock unit", BATCH_IDENTITY_NOT_ESTABLISHED: "No value: the batch is not identified", SKU_PACK_SIZE_OR_UOM_MISMATCH: "No value: the costed pack differs from the SKU master", SKU_ALLOCATION_REVIEW: "No value: pack cost allocation under review", SKU_MATERIAL_RATE_MISSING: "No value: a pack material rate is missing", SKU_COST_BLOCKED: "No value: the pack cost is blocked" });

@@ -9,12 +9,26 @@ Issue #641 remains **open**.
 | Item | State |
 |---|---|
 | P1 (content-aware material readiness) | **Operationally accepted by the owner.** Recorded limitation: one scheduler tick at 08:00 IST on 26 December exceeded the 4 s content-check threshold while three other jobs ran; the fingerprint's own time inside that tick cannot be recovered. It measures well under the threshold on its own. No repeat acceptance unless a regression appears. |
-| P5 (one ordered material refresh) | **Applied to production 26 December and passed post-application checks** (first run and an allocation-requested run published; gates OK; permissions closed; other scheduled jobs unchanged). Still to be seen: a run triggered by a real stock change and the 03:30 and 11:30 IST runs. |
-| P4 (material population and supply position) | Prepared and tested locally, **not applied**. Includes a setting on the report document function so that it always plans for the actual values (it avoids a slowdown seen from the sixth report on one database connection, which happens without P4). The priority block no longer reads indent balances it does not show. Apply and undo scripts and a light deployment check are ready. The production timing of this final version has not been measured; it is checked once at deployment. |
+| P5 (one ordered material refresh) | **Applied 26 December** and passed post-application checks. Open operational acceptance items are listed below. |
+| P4 (material population and supply position) | **Applied 26 December** within the approved window and verified (see below). |
 | Message correction | PR #697 merged and confirmed live on 26 December. No Electron release. |
 | Allocation save integrity | Separate priority issue #699: validation, conflict protection and permission at the point of writing. Not part of #641 or P5. |
 | Screen, infographic, PDF | Prepared on this branch, not published. |
 | Forecast failure of 26 December | Separate issue #698. Not part of #641. |
+
+### P4 verification (26 December)
+- Installation, permissions, the function-scoped fresh-plan setting and readiness checked; database-wide settings unchanged; the 30-second limit unchanged.
+- One reconciliation on live data passed: every queued material appears once; shortages and uncovered quantities match a separate calculation from the reservation records; no restricted field reaches the shared block.
+- The owner generated the monthly report once from the preview; it appeared and the shortage count matched the reconciliation.
+- **Not established:** the one-second regression limit for the monthly document. The single request was at the slow end of earlier ordinary requests and is not a controlled comparison. No benchmarking is to be repeated; ordinary request durations in the logs are the evidence from here.
+
+### Open operational acceptance items (observe only; do not force stock changes or refreshes)
+| Item | State |
+|---|---|
+| P5 run triggered by a real stock change | Not yet observed |
+| P5 scheduled run, 03:30 IST | Not yet observed |
+| P5 scheduled run, 11:30 IST | Not yet observed |
+| Monthly report duration in ordinary use (30-second limit) | Watch |
 
 ### Allocation console
 - A saved allocation shows at once; only the derived blocker lists follow a few minutes later. Matters about the save itself are tracked separately in #699.

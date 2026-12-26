@@ -1,14 +1,14 @@
 // Periodic Management Reporting — the report as a short story of the functional areas.
 // One summary per Executive Intelligence area (Sales Performance, Production Performance, Finished Goods, Materials Inventory, Finance, Alerts),
 // each led by its headline figure and ONE distinctive visual (comparison dots, tile mosaic, flow, rings, donuts, heat tiles). Server figures only.
-import { KINDS, statusInfo, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtDec, periodLabel, fiscalLabel } from "./periodic-reporting-contract.js?v=20261226-pr34";
-import { esc, dumbbell, flow, ring, TONES } from "./periodic-reporting-charts.js?v=20261226-pr34";
-import * as M from "./periodic-reporting-model.js?v=20261226-pr34";
-import * as E from "./periodic-reporting-evidence.js?v=20261226-pr34";
+import { statusInfo, fmtDate, fmtDateShort, fmtInt, fmtQty, fmtPct, periodLabel, fiscalLabel } from "./periodic-reporting-contract.js?v=20261226-pr35";
+import { esc, dumbbell, flow, ring, TONES } from "./periodic-reporting-charts.js?v=20261226-pr35";
+import * as M from "./periodic-reporting-model.js?v=20261226-pr35";
+import * as E from "./periodic-reporting-evidence.js?v=20261226-pr35";
 import { humanise } from "./ei-production-model.js?ei-r8=24";
-import { STAGE_LABEL, narrative, inrWords } from "./periodic-reporting-brief.js?v=20261226-pr34";
+import { STAGE_LABEL, narrative, inrWords } from "./periodic-reporting-brief.js?v=20261226-pr35";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
-import { matrixModel, numericCol } from "./periodic-reporting-matrix.js?v=20261226-pr34";
+import { matrixModel, numericCol } from "./periodic-reporting-matrix.js?v=20261226-pr35";
 import { alertsPresentation } from "./ei-alerts-model.js?ei-r8=24";
 
 const T = (t) => TONES[t] || t;
@@ -62,7 +62,6 @@ function mosaic(rows, tone) {
   return `<ul class="pr-mosaic">${rows.map((r, i) => `<li style="flex:${Math.max(r.value / tot * 100, 9).toFixed(1)} 1 ${Math.max(r.value / tot * 100, 9).toFixed(1)}%;--t:${T(r.tone || tone)};--a:${(0.95 - i * 0.1).toFixed(2)}"><b>${esc(r.label)}</b><span>${esc(r.text)}</span>${r.sub ? `<small>${esc(r.sub)}</small>` : ""}</li>`).join("")}</ul>`;
 }
 const stat = (label, value, sub = "", tone = "green") => `<div class="pr-stat pr-stat-${tone}"><span>${esc(label)}</span><b>${value}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
-const pill = (txt, tone = "grey") => `<span class="pr-pill pr-pill-${tone}">${txt}</span>`;
 const periodWord = (k) => ({ daily: "day", weekly: "week", monthly: "month" })[k] || "period";
 
 // ---- areas ---------------------------------------------------------------------------------------------------------------------------

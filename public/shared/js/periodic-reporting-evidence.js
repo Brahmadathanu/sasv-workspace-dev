@@ -3,9 +3,9 @@
 // the CURRENT active batches: it never states a physical shortage, a work stoppage, a ready batch or a readiness percentage. physical_shortage_count,
 // work_stoppage_count and ready_batch_count are deliberately null on the server and are never shown as zero. A missing, withheld, old or conflicting
 // contract fails closed: the report says the evidence is not available and prints no readiness reading from legacy flags.
-import { hasPayload, num, fmtInt, fmtQty, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261226-pr34";
-import { sec, pipelineVm, PIPELINE_ORDER, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261226-pr34";
-import { readinessOf, readinessNote } from "./periodic-reporting-readiness.js?v=20261226-pr34";
+import { hasPayload, num, fmtInt, fmtQty, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261226-pr35";
+import { sec, pipelineVm, PIPELINE_ORDER, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261226-pr35";
+import { readinessOf, readinessNote } from "./periodic-reporting-readiness.js?v=20261226-pr35";
 
 const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -196,7 +196,6 @@ export function evidenceUnavailable(ev) {
   if (ev.status === "NOT_IN_REPORT") return "The material evidence section is not part of this report.";
   return "The material evidence could not be read for this report.";
 }
-const stageHead = (st) => `${st.label} (${fmtInt(st.batches)})`;
 const stageParts = (st, key, meta) => st[key].map((r) => ({ m: meta(r.code), n: r.n, code: r.code }));
 /** Sentences for the narrative, the PDF and the detail view: one per stage and material kind, each naming its cause. */
 export function evidenceStatements(ev, doc = null) {
@@ -271,7 +270,6 @@ export function missingBasisRows(ev, doc) {
  *  Each row also carries a category so the summary and the annexure agree: a missing recipe record, a missing packing record or route, or a residual bulk
  *  disposition (bulk below the smallest active pack, which is a disposition decision and not a missing record). When the recipe record is missing but the
  *  source classes the batch otherwise (for example routine intermediate storage), both facts are shown; neither is hidden. */
-const ROUTE_CODES = new Set(["PACKING_ROUTE_NOT_ESTABLISHED", "CURRENT_PACKING_SKU_MASTER_GAP"]);
 export const EXCEPTION_CATEGORY = Object.freeze({ RECIPE: "Recipe record missing", PACKING: "Packing requirement or route not recorded", RESIDUAL: "Residual bulk awaiting disposition" });
 export function requirementExceptions(ev, doc) {
   const rows = missingBasisRows(ev, doc);
@@ -353,15 +351,6 @@ export function interimStatus(doc) {
   const ev = independentEvidence(doc);
   if (ev.status !== "STALE") return { interim: false, label: "", reason: "" };
   return { interim: true, label: "Interim material position: material evidence not current", reason: readinessNote(ev.readiness) || "Material evidence is not current." };
-}
-/** When the material figures were assessed, and whether that assessment is current: one sentence for every surface that shows them. "" when the report carries no assessment. */
-export function assessmentLine(doc) {
-  const ev = independentEvidence(doc), s = sec(doc, "material_shortages"), e = hasPayload(s) && obj(s.data) ? obj(s.data.independent_material_evidence) : null;
-  if (!e) return "";
-  const at = (obj(e.freshness) && e.freshness.calculated_at) || e.observed_at || null, when = at ? ` as at ${fmtInstant(at)}` : "";
-  if (ev.status === "OK") return `Material assessment current${when}.`;
-  if (ev.status === "STALE") return `Material assessment${when} is not current: ${ev.readiness?.short ? ev.readiness.short.toLowerCase() : "see the readiness note"}.`;
-  return "";
 }
 /** The three time scopes of a management report, kept apart: activity in the selected period, the position as it stands, and the procurement planning month. */
 export function reportScopes(doc) {

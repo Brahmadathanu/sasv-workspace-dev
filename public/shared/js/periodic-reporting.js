@@ -5,18 +5,18 @@
 // (context and section reads) and no exports. Closing the lens, changing report or period, an access change or sign-out discards the document.
 import { supabase } from "./supabaseClient.js";
 import { normalizeCapabilities, capabilitiesFromResponse, capabilitySignature } from "./ei-capabilities.js?ei-r8=2";
-import * as C from "./periodic-reporting-contract.js?v=20261226-pr34";
-import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261226-pr34";
-import { detailHtml, unassessedHtml } from "./periodic-reporting-detail.js?v=20261226-pr34";
-import { materialsView } from "./periodic-reporting-management.js?v=20261226-pr34";
-import { independentEvidence, requirementExceptions, EXCEPTION_CATEGORY } from "./periodic-reporting-evidence.js?v=20261226-pr34";
-import { DIAGNOSTICS_SECTION, diagnosticsModel, diagnosticsDialogHtml } from "./periodic-reporting-diagnostics.js?v=20261226-pr34";
-import { readinessOf, requestOutcome } from "./periodic-reporting-readiness.js?v=20261226-pr34";
-import { screenHtml, dossierHtml, infographicCard, sourceNotesHtml } from "./periodic-reporting-view.js?v=20261226-pr34";
-import { buildAnnexures, annexSectionHtml, annexTableHtml, annexRowsHtml, annexGroup, annexIndexHtml } from "./periodic-reporting-annex.js?v=20261226-pr34";
-import * as ST from "./periodic-reporting-statement.js?v=20261226-pr34";
-import { esc, chip } from "./periodic-reporting-charts.js?v=20261226-pr34";
-import * as X from "./periodic-reporting-export.js?v=20261226-pr34";
+import * as C from "./periodic-reporting-contract.js?v=20261226-pr35";
+import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261226-pr35";
+import { detailHtml, unassessedHtml } from "./periodic-reporting-detail.js?v=20261226-pr35";
+import { materialsView } from "./periodic-reporting-management.js?v=20261226-pr35";
+import { independentEvidence, requirementExceptions, EXCEPTION_CATEGORY } from "./periodic-reporting-evidence.js?v=20261226-pr35";
+import { DIAGNOSTICS_SECTION, diagnosticsModel, diagnosticsDialogHtml } from "./periodic-reporting-diagnostics.js?v=20261226-pr35";
+import { readinessOf, requestOutcome } from "./periodic-reporting-readiness.js?v=20261226-pr35";
+import { screenHtml, infographicCard, sourceNotesHtml } from "./periodic-reporting-view.js?v=20261226-pr35";
+import { buildAnnexures, annexSectionHtml, annexTableHtml, annexRowsHtml, annexGroup, annexIndexHtml } from "./periodic-reporting-annex.js?v=20261226-pr35";
+import * as ST from "./periodic-reporting-statement.js?v=20261226-pr35";
+import { esc } from "./periodic-reporting-charts.js?v=20261226-pr35";
+import * as X from "./periodic-reporting-export.js?v=20261226-pr35";
 
 
 let host = null, root = null, maskEl = null; // the Periodic Reporting lens, mounted into the EI details card by mountPeriodicLens()
@@ -650,8 +650,6 @@ let lastCheck = Date.now();
 const recheck = () => { if (S.busy || Date.now() - lastCheck < 30000) return; lastCheck = Date.now(); refreshAccess(); };
 const onVisible = () => { if (document.visibilityState === "visible") recheck(); };
 
-// ---- mounting: inside the Executive Intelligence details card, in place of the lens content (header and lens rail stay) ------------------------------------------------------------------------------
-export function isWorkspaceOpen() { return !!host; }
 export function unmountPeriodicLens() {
   if (!host) return;
   disposers.splice(0).forEach((f) => { try { f(); } catch { /* ignore */ } });

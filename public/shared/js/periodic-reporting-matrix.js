@@ -2,8 +2,8 @@
 // It only arranges what the server supplied (priorityView): ranks, batch counts, cause distinctions and, where the server supplied them, requirement quantities
 // (gross requirement, stock, eligible open indents, net requirement). Nothing is calculated, estimated or defaulted here: a quantity the server did not supply is
 // a dash with a stated reason, never zero. Physical deficits and allocation conflicts (batch counts) are never presented as procurement requirements.
-import { fmtInt, fmtQty, fmtDate } from "./periodic-reporting-contract.js?v=20261226-pr34";
-import { QTY_STATES } from "./periodic-reporting-evidence.js?v=20261226-pr34";
+import { fmtInt, fmtQty, fmtDate } from "./periodic-reporting-contract.js?v=20261226-pr35";
+import { QTY_STATES } from "./periodic-reporting-evidence.js?v=20261226-pr35";
 
 const q = (v, uom) => (v === null || v === undefined ? "—" : `${fmtQty(v)}${uom ? ` ${uom}` : ""}`);
 export const BASIS = Object.freeze({
@@ -48,7 +48,5 @@ export function matrixModel(pv) {
   return kinds.length ? { kinds } : null;
 }
 
-/** Widths for the PDF tables (points, 490 usable). */
-export const pdfWidths = (cols) => (cols.length === 10 ? [18, 120, 30, 36, 36, 46, 62, 42, 50, 50] : cols.length === 8 ? [18, 130, 32, 62, 52, 62, 58, 76] : [24, 220, 50, 60, 60, 66]);
 export const numericCol = (name) => !["Material", "Item", "Unit", "Basis"].includes(name);
 export { fmtDate };

@@ -1,6 +1,6 @@
 # IND #641 supply position: preparation receipt (26 December 2026)
 
-**Status: P5 is applied to production and checked. P4 and the new client are prepared and tested, and are not applied, merged or published.**
+**Status: P5 and P4 are applied to production and checked. The new client is prepared and tested, and is not merged or published.** Current state and open items: `IND_641_AUTHORITATIVE_WORKFLOW_STATUS.md`.
 
 Branch `claude/ind-ei-integration-641`, draft PR #682. Design: `IND_641_MANAGEMENT_DESIGN_PLAN_20261225.md`. Handover: `IND_641_SONNET_IMPLEMENTATION_HANDOVER_20261225.md`.
 
@@ -69,7 +69,7 @@ P5, one full refresh, P4 and the checks ran in one transaction in the SQL Editor
 - Optional packing materials are not part of the shortage population, as in the design of P4.
 - The shortage calculation on its own takes about 0.8 seconds (read-only measurement). The one-second limit for material quantities is therefore close, and the monthly document limit is not yet established.
 
-## P4 deployment (only after explicit authorisation)
+## P4 deployment (carried out 26 December; kept as the record and for rollback)
 
 1. Choose a time between 12:00 and 18:00 IST with no upload or processing job running.
 2. Run `p4-supply-641-verify.sql` once and keep the result.
@@ -81,6 +81,10 @@ Roll back with `ind641-p4-UNDO.sql` if any of these occurs: the check differs fr
 
 ## Publication
 
-Merge PR #682 only after P4 is applied and the preview is accepted; merging publishes the web client. No Electron release. Afterwards update the developer copy from `main`.
+Merge PR #682 only after the owner's final preview acceptance; merging publishes the web client. No Electron release. Afterwards update the developer copy from `main`.
 
-Not authorised by this receipt: applying P4, ledger repair, merge, publication or release.
+Not authorised by this receipt: ledger repair, merge, publication or release.
+
+## Client cleanup after P4
+
+Unused client code and styles from the replaced presentation were removed (old screen layout included); screenshots before and after match apart from the clock. Release token `20261226-pr35`.

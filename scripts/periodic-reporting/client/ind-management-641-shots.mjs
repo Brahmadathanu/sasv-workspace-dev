@@ -23,8 +23,8 @@ for (const kind of ["daily", "weekly", "monthly"]) {
   const raw = JSON.parse((await app.mock.handle("ei_periodic_report_document_v1", { p_kind: kind, p_end: end })).text);
   const doc = withSupply(raw.doc || raw, {});
   const r = await p.evaluate(async (doc) => {
-    const { briefingHtml } = await import("./js/periodic-reporting-brief.js?v=20261226-pr34");
-    const { rasterize } = await import("./js/periodic-reporting-export.js?v=20261226-pr34");
+    const { briefingHtml } = await import("./js/periodic-reporting-brief.js?v=20261226-pr35");
+    const { rasterize } = await import("./js/periodic-reporting-export.js?v=20261226-pr35");
     const im = await rasterize(briefingHtml(doc, { exportedAt: new Date("2026-12-25T14:27:00Z") }), { width: 540, scale: 2, cls: "pr-cardhost" });
     const blob = im.blob || im, url = await new Promise((res) => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(blob); });
     return { url, width: im.width, height: im.height };

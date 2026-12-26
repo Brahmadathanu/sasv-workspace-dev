@@ -2,19 +2,16 @@
 // A concise, designed management report built entirely as vector graphics and text: headline tiles, charts, short narratives and selected schedules.
 // It is not an extract: exhaustive evidence stays in the on-screen report. The only arithmetic here is adding or counting rows already in the document,
 // used for an internal reconciliation that is reported as a short note (and any difference), never as pages of assertions.
-import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261226-pr34";
-import * as M from "./periodic-reporting-model.js?v=20261226-pr34";
-import * as E from "./periodic-reporting-evidence.js?v=20261226-pr34";
-import { managementView, COVERAGE_LABEL } from "./periodic-reporting-management.js?v=20261226-pr34";
-import { footerText } from "./periodic-reporting-footer.js?v=20261226-pr34";
-import { KINDS, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261226-pr34";
-import { matrixModel, pdfWidths, numericCol } from "./periodic-reporting-matrix.js?v=20261226-pr34";
-import { briefingCards, briefingDate, longDate, ORG_NAME, narrative, inrWords, pipelineTable, materialsMatrix, priorityMaterialLine, criticalLine } from "./periodic-reporting-brief.js?v=20261226-pr34";
+import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261226-pr35";
+import * as M from "./periodic-reporting-model.js?v=20261226-pr35";
+import * as E from "./periodic-reporting-evidence.js?v=20261226-pr35";
+import { managementView, COVERAGE_LABEL } from "./periodic-reporting-management.js?v=20261226-pr35";
+import { footerText } from "./periodic-reporting-footer.js?v=20261226-pr35";
+import { KINDS, fmtDate, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261226-pr35";
+import { briefingDate, ORG_NAME, inrWords, criticalLine } from "./periodic-reporting-brief.js?v=20261226-pr35";
 
 const PW = 595.28, PH = 841.89, ML = 36, W = PW - 2 * ML, TOP = 62, BOT = PH - 48;
 const INK = "#1b2428", MUTE = "#5d6b70", RULE = "#b9c4c7", HAIR = "#dde4e6", HEAD = "#eceff0", ZEBRA = "#f6f8f8", ACC = "#0f5f54";
-const LETTER = (i) => String.fromCharCode(65 + i);
-const uom = (u) => ({ Kg: "kg", L: "litres", Nos: "nos" }[u] || u || "");
 // Money is compared in whole paise (integers), never with a tolerance: one paisa of difference is a difference.
 const paise = (v) => Math.round(Number(v) * 100);
 const rs = (v) => (v === null || v === undefined || Number.isNaN(Number(v)) ? "n/a" : fmtInrFull(v));
@@ -154,32 +151,6 @@ Flow.prototype.note = function (text) { this.p(text, { size: 7.4, color: MUTE, g
 // and are never stretched to fill the width. (The amounts are in the schedule beneath.)
 export const SHARE_SCALE = Object.freeze({ min: 0, max: 100 });
 export const territoryShareBars = (rows, n) => M.topByCurrent(rows, n).filter((x) => x.share !== null && x.share !== undefined).map((x) => ({ label: x.label, value: x.share, color: M.isUnmapped(x) ? "#a7b6ba" : ACC, text: fmtPct(x.share) }));
-// One informative line per area, from the same figures the sections carry (not generic markers).
-function glance(doc) {
-  const out = [], noun = { daily: "day", weekly: "week", monthly: "month" }[doc.kind], ch = (a, b) => M.fmtChange(M.pctChange(a, b));
-  const t = M.dataOf(doc, "sales") ? M.salesTriple(doc, "sales") : null;
-  if (t?.current?.amount != null) {
-    const bits = [];
-    const p = ch(t.current.amount, t.previous?.amount), y = ch(t.current.amount, t.prior?.amount);
-    if (p) bits.push(`${p} on the previous ${noun}`); if (y) bits.push(`${y} on the same ${noun} last year`);
-    const ck = doc.kind === "monthly" ? "sales_fytd" : "sales_mtd", t2 = M.dataOf(doc, ck) ? M.salesTriple(doc, ck) : null, c2 = t2 ? ch(t2.current?.amount, t2.prior?.amount) : "";
-    if (c2) bits.push(`${doc.kind === "monthly" ? "year to date" : "month to date"} ${c2} on last year`);
-    out.push(["Sales", `${inrWords(t.current.amount)}${bits.length ? `; ${bits.join("; ")}` : ""}.`]);
-  }
-  const pw = M.productionView(doc), mx = pw.matrix && pw.known ? pw.matrix : null;
-  if (mx) { const ev = E.independentEvidence(doc); const rp = E.rmPriority(doc), ex = rp?.established && rp.exceptionBatches ? ` ${fmtInt(rp.exceptionBatches)} not-initiated batches have a stock-record exception on a raw material (${rp.exceptions.slice(0, 3).map((x) => x.name).join(", ")}${rp.exceptions.length > 3 ? " and others" : ""}); these are record issues to correct, not measured shortages.` : ""; out.push(["Production", `${fmtInt(mx.total)} active batches. ${ev.status === "OK" ? E.evidenceHeadline(ev) : E.evidenceUnavailable(ev)}${ex}`]); }
-  const fgv = M.dataOf(doc, "finished_goods") ? M.inventoryVm(doc, "finished_goods") : null, cov = fgv ? M.fgCoverage(doc) : null;
-  if (fgv) { const bits = []; if (cov?.zero != null) bits.push(`${fmtInt(cov.zero)} SKUs with zero stock`); if (cov?.below1 != null) bits.push(`${fmtInt(cov.below1)} with cover under 1 month`); out.push(["Finished goods", `stock value ${inrWords(fgv.scope?.stock_value?.overall)}${bits.length ? `; ${bits.join(", ")}` : ""}.`]); }
-  const mat = M.dataOf(doc, "materials") ? M.inventoryVm(doc, "materials") : null;
-  if (mat) { const ev = E.independentEvidence(doc), dd = ev.status === "OK" ? ev.rm.find((x) => x.code === "DIRECT_GROSS_BOOK_DEFICIT")?.n || 0 : null; out.push(["Materials", `stock value ${inrWords(mat.scope?.known_value)}${dd !== null ? `; ${E.deficitPhrase(ev)}; ${E.contendPhrase(ev)}; ${fmtInt(ev.missingEither)} with a material requirement exception` : ""}.`]); }
-  const fin = M.dataOf(doc, "finance") ? M.financeVm(doc) : null;
-  if (fin?.groups?.length) {
-    const bits = fin.groups.slice(0, 2).map((g) => `${/receiv|debtor/i.test(g.label) ? "receivables" : /payab|creditor/i.test(g.label) ? "payables" : g.label} ${inrWords(g.total)}`);
-    const ag = doc.kind !== "daily" ? M.finAged90(fin).filter((a) => a.over !== null && a.share !== null).map((a) => `${fmtPct(a.share)} of ${/receiv|debtor/i.test(a.label) ? "receivables" : "payables"}`) : [];
-    out.push(["Finance", `${bits.join(", ")}${fin.asOf ? ` as at ${fmtDate(fin.asOf)}` : ""}${ag.length ? `; over 90 days: ${ag.join(", ")}` : ""}.`]);
-  }
-  return out;
-}
 // ---- the reconciliation, kept as an internal control: every figure is re-computed from the document's own rows -------------------------------------
 function reconcile(doc, annexures) {
   const checks = [], ref = () => "supporting rows", noun = { daily: "day", weekly: "week", monthly: "month" }[doc.kind];

@@ -1,9 +1,9 @@
 // Periodic Management Reporting: "Records to complete" (on screen only).
 // Renders the server's own diagnostic groups (EI_EXCEPTION_DIAGNOSTICS_V1) in plain words. The server decides which groups exist, their titles, remedies and counts;
 // this module only validates the shape and presents it. It derives no figure, calls nothing and is never part of a document, a PDF or a share image.
-import { esc } from "./periodic-reporting-charts.js?v=20261226-pr34";
-import { hasPayload, num, fmtInt, fmtDate } from "./periodic-reporting-contract.js?v=20261226-pr34";
-import { RM_PRIORITY_CAUSE } from "./periodic-reporting-evidence.js?v=20261226-pr34";
+import { esc } from "./periodic-reporting-charts.js?v=20261226-pr35";
+import { hasPayload, num, fmtInt, fmtDate } from "./periodic-reporting-contract.js?v=20261226-pr35";
+import { RM_PRIORITY_CAUSE } from "./periodic-reporting-evidence.js?v=20261226-pr35";
 
 export const DIAGNOSTICS_SECTION = "exception_diagnostics";
 export const DIAGNOSTICS_CONTRACT = "EI_EXCEPTION_DIAGNOSTICS_V1";

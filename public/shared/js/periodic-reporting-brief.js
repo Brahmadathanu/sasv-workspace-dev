@@ -2,14 +2,14 @@
 // A compact, plain-language one-page summary: one small card per Executive Intelligence lens (Sales Performance, Production Performance, Finished Goods,
 // Materials Inventory, Finance). Management Alerts are deliberately not part of it. Every figure carries its description and unit; nothing here is
 // derived beyond what the server returned. The same briefing is the WhatsApp infographic and the opening page of the PDF.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, fmtDateShort, num } from "./periodic-reporting-contract.js?v=20261226-pr34";
-import { esc } from "./periodic-reporting-charts.js?v=20261226-pr34";
-import * as M from "./periodic-reporting-model.js?v=20261226-pr34";
-import * as E from "./periodic-reporting-evidence.js?v=20261226-pr34";
-import { footerText } from "./periodic-reporting-footer.js?v=20261226-pr34";
-import { matrixModel } from "./periodic-reporting-matrix.js?v=20261226-pr34";
-import { readinessNote } from "./periodic-reporting-readiness.js?v=20261226-pr34";
-import { managementView } from "./periodic-reporting-management.js?v=20261226-pr34";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate } from "./periodic-reporting-contract.js?v=20261226-pr35";
+import { esc } from "./periodic-reporting-charts.js?v=20261226-pr35";
+import * as M from "./periodic-reporting-model.js?v=20261226-pr35";
+import * as E from "./periodic-reporting-evidence.js?v=20261226-pr35";
+import { footerText } from "./periodic-reporting-footer.js?v=20261226-pr35";
+import { matrixModel } from "./periodic-reporting-matrix.js?v=20261226-pr35";
+import { readinessNote } from "./periodic-reporting-readiness.js?v=20261226-pr35";
+import { managementView } from "./periodic-reporting-management.js?v=20261226-pr35";
 
 export const ORG_NAME = "Santhigiri Ayurveda Siddha Vaidyasala";
 const hasV = (v) => v !== null && v !== undefined && v !== "" && !Number.isNaN(Number(v));
@@ -227,13 +227,8 @@ export function briefingCards(doc) {
   return [salesCard(doc, mk), productionCard(doc, mk), fgCard(doc, mk), materialsCard(doc, mk), financeCard(doc, mk)].filter(Boolean);
 }
 
-// A restrained marker: a small drawn shape (no font glyph, so it survives the image export) and a short plain phrase.
-const markerHtml = (m, cls, short = false) => (m ? `<span class="${cls} mk-${m.tone}" title="${esc(m.text)}"><i class="mk-i" aria-hidden="true"></i><span>${esc(short && m.short ? m.short : m.text)}</span></span>` : "");
 const rowHtml = (r, cls) => `<div class="${[r.tone ? `${cls}-${r.tone}` : "", String(r.value ?? "").length > 22 ? `${cls}-long` : ""].filter(Boolean).join(" ")}"><dt>${esc(r.label)}</dt><dd>${esc(r.value)}${r.sub || r.delta ? `<small>${esc([r.delta, r.sub].filter(Boolean).join(" · "))}</small>` : ""}</dd></div>`;
 const tableHtml = (t, p) => (t ? `<table class="${p}-mx"><thead><tr>${t.head.map((h, i) => `<th${i ? ' class="n"' : ""}>${esc(h)}</th>`).join("")}</tr></thead><tbody>${t.rows.map((r) => `<tr${r.total ? ' class="t"' : ""}><th>${esc(r.label)}</th>${r.cells.map((c, i) => `<td class="n${r.warn?.[i] ? " w" : ""}">${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>` : "");
-const groupsHtml = (c, p, drop = () => false) => (c.groups || []).filter((g) => g.table || g.rows.some((r) => !drop(r))).map((g) => `<section class="${p}-grp${g.urgent ? ` ${p}-grp-act` : ""}"><h3>${esc(g.title)}</h3>${tableHtml(g.table, p)}${g.rows.some((r) => !drop(r)) ? `<dl class="${p}-rows">${g.rows.filter((r) => !drop(r)).map((r) => rowHtml(r, p)).join("")}</dl>` : ""}${g.hint ? `<p class="${p}-hint">${esc(g.hint)}</p>` : ""}</section>`).join("");
-// The production card keeps its basis and reading dates one tap away, so the figures stay together.
-const aboutHtml = (inner) => (inner ? `<details class="ps-about"><summary>Basis and reading dates</summary>${inner}</details>` : "");
 const datesHtml = (c, cls) => (c.dates?.length ? `<p class="${cls}">${c.dates.map(esc).join(" ")}</p>` : "");
 
 // Infographic models for the two redesigned cards (no tables): the active pipeline as a segmented bar with stage lines, and RM / PM / IND category bands.

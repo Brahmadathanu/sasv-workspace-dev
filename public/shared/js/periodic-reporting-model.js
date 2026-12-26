@@ -1,7 +1,7 @@
 // Periodic Management Reporting — presentation model (pure, DOM-free).
 // Arranges server section payloads for display. It never derives a business figure: no growth, no totals across incompatible units,
 // no completion, no plan attainment. Counts are counts of rows the server returned; quantities stay in their own unit.
-import { hasPayload, num, statusInfo, fmtInrFull, fmtDate } from "./periodic-reporting-contract.js?v=20261226-pr34";
+import { hasPayload, num, statusInfo, fmtInrFull, fmtDate } from "./periodic-reporting-contract.js?v=20261226-pr35";
 import { summaryModel, groupBatches, pipelineRow, skuRowModel, exceptionModel, pipelineStateLabel, evidenceLabel, measureLabel, humanise, productLabel } from "./ei-production-model.js?ei-r8=24";
 
 export const sec = (doc, key) => (doc?.sections && doc.sections[key]) || null;
@@ -181,10 +181,6 @@ export const prodSummary = (doc, key) => {
   if (st === "ESTABLISHED_ZERO") return { ...m, activityState: st, receipts: [], filling: m.filling ?? { packs: 0 }, transfer: m.transfer ?? { packs: 0 }, latestActivity: d.source_latest_activity_date || null };
   return { ...m, activityState: st };
 };
-export function prodDaily(doc) {
-  const d = dataOf(doc, "production_daily");
-  return arr(d?.rows).map((r) => (obj(r) ? { asOf: r.as_of_date || r.period_from || null, summary: summaryModel(r) } : null)).filter(Boolean);
-}
 export function manufacturingBatches(doc) {
   const s = sec(doc, "manufacturing");
   const d = hasPayload(s) ? s.data : null;
@@ -198,19 +194,6 @@ export function skuOps(doc, key) {
   if (!obj(d)) return { state: s?.status || "MISSING", rows: [], total: null, complete: false };
   const rows = arr(d.rows);
   return { state: s.status, rows: key === "production_exceptions" ? rows.map(exceptionModel) : rows.map(skuRowModel), total: num(d.total_rows), complete: d.has_more !== true && rows.length >= (num(d.total_rows) ?? 0) };
-}
-// SKU lines grouped by product and measure; packs of different measures are never added.
-export function fillingByProduct(rows) {
-  const m = new Map();
-  for (const r of rows) {
-    const k = String(r.product ?? r.productName);
-    const p = m.get(k) || { product: r.productName, productId: r.product, filling: 0, transfer: 0, lines: 0, skus: new Set() };
-    if (r.measure === "FILLING" && r.packs !== null) p.filling += r.packs;
-    else if (r.measure === "FG_TRANSFER" && r.packs !== null) p.transfer += r.packs;
-    p.lines++; p.skus.add(r.sku);
-    m.set(k, p);
-  }
-  return [...m.values()].map((p) => ({ ...p, skus: p.skus.size }));
 }
 
 export const PIPELINE_ORDER = Object.freeze(["NOT_INITIATED", "WIP", "FG_BULK", "BOTTLED", "MIXED", "TRANSFERRED_ONLY"]);
@@ -567,10 +550,6 @@ export function procurementVm(doc) {
 }
 export function kycVm(doc) {
   const d = dataOf(doc, "kyc");
-  return obj(d) ? d : null;
-}
-export function valueRefVm(doc) {
-  const d = dataOf(doc, "production_value");
   return obj(d) ? d : null;
 }
 // Planned integrations are no longer announced in shared reports: nothing here is shown to readers.
