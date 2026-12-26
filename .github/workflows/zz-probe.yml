@@ -12,4 +12,4 @@ jobs:
   probe:
     runs-on: ubuntu-24.04
     steps:
-      - run: sleep 600
+      - run: echo ok
