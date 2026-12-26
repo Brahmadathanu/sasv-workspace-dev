@@ -36,20 +36,15 @@ const cssRule = (selector) => {
 
 // ---- Static contract checks ----
 check(/composition-table-wrap \{[^}]*overflow-x:\s*auto;[^}]*overflow-y:\s*auto;[^}]*scrollbar-gutter:\s*auto;/s.test(css), "A5: Composition table scroller owns both axes with overflow-x:auto, overflow-y:auto and no reserved gutter");
-check(/\.composition-table \{[^}]*min-width:\s*720px;/s.test(css), "A5: Composition table keeps a 720px minimum so narrow windows scroll instead of crushing columns");
+check(/table\.data-table\.composition-table \{[^}]*min-width:\s*0;/s.test(css), "A5: Composition table has no minimum width, so it fits its box without a sideways bar");
 check(/\.workflow-nav \.workflow-step:focus-visible \{[^}]*outline-offset:\s*-3px;/s.test(css), "A3: workflow tab focus ring is drawn inset so the scrolling strip cannot clip it");
-check(/\.composition-info-icon \{[^}]*color:\s*var\(--sasv-info\);/s.test(css) && /\.composition-filter-badge \{[^}]*background:\s*var\(--sasv-warning\);/s.test(css), "A4: helper icon uses the blue info accent; filter dot stays amber");
+check(/\.composition-filter-badge \{[^}]*background:\s*var\(--sasv-warning\);/s.test(css), "A4: filter dot stays amber");
 for (const variant of ["primary", "secondary", "soft", "quiet", "danger"]) {
   check(["hover", "focus-visible", "active"].every((st) => css.includes(`.ea-btn.ea-btn--${variant}:${st}`)), `A6: .ea-btn--${variant} has scoped hover, focus-visible and active colour rules`);
 }
 check(!/\.ea-btn[^{]*\{[^}]*!important/.test(css), "A6: .ea-btn rules use no !important");
 check(css.includes(".ea-btn.ea-btn--primary:disabled") && css.includes(".ea-btn.ea-btn--danger:disabled"), "A6: solid .ea-btn variants keep light text when disabled");
-check(js.includes('window.addEventListener("scroll", () => {') && js.includes("{ capture: true, passive: true }") && js.includes("scheduleCompositionActionHintPlacement"), "A1: open helper repositions on scroll in the capture phase");
-check(/function scheduleCompositionActionHintPlacement\(\) \{[\s\S]*?requestAnimationFrame[\s\S]*?compositionActionHintAnchorVisible[\s\S]*?hideCompositionActionHint\(\)[\s\S]*?placeCompositionActionHint\(\)/.test(js), "A1: placement is rAF-throttled and hides when the icon leaves the view");
-check(/window\.addEventListener\("resize", \(\) => \{[\s\S]*?scheduleCompositionActionHintPlacement\(\)/.test(js), "A1: resize also goes through the throttled placement");
-check(fnBody("renderWorkflowNav").includes('matches(":hover")') && fnBody("renderWorkflowNav").includes("showCompositionActionHint()"), "A4: rebuilt Composition tab re-opens the helper while still hovered or focused");
-check(js.includes('$("workspaceTabs")?.addEventListener("focusin"') && js.includes('scrollIntoView?.({ block: "nearest", inline: "nearest" })'), "A3: a focused workflow tab is scrolled fully into the strip so its ring is never cut at the edge");
-check(fnBody("wireCompositionActionHint").includes('"mouseenter", showCompositionActionHint') && fnBody("wireCompositionActionHint").includes('"focus", showCompositionActionHint'), "A4: Composition tab button itself opens the helper on hover and focus");
+check(!js.includes("CompositionActionHint"), "A1/A4: the Composition tab helper and its icon are gone");
 
 const tabButtonFns = {
   "Product Details": ["renderDetails"],
@@ -142,13 +137,8 @@ function transformControl(source) {
 globalThis.__ux10 = {
   openProduct,
   selectWorkflowTab,
-  openSourceReferenceBulkDialog,
-  requestCloseSourceReferenceBulkDialog,
   openVerifyReviewed,
   renderCompositionToolbarActions,
-  showCompositionActionHint,
-  hideCompositionActionHint,
-  placeCompositionActionHint,
   renderComposition,
   renderWorkflowNav,
   submitVerifyReviewed,
@@ -337,92 +327,6 @@ try {
     const at = `${width}px at 125%`;
     await openComposition(page, width);
 
-    // ---- A4: helper from the Composition tab button ----
-    await page.mouse.move(2, 760);
-    await page.evaluate(() => globalThis.__ux10.hideCompositionActionHint());
-    const tabBox = await page.locator("#wf-tab-composition").boundingBox();
-    await page.mouse.move(tabBox.x + 10, tabBox.y + tabBox.height / 2);
-    check(await page.evaluate(() => document.querySelector("#compositionActionHint")?.classList.contains("is-open") === true
-      && document.querySelector("#wf-tab-composition")?.getAttribute("aria-describedby") === "compositionActionHint"), `${at}: A4 hovering the Composition tab button (not the i) opens the helper tooltip`);
-    await page.mouse.move(2, 760);
-    check(await page.evaluate(() => !document.querySelector("#compositionActionHint").classList.contains("is-open")), `${at}: A4 mouseleave from the tab button hides the helper`);
-    await page.mouse.click(tabBox.x + 10, tabBox.y + tabBox.height / 2);
-    check(await page.evaluate(() => document.querySelector("#compositionActionHint").classList.contains("is-open")), `${at}: A4 helper stays open after clicking the tab button (nav re-render)`);
-    await page.mouse.move(2, 760);
-    await page.locator("#wf-tab-overview").focus();
-    await page.keyboard.press("Home");
-    for (let i = 0; i < 2; i += 1) await page.keyboard.press("ArrowRight");
-    check(await page.evaluate(() => document.activeElement?.id === "wf-tab-composition" && document.querySelector("#compositionActionHint").classList.contains("is-open")), `${at}: A4 keyboard focus on the Composition tab button opens the helper`);
-    check(await page.evaluate(() => {
-      const tip = document.querySelector("#compositionActionHint");
-      const r = tip.getBoundingClientRect();
-      const s = getComputedStyle(tip);
-      const nav = document.querySelector("#workspaceTabs");
-      return s.position === "fixed" && s.pointerEvents === "none" && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && nav.scrollHeight <= nav.clientHeight + 0.5;
-    }), `${at}: A4 tooltip opened from the tab is fixed, inside the viewport, pointer-events none and adds no nav scroll bar`);
-    await page.keyboard.press("Escape");
-    check(await page.evaluate(() => !document.querySelector("#compositionActionHint").classList.contains("is-open")), `${at}: A4 Escape closes the helper opened from the tab button`);
-    check(await page.evaluate(() => {
-      const icon = document.querySelector("#wf-tab-composition .composition-info-icon");
-      const tab = document.querySelector("#wf-tab-composition");
-      const c = globalThis.__ux10Contrast(icon);
-      const tabBg = globalThis.__ux10Contrast(tab).bg;
-      const dot = getComputedStyle(document.querySelector("#compositionFilterBadge")).backgroundColor;
-      return c.ratio >= 3 && c.color !== dot && c.bg === tabBg;
-    }), `${at}: A4 info icon colour has >= 3:1 contrast on the tab background and differs from the amber filter dot`);
-    check(await page.evaluate(() => {
-      const nav = document.querySelector("#workspaceTabs");
-      const tab = [...nav.querySelectorAll("button")].find((b) => b.getAttribute("aria-selected") !== "true");
-      const icon = document.querySelector("#wf-tab-composition .composition-info-icon");
-      const bg = globalThis.__ux10Contrast(nav).bg;
-      return Boolean(tab) && globalThis.__ux10Contrast(icon).ratio >= 3 && bg.length > 0;
-    }), `${at}: A4 info icon keeps >= 3:1 on the strip whether or not Composition is selected`);
-
-    // ---- A1: helper follows scroll / resize ----
-    await page.evaluate(() => globalThis.__ux10.showCompositionActionHint());
-    const followed = await page.evaluate(async () => {
-      const nav = document.querySelector("#workspaceTabs");
-      const icon = document.querySelector("#wf-tab-composition .composition-info-icon");
-      const tip = document.querySelector("#compositionActionHint");
-      const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      // Simulate the page/workspace moving under the open tooltip: shift the nav and fire a scroll on the workspace.
-      const before = tip.getBoundingClientRect().left;
-      nav.style.marginLeft = "40px";
-      document.querySelector("#workspaceScroll").dispatchEvent(new Event("scroll"));
-      await frames();
-      const ir = icon.getBoundingClientRect();
-      const tr = tip.getBoundingClientRect();
-      const centred = Math.abs((tr.left + tr.width / 2) - (ir.left + ir.width / 2)) <= 2 || tr.right >= innerWidth - 9 || tr.left <= 9;
-      const moved = Math.abs(tr.left - before) > 1 || tr.right >= innerWidth - 9;
-      const below = Math.abs(tr.top - (ir.bottom + 6)) <= 1.5 || Math.abs(tr.bottom - (ir.top - 6)) <= 1.5;
-      nav.style.marginLeft = "";
-      return { ok: tip.classList.contains("is-open") && centred && moved && below };
-    });
-    check(followed.ok, `${at}: A1 open helper re-anchors to its i after a (capture-phase) scroll`);
-    check(await page.evaluate(async () => {
-      const nav = document.querySelector("#workspaceTabs");
-      const tip = document.querySelector("#compositionActionHint");
-      const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      nav.style.transform = "translateY(-2000px)";
-      nav.dispatchEvent(new Event("scroll"));
-      await frames();
-      const hidden = !tip.classList.contains("is-open");
-      nav.style.transform = "";
-      return hidden;
-    }), `${at}: A1 helper hides when its icon scrolls out of view`);
-    await page.evaluate(() => globalThis.__ux10.showCompositionActionHint());
-    await page.setViewportSize({ width: width - 40, height: 760 });
-    await nextFrames(page);
-    check(await page.evaluate(() => {
-      const icon = document.querySelector("#wf-tab-composition .composition-info-icon").getBoundingClientRect();
-      const tip = document.querySelector("#compositionActionHint");
-      const r = tip.getBoundingClientRect();
-      return tip.classList.contains("is-open") && r.right <= innerWidth + 0.5 && r.left >= -0.5 && Math.abs(r.top - (icon.bottom + 6)) <= 1.5;
-    }), `${at}: A1 open helper follows its icon after a window resize and stays in the viewport`);
-    await page.evaluate(() => globalThis.__ux10.hideCompositionActionHint());
-    await page.setViewportSize({ width, height: 768 });
-    await nextFrames(page);
-
     // ---- A3: tab focus rings are not clipped ----
     await page.locator("#wf-tab-overview").focus();
     await page.keyboard.press("Home");
@@ -455,18 +359,14 @@ try {
     check(ringsOk && tabCount >= 7, `${at}: A3 every workflow tab shows a full, unclipped :focus-visible ring (${tabCount} tabs)${ringFails.length ? ` [${ringFails.join("; ")}]` : ""}`);
     await page.evaluate(() => globalThis.__ux10.selectWorkflowTab("composition"));
     await page.waitForSelector("#compositionTableScroll");
-    await page.evaluate(() => { globalThis.__ux10.hideCompositionActionHint(); document.activeElement?.blur(); });
+    await page.evaluate(() => { document.activeElement?.blur(); });
 
     // ---- A5: horizontal scroll only when needed, on the same table scroller ----
     const a5 = await page.locator("#compositionTableScroll").evaluate((el) => {
       const s = getComputedStyle(el);
       return { sw: el.scrollWidth, cw: el.clientWidth, ox: s.overflowX, oy: s.overflowY, gutter: s.scrollbarGutter };
     });
-    if (width === 683) {
-      check(a5.sw > a5.cw && a5.ox === "auto", `${at}: A5 table scroller has scrollWidth ${a5.sw} > clientWidth ${a5.cw} with overflow-x auto (horizontal bar present)`);
-    } else {
-      check(a5.sw <= a5.cw && a5.ox === "auto", `${at}: A5 table fits, so no horizontal bar (scrollWidth ${a5.sw} <= clientWidth ${a5.cw})`);
-    }
+    check(a5.sw <= a5.cw && a5.ox === "auto", `${at}: A5 table fits, so no horizontal bar (scrollWidth ${a5.sw} <= clientWidth ${a5.cw})`);
     check(a5.oy === "auto" && a5.gutter !== "stable" && !String(a5.gutter).includes("stable"), `${at}: A5 the same scroller owns vertical scroll with no reserved gutter`);
     check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector("#workspaceScroll").scrollWidth <= document.querySelector("#workspaceScroll").clientWidth + 0.5), `${at}: A5 no horizontal page or workspace scroll; only the table scroller scrolls sideways`);
     check(await page.evaluate(() => {
@@ -474,17 +374,6 @@ try {
       globalThis.__ux10LastScrollers = list.join(", ");
       return list.length === 1 && list[0] === "compositionTableScroll";
     }), `${at}: A5 exactly one vertical scroller (the table) on Composition`);
-    check(await page.locator("#compositionTableScroll").evaluate(async (el) => {
-      el.scrollTop = 200;
-      el.scrollLeft = 60;
-      await new Promise((r) => requestAnimationFrame(r));
-      const th = el.querySelector("thead th");
-      const top = Math.abs(th.getBoundingClientRect().top - (el.getBoundingClientRect().top + el.clientTop)) <= 1;
-      const opaque = getComputedStyle(th).backgroundColor !== "rgba(0, 0, 0, 0)" && getComputedStyle(th).position === "sticky";
-      el.scrollTop = 0;
-      el.scrollLeft = 0;
-      return top && opaque;
-    }), `${at}: A5 sticky opaque header stays at the top while scrolled on both axes`);
 
     // ---- A6: .ea-btn contrast in every state ----
     await page.evaluate(() => {
@@ -563,6 +452,7 @@ try {
     const line = api.state.lines[0];
     const id = String(line.source_composition_line_id);
     line.review_status = "IN_REVIEW";
+    line.raw_reference_text = "Sahasrayogam";
     const draft = api.state.lineDrafts.get(id) || {};
     api.state.lineDrafts.set(id, { ...draft, sourceCompositionLineId: line.source_composition_line_id, rowVersion: line.row_version, ingredientTypeOptionId: 1, ingredientFormOptionId: 2, partUsedOptionId: 3, measurementOptionId: 4, reviewNotes: "" });
     api.state.lineSaveStatus.set(id, "saved");

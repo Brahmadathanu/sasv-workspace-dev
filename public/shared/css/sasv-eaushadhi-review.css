@@ -784,9 +784,13 @@ body.sasv-eaushadhi-review #tab-composition .composition-table-wrap {
   max-height: none;
 }
 
+/* table.data-table sets an 860px minimum; this table always fits its box (columns hide on narrow screens). */
+body.sasv-eaushadhi-review table.data-table.composition-table {
+  min-width: 0;
+}
+
 body.sasv-eaushadhi-review .composition-table {
   width: 100%;
-  min-width: 720px;
   table-layout: fixed;
   border-collapse: collapse;
 }
@@ -6035,3 +6039,337 @@ body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .workspace-scroll { p
   body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .product-header { padding: 8px 10px 8px 14px; }
   body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .workspace-scroll { padding-top: 10px; }
 }
+
+/* ---- product window uses the whole screen width: section tabs and every tab ---- */
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .workflow-nav { max-width: none; }
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .workspace-scroll > .tab-panel { max-width: none; }
+
+/* ---- Composition toolbar: row counter inside the search field, icon buttons on narrow screens ---- */
+body.sasv-eaushadhi-review .composition-toolbar .search-wrap { position: relative; }
+body.sasv-eaushadhi-review .composition-toolbar .search-wrap:has(.eap-searchcount:not(:empty)) input { padding-right: 112px; }
+body.sasv-eaushadhi-review .composition-toolbar .search-wrap:has(.eap-searchcount:not(:empty)) .input-clear-btn { right: 84px; }
+body.sasv-eaushadhi-review .composition-toolbar .eap-searchcount { cursor: default; }
+body.sasv-eaushadhi-review #btnSetSourceReference,
+body.sasv-eaushadhi-review #btnVerifyReviewedLines { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+@media (max-width: 640px) {
+  body.sasv-eaushadhi-review .composition-toolbar-action-row { flex-direction: row; align-items: center; }
+  body.sasv-eaushadhi-review #btnSetSourceReference,
+  body.sasv-eaushadhi-review #btnVerifyReviewedLines { width: var(--sasv-control-md); min-width: var(--sasv-control-md); padding: 0; }
+  body.sasv-eaushadhi-review .composition-toolbar .ea-btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
+
+/* ---- Composition filter drawer, in the Executive Intelligence drawer language ---- */
+body.sasv-eaushadhi-review #compositionFilterDrawer .comp-filter-head { display: none; align-items: center; justify-content: space-between; padding-bottom: 8px; border-bottom: 1px solid var(--sasv-border); }
+body.sasv-eaushadhi-review #compositionFilterDrawer .lens-group { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
+body.sasv-eaushadhi-review #compositionFilterDrawer .lens-pills { display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
+body.sasv-eaushadhi-review #compositionFilterDrawer .lens-pills .lens-pill { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 8px; border: 0; border-radius: var(--sasv-radius-sm); background: transparent; color: var(--sasv-text); text-align: left; font-weight: var(--sasv-fw-regular); }
+body.sasv-eaushadhi-review #compositionFilterDrawer .lens-pills .lens-pill::before { content: ""; flex: none; width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid var(--sasv-neutral-400); background: var(--sasv-surface); }
+body.sasv-eaushadhi-review #compositionFilterDrawer .lens-pills .lens-pill:hover { background: var(--sasv-action-primary-soft); }
+body.sasv-eaushadhi-review #compositionFilterDrawer .lens-pills .lens-pill[aria-checked="true"] { background: var(--sasv-selection-soft); color: var(--sasv-action-primary-active); font-weight: var(--sasv-fw-semibold); }
+body.sasv-eaushadhi-review #compositionFilterDrawer .lens-pills .lens-pill[aria-checked="true"]::before { border: 4px solid var(--sasv-action-primary); }
+body.sasv-eaushadhi-review #compositionFilterDrawer .worklist-filter-actions { justify-content: flex-end; padding-top: 10px; border-top: 1px solid var(--sasv-border); }
+body.sasv-eaushadhi-review #compositionFilterDrawer.is-sheet { inset: 0; z-index: var(--sasv-z-modal); }
+body.sasv-eaushadhi-review #compositionFilterDrawer.is-sheet .worklist-filter-panel { height: 100%; overflow-y: auto; border: 0; border-radius: 0; }
+body.sasv-eaushadhi-review #compositionFilterDrawer.is-sheet .comp-filter-head { display: flex; }
+
+/* ---- Composition lines as cards (same card language as Licensed Products); narrow screens only, the wide screen keeps the table ---- */
+@media (max-width: 1180px) {
+  body.sasv-eaushadhi-review #tab-composition .composition-table-wrap {
+    padding: 8px;
+    border: 1px solid color-mix(in srgb, var(--sasv-action-primary) 18%, var(--sasv-surface));
+    background: color-mix(in srgb, var(--sasv-action-primary) 7%, var(--sasv-surface));
+  }
+  body.sasv-eaushadhi-review table.data-table.composition-table { display: block; }
+  body.sasv-eaushadhi-review table.data-table.composition-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  body.sasv-eaushadhi-review table.data-table.composition-table tbody { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 8px; }
+  body.sasv-eaushadhi-review table.data-table.composition-table tbody tr.composition-table-row {
+    --rc-tone: var(--sasv-neutral-400);
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    align-items: center;
+    gap: 6px 8px;
+    padding: 9px 12px 9px 16px;
+    border: 1px solid var(--sasv-border);
+    border-radius: var(--sasv-radius-lg);
+    background: var(--sasv-surface);
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--sasv-text) 8%, transparent);
+  }
+  body.sasv-eaushadhi-review table.data-table.composition-table tbody tr.composition-table-row[data-tone="success"] { --rc-tone: var(--sasv-success); }
+  body.sasv-eaushadhi-review table.data-table.composition-table tbody tr.composition-table-row[data-tone="warning"] { --rc-tone: var(--sasv-warning); }
+  body.sasv-eaushadhi-review table.data-table.composition-table tbody tr.composition-table-row[data-tone="danger"] { --rc-tone: var(--sasv-danger); }
+  body.sasv-eaushadhi-review table.data-table.composition-table tbody tr.composition-table-row::before { content: ""; position: absolute; left: 4px; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--rc-tone); }
+  body.sasv-eaushadhi-review table.data-table.composition-table tbody tr.composition-table-row::after { content: ""; order: 4; flex: 0 0 100%; height: 0; }
+  body.sasv-eaushadhi-review table.data-table.composition-table tbody tr.composition-table-row:hover,
+  body.sasv-eaushadhi-review table.data-table.composition-table tbody tr.composition-table-row.is-focused { border-color: var(--sasv-action-primary); background: var(--sasv-action-primary-soft); }
+  body.sasv-eaushadhi-review table.data-table.composition-table tbody tr.composition-table-row:focus-visible { box-shadow: 0 0 0 3px var(--sasv-focus-ring); }
+  body.sasv-eaushadhi-review table.data-table.composition-table tbody tr.composition-table-row > td { display: block; width: auto; max-width: none; min-width: 0; padding: 0; border: 0; background: transparent; }
+  body.sasv-eaushadhi-review table.data-table.composition-table tbody tr > td.composition-col-line { order: 1; color: var(--sasv-text-muted); font-variant-numeric: tabular-nums; }
+  body.sasv-eaushadhi-review table.data-table.composition-table tbody tr > td.composition-col-ingredient { order: 2; flex: 1 1 0; }
+  body.sasv-eaushadhi-review table.data-table.composition-table tbody tr > td.composition-col-review { order: 3; }
+  body.sasv-eaushadhi-review table.data-table.composition-table tbody tr > td.composition-col-botanical { order: 5; flex: 0 0 100%; color: var(--sasv-text-secondary); }
+  body.sasv-eaushadhi-review table.data-table.composition-table tbody tr > td.composition-col-part { order: 6; flex: 1 1 auto; }
+  body.sasv-eaushadhi-review table.data-table.composition-table tbody tr > td.composition-col-quantity { order: 7; flex: 1 1 auto; }
+  body.sasv-eaushadhi-review table.data-table.composition-table tbody tr > td.composition-col-mapping { order: 8; flex: 1 1 auto; }
+  body.sasv-eaushadhi-review table.data-table.composition-table tbody tr > td.composition-col-attention { order: 9; flex: 0 0 100%; }
+  body.sasv-eaushadhi-review table.data-table.composition-table tbody tr > td.composition-col-attention:has(> .visually-hidden) { position: absolute; width: 1px; height: 1px; overflow: hidden; }
+  body.sasv-eaushadhi-review table.data-table.composition-table tbody tr > td[data-label]::before { content: attr(data-label); display: block; color: var(--sasv-text-muted); font-size: 10px; font-weight: var(--sasv-fw-medium); letter-spacing: 0.04em; text-transform: uppercase; }
+}
+
+/* ---- no white sheet behind cards ---- */
+@media (max-width: 1180px) {
+  body.sasv-eaushadhi-review table.eap-table.eap-table--products,
+  body.sasv-eaushadhi-review table.eap-table.eap-table--products tbody,
+  body.sasv-eaushadhi-review table.data-table.composition-table,
+  body.sasv-eaushadhi-review table.data-table.composition-table tbody { background: transparent; }
+}
+
+/* ---- Composition line: a side panel beside the list (full tab below 1000px) ---- */
+body.sasv-eaushadhi-review #compositionLineModalBackdrop { display: flex; align-items: stretch; justify-content: flex-end; padding: var(--ea-line-top, 0) 0 0 0; background: transparent; backdrop-filter: none; pointer-events: none; }
+body.sasv-eaushadhi-review #compositionLineModalDialog { pointer-events: auto; width: clamp(420px, 38vw, 660px); max-width: 100%; height: 100%; max-height: 100%; margin: 0; border: 1px solid var(--sasv-border); border-width: 1px 0 0 1px; border-radius: var(--sasv-radius-lg) 0 0 0; box-shadow: var(--sasv-shadow-lg); animation: none; }
+body.sasv-eaushadhi-review #compositionLineModalDialog .sasv-modal__body { flex: 1 1 auto; min-height: 0; overflow: auto; }
+body.sasv-eaushadhi-review #compositionLineModalDialog .composition-line-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+body.sasv-eaushadhi-review #compositionLineModalDialog .composition-line-summary-botanical,
+body.sasv-eaushadhi-review #compositionLineModalDialog .composition-line-summary-chips { grid-column: 1 / -1; justify-content: flex-start; }
+body.sasv-eaushadhi-review #compositionLineModalDialog .composition-line-modal-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; min-height: 0; max-height: none; gap: 8px; }
+body.sasv-eaushadhi-review #compositionLineModalDialog .composition-line-footer-message { flex: 1 1 100%; order: -1; white-space: normal; }
+body.sasv-eaushadhi-review #compositionLineModalDialog .composition-line-footer-navigation { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+body.sasv-eaushadhi-review .ea-line-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+body.sasv-eaushadhi-review .ea-line-btn[hidden] { display: none; }
+@media (min-width: 1000px) {
+  body.sasv-eaushadhi-review.ea-line-panel-open.ea-mode-product #workspacePanel .composition-filters,
+  body.sasv-eaushadhi-review.ea-line-panel-open.ea-mode-product #workspacePanel .workspace-scroll { margin-right: clamp(420px, 38vw, 660px); }
+}
+body.sasv-eaushadhi-review.ea-line-panel-open table.composition-table .composition-col-botanical,
+body.sasv-eaushadhi-review.ea-line-panel-open table.composition-table .composition-col-mapping { display: none; }
+@media (max-width: 1180px) {
+  body.sasv-eaushadhi-review.ea-line-panel-open table.data-table.composition-table tbody tr > td.composition-col-botanical,
+  body.sasv-eaushadhi-review.ea-line-panel-open table.data-table.composition-table tbody tr > td.composition-col-mapping { display: block; }
+}
+body.sasv-eaushadhi-review.ea-line-panel-open table.composition-table tbody tr.is-open { border-color: var(--sasv-action-primary); background: var(--sasv-action-primary-soft); }
+body.sasv-eaushadhi-review.ea-line-panel-full #compositionLineModalDialog { width: 100%; border-width: 1px 0 0; border-radius: 0; }
+body.sasv-eaushadhi-review.ea-line-panel-full #compositionLineModalClose { width: auto; padding: 0 10px; font-size: var(--sasv-text-sm); white-space: nowrap; align-self: flex-start; order: -1; }
+body.sasv-eaushadhi-review.ea-line-panel-full .composition-line-modal-header { flex-direction: column; align-items: stretch; gap: 8px; }
+@media (max-width: 640px) {
+  body.sasv-eaushadhi-review .ea-line-btn { width: var(--sasv-control-md); min-width: var(--sasv-control-md); min-height: var(--sasv-control-md); padding: 0; }
+  body.sasv-eaushadhi-review .ea-line-btn .ea-btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
+body.sasv-eaushadhi-review #compositionLineModalDialog .portal-fields,
+body.sasv-eaushadhi-review #compositionLineModalDialog .reference-mapping-block { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+body.sasv-eaushadhi-review #compositionLineModalDialog .composition-line-modal-header { align-items: flex-start; }
+body.sasv-eaushadhi-review.ea-line-panel-full #compositionLineModalDialog .composition-line-modal-header { align-items: stretch; }
+
+/* ---- search box without a clear cross ---- */
+body.sasv-eaushadhi-review #compositionSearch::-webkit-search-cancel-button { display: none; }
+
+/* ---- light-filled buttons; the main action stays solid ---- */
+body.sasv-eaushadhi-review .ea-line-btn:not(.primary):not(:disabled),
+body.sasv-eaushadhi-review #btnSetSourceReference:not(:disabled) { background: var(--sasv-action-primary-soft); border-color: var(--sasv-action-primary-soft-border); }
+body.sasv-eaushadhi-review .ea-line-btn:not(:disabled):hover { border-color: var(--sasv-action-primary); }
+body.sasv-eaushadhi-review .ea-line-btn.ea-line-remove:not(:disabled) { background: #fdecec; border-color: #f2c4c4; color: #9b1c1c; }
+body.sasv-eaushadhi-review .composition-toolbar-action-row { gap: 8px; }
+body.sasv-eaushadhi-review .composition-toolbar-action-row .composition-toolbar-actions { margin-right: auto; }
+
+/* ---- add / remove line dialog ---- */
+body.sasv-eaushadhi-review #lineEditBackdrop { z-index: calc(var(--sasv-z-modal) + 5); }
+body.sasv-eaushadhi-review .ea-line-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+body.sasv-eaushadhi-review .ea-line-form .ea-span-2 { grid-column: 1 / -1; }
+body.sasv-eaushadhi-review #lineEditDialog .form-field { display: flex; flex-direction: column; gap: 4px; }
+body.sasv-eaushadhi-review .ea-line-error { margin: 12px 0 0; color: #9b1c1c; }
+@media (max-width: 560px) { body.sasv-eaushadhi-review .ea-line-form { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---- line panel: breathing room, tinted header, fixed action bar ---- */
+body.sasv-eaushadhi-review #compositionLineModalBackdrop { padding: var(--ea-line-top, 0) 16px 16px 0; }
+body.sasv-eaushadhi-review #compositionLineModalDialog { display: flex; flex-direction: column; overflow: hidden; border-width: 1px; border-radius: var(--sasv-radius-lg); }
+body.sasv-eaushadhi-review #compositionLineModalDialog .composition-line-modal-header { padding: 16px 20px; background: var(--sasv-action-primary-soft); border-bottom: 1px solid var(--sasv-action-primary-soft-border); }
+body.sasv-eaushadhi-review #compositionLineModalDialog .composition-line-summary { gap: 8px; margin-top: 10px; }
+body.sasv-eaushadhi-review #compositionLineModalDialog .composition-line-summary > div:not(.composition-line-summary-chips) { padding: 8px 10px; background: var(--sasv-surface); border-radius: var(--sasv-radius-sm); }
+body.sasv-eaushadhi-review #compositionLineModalDialog #compositionLineModalClose { flex: 0 0 auto; width: 36px; height: 36px; background: var(--sasv-surface); border: 1px solid var(--sasv-action-primary-soft-border); border-radius: var(--sasv-radius-sm); }
+body.sasv-eaushadhi-review #compositionLineModalDialog .sasv-modal__body { padding: 16px 20px; }
+body.sasv-eaushadhi-review #compositionLineModalDialog .line-card { padding: 0; border: 0; box-shadow: none; }
+body.sasv-eaushadhi-review #compositionLineModalDialog .source-imported-details { padding: 10px 12px; border: 1px solid var(--sasv-border); border-radius: var(--sasv-radius-sm); }
+body.sasv-eaushadhi-review #compositionLineModalDialog .line-action-buttons { display: flex; flex-wrap: wrap; gap: 10px; padding-top: 12px; }
+body.sasv-eaushadhi-review #compositionLineModalDialog .line-action-buttons .ea-line-remove { margin-left: auto; }
+body.sasv-eaushadhi-review #compositionLineModalDialog .composition-line-modal-nav { padding: 12px 20px 16px; border-top: 1px solid var(--sasv-border); background: var(--sasv-surface); }
+@media (min-width: 1000px) {
+  body.sasv-eaushadhi-review.ea-line-panel-open.ea-mode-product #workspacePanel .composition-filters,
+  body.sasv-eaushadhi-review.ea-line-panel-open.ea-mode-product #workspacePanel .workspace-scroll { margin-right: calc(clamp(420px, 38vw, 660px) + 24px); }
+}
+body.sasv-eaushadhi-review.ea-line-panel-full #compositionLineModalBackdrop { padding: var(--ea-line-top, 0) 10px 10px; }
+body.sasv-eaushadhi-review.ea-line-panel-full #compositionLineModalDialog { border-width: 1px; border-radius: var(--sasv-radius-lg); }
+body.sasv-eaushadhi-review.ea-line-panel-full #compositionLineModalDialog #compositionLineModalClose { width: auto; padding: 0 12px; }
+/* narrow panel: tighter header and footer */
+body.sasv-eaushadhi-review.ea-line-panel-full #compositionLineModalDialog .composition-line-modal-header { padding: 10px 12px; gap: 6px; }
+body.sasv-eaushadhi-review.ea-line-panel-full #compositionLineModalDialog .composition-line-summary { margin-top: 6px; gap: 6px; }
+body.sasv-eaushadhi-review.ea-line-panel-full #compositionLineModalDialog .composition-line-summary > div:not(.composition-line-summary-chips) { padding: 4px 8px; }
+body.sasv-eaushadhi-review.ea-line-panel-full #compositionLineModalDialog .sasv-modal__body { padding: 10px 12px; }
+body.sasv-eaushadhi-review.ea-line-panel-full #compositionLineModalDialog .composition-line-modal-nav { padding: 8px 12px; }
+body.sasv-eaushadhi-review #compositionLineModalDialog .line-card { overflow: visible; }
+
+/* ---- composition table: regular weight ---- */
+body.sasv-eaushadhi-review table.data-table.composition-table tbody td,
+body.sasv-eaushadhi-review table.data-table.composition-table tbody td * { font-weight: 400; }
+
+/* ---- line panel: aligned with the tabs, search row and table; no shadow; one scroll for the whole card ---- */
+body.sasv-eaushadhi-review #compositionLineModalBackdrop { padding: var(--ea-line-top, 0) var(--ea-line-side, 32px) var(--ea-line-foot, 40px) 0; }
+body.sasv-eaushadhi-review #compositionLineModalDialog { box-shadow: none; overflow: auto; width: clamp(420px, 38vw, 660px); }
+body.sasv-eaushadhi-review #compositionLineModalDialog > * { flex: 0 0 auto; }
+body.sasv-eaushadhi-review #compositionLineModalDialog .sasv-modal__body { overflow: visible; min-height: 0; }
+body.sasv-eaushadhi-review #compositionLineModalDialog .composition-line-modal-header { background: var(--sasv-surface); border-bottom: 1px solid var(--sasv-border); }
+body.sasv-eaushadhi-review #compositionLineModalDialog .composition-line-summary > div:not(.composition-line-summary-chips) { padding: 0; background: transparent; }
+body.sasv-eaushadhi-review #compositionLineModalDialog .composition-line-modal-nav { margin-top: auto; }
+@media (min-width: 1000px) {
+  body.sasv-eaushadhi-review.ea-line-panel-open.ea-mode-product #workspacePanel .composition-filters { margin-right: calc(clamp(420px, 38vw, 660px) + var(--ea-line-side, 32px) + 16px); }
+  body.sasv-eaushadhi-review.ea-line-panel-open.ea-mode-product #workspacePanel .workspace-scroll { margin-right: calc(clamp(420px, 38vw, 660px) + 16px); }
+}
+body.sasv-eaushadhi-review.ea-line-panel-full #compositionLineModalBackdrop { padding: var(--ea-line-top, 0) var(--ea-line-side, 10px) 10px; }
+
+/* ---- choice and entry fields carry a light fill ---- */
+body.sasv-eaushadhi-review #compositionLineModalDialog :is(select, textarea, input[type="text"]),
+body.sasv-eaushadhi-review #lineEditDialog :is(select, textarea, input[type="text"]) { background: var(--sasv-primary-50); border: 1px solid var(--sasv-action-primary-soft-border); }
+body.sasv-eaushadhi-review #compositionLineModalDialog :is(select, input):disabled { background: var(--sasv-surface-soft); }
+body.sasv-eaushadhi-review #lineEditDialog input:read-only { background: var(--sasv-surface-soft); }
+
+/* ---- add line: the whole screen on narrow ---- */
+body.sasv-eaushadhi-review #lineEditDialog { display: flex; flex-direction: column; max-height: calc(100vh - 32px); }
+body.sasv-eaushadhi-review #lineEditDialog .sasv-modal__body { flex: 1 1 auto; min-height: 0; overflow: auto; }
+@media (max-width: 720px) {
+  body.sasv-eaushadhi-review #lineEditBackdrop { padding: 0; }
+  body.sasv-eaushadhi-review #lineEditDialog { width: 100%; max-width: none; height: 100%; max-height: 100%; margin: 0; border: 0; border-radius: 0; }
+}
+
+/* ---- floating choice list ---- */
+body.sasv-eaushadhi-review .ea-combo-list:popover-open { overflow: auto; }
+
+/* ---- line panel: quiet header and fields ---- */
+body.sasv-eaushadhi-review #compositionLineModalDialog .composition-line-summary { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 4px; }
+body.sasv-eaushadhi-review #compositionLineModalDialog .composition-line-facts { margin: 0; color: var(--sasv-text-muted); font-size: var(--sasv-text-sm); }
+body.sasv-eaushadhi-review #compositionLineModalDialog .prov-chip,
+body.sasv-eaushadhi-review #compositionLineModalDialog #compositionLineModalMessage,
+body.sasv-eaushadhi-review #compositionLineModalDialog .ea-autosave.is-saved { display: none; }
+body.sasv-eaushadhi-review #compositionLineModalDialog .ea-line-history { margin-top: 6px; font-size: var(--sasv-text-sm); color: var(--sasv-text-muted); }
+body.sasv-eaushadhi-review #compositionLineModalDialog .ea-line-history ul { margin: 6px 0 0; padding-left: 18px; }
+
+/* ---- line panel: Previous and Next at the two ends, after the form ---- */
+body.sasv-eaushadhi-review #compositionLineModalDialog .composition-line-modal-nav { margin-top: 0; }
+body.sasv-eaushadhi-review #compositionLineModalDialog .composition-line-footer-navigation { flex: 1 1 100%; justify-content: space-between; margin-left: 0; }
+
+/* ---- source reference block ---- */
+body.sasv-eaushadhi-review .ea-ref-block { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--sasv-border); border-radius: var(--sasv-radius-sm); }
+body.sasv-eaushadhi-review .ea-ref-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+body.sasv-eaushadhi-review .ea-ref-block p { margin: 6px 0 0; font-size: var(--sasv-text-sm); }
+body.sasv-eaushadhi-review .ea-ref-set { background: var(--sasv-action-primary-soft); border-color: var(--sasv-action-primary-soft-border); }
+/* short lines: Previous and Next follow the form instead of dropping to the foot of the card */
+body.sasv-eaushadhi-review #compositionLineModalDialog > .sasv-modal__body { flex: 0 0 auto; }
+
+/* ---- mandatory mark ---- */
+body.sasv-eaushadhi-review .ea-req { color: #b42318; }
+
+/* ---- correct source: same form and light fields as Add line; full screen on narrow ---- */
+body.sasv-eaushadhi-review #sourceCorrectBody .form-field { display: flex; flex-direction: column; gap: 4px; }
+body.sasv-eaushadhi-review #sourceCorrectBody :is(select, textarea, input[type="text"]) { background: var(--sasv-primary-50); border: 1px solid var(--sasv-action-primary-soft-border); }
+body.sasv-eaushadhi-review #sourceCorrectBody #srcCorrectPreviewHost { display: none; }
+body.sasv-eaushadhi-review #sourceCorrectDialog { display: flex; flex-direction: column; width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 32px); }
+body.sasv-eaushadhi-review #sourceCorrectDialog .sasv-modal__body { flex: 1 1 auto; min-height: 0; overflow: auto; }
+@media (max-width: 720px) {
+  body.sasv-eaushadhi-review #sourceCorrectBackdrop { padding: 0; }
+  body.sasv-eaushadhi-review #sourceCorrectDialog { width: 100%; max-width: none; height: 100%; max-height: 100%; margin: 0; border: 0; border-radius: 0; }
+}
+
+/* ---- compact source reference ---- */
+body.sasv-eaushadhi-review .ea-ref-rows { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 6px 0 0; font-size: var(--sasv-text-sm); }
+body.sasv-eaushadhi-review .ea-ref-rows dt { color: var(--sasv-text-muted); }
+body.sasv-eaushadhi-review .ea-ref-rows dd { margin: 0; }
+body.sasv-eaushadhi-review .ea-ref-rows [hidden] { display: none; }
+body.sasv-eaushadhi-review .ea-ref-record { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 10px 12px; margin-bottom: 12px; background: var(--sasv-primary-50); border-radius: var(--sasv-radius-sm); }
+body.sasv-eaushadhi-review .ea-ref-record p { margin: 2px 0 0; }
+
+/* ---- line panel: a pager, not another row of buttons; no gap above it ---- */
+body.sasv-eaushadhi-review #compositionLineModalDialog .sasv-modal__body { padding-bottom: 8px; }
+body.sasv-eaushadhi-review #compositionLineModalDialog .composition-line-modal-nav { display: flex; gap: 0; min-height: 0; height: auto; padding: 4px 12px 8px; }
+body.sasv-eaushadhi-review #compositionLineModalDialog .composition-line-footer-status:not(:has(.ea-autosave:not([hidden]):not(.is-saved))) { display: none; }
+body.sasv-eaushadhi-review #compositionLineModalDialog .composition-line-footer-navigation { align-items: center; flex-wrap: nowrap; }
+body.sasv-eaushadhi-review .ea-pager-btn { border: 0; background: transparent; padding: 8px 6px; min-height: var(--sasv-control-md); color: var(--sasv-action-primary); font: 600 var(--sasv-text-sm) var(--sasv-font-sans); cursor: pointer; }
+body.sasv-eaushadhi-review .ea-pager-btn:hover:not(:disabled) { text-decoration: underline; }
+body.sasv-eaushadhi-review .ea-pager-btn:disabled { color: var(--sasv-text-muted); opacity: 0.5; cursor: default; }
+body.sasv-eaushadhi-review .ea-pager-position { font-size: var(--sasv-text-sm); color: var(--sasv-text-muted); }
+
+/* ---- set source reference: book, chapter, page and yoga ---- */
+body.sasv-eaushadhi-review #lineRefDialog { display: flex; flex-direction: column; width: min(960px, calc(100vw - 32px)); height: min(640px, calc(100vh - 32px)); }
+body.sasv-eaushadhi-review #lineRefDialog .sasv-modal__body { flex: 1 1 auto; min-height: 0; overflow: hidden; padding: 0; }
+body.sasv-eaushadhi-review #lineRefDialog .sasv-modal__body > p { padding: 16px; }
+body.sasv-eaushadhi-review #lineRefDialog [hidden] { display: none !important; }
+body.sasv-eaushadhi-review #lineRefDialog .ea-ref-cols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); height: 100%; }
+body.sasv-eaushadhi-review #lineRefDialog .ea-ref-cols > section { min-height: 0; overflow: auto; margin: 0; padding: 12px 16px; border: 0; border-radius: 0; background: none; box-shadow: none; }
+body.sasv-eaushadhi-review #lineRefDialog .ea-ref-pick { border-right: 1px solid var(--sasv-border); }
+body.sasv-eaushadhi-review #lineRefDialog .ea-ref-choose { display: flex; flex-direction: column; gap: 12px; }
+body.sasv-eaushadhi-review #lineRefDialog .ea-ref-choose > * { flex: 0 0 auto; margin: 0; }
+body.sasv-eaushadhi-review #lineRefDialog .form-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+body.sasv-eaushadhi-review #lineRefDialog :is(select, input[type="text"]) { background: var(--sasv-primary-50); border: 1px solid var(--sasv-action-primary-soft-border); width: 100%; }
+body.sasv-eaushadhi-review #lineRefDialog input[type="checkbox"] { width: 16px; height: 16px; margin: 0; flex: 0 0 auto; accent-color: var(--sasv-action-primary); cursor: pointer; }
+body.sasv-eaushadhi-review #lineRefDialog .ea-ref-bar { position: sticky; top: -12px; z-index: 1; margin: -12px -16px 6px; padding: 10px 24px; background: color-mix(in srgb, #64748b 8%, var(--sasv-surface)); border-bottom: 1px solid var(--sasv-border); }
+body.sasv-eaushadhi-review #lineRefDialog .ea-ref-bar label { display: flex; align-items: center; gap: 10px; margin: 0; font-size: var(--sasv-text-sm); font-weight: 500; text-transform: none; letter-spacing: normal; cursor: pointer; }
+body.sasv-eaushadhi-review #lineRefDialog .ea-ref-tick { display: flex; align-items: center; gap: 10px; min-height: 34px; margin: 0 0 2px; padding: 4px 8px; border-radius: var(--sasv-radius-sm); font-size: var(--sasv-text-sm); font-weight: 400; text-transform: none; letter-spacing: normal; cursor: pointer; }
+body.sasv-eaushadhi-review #lineRefDialog .ea-ref-tick:hover { background: color-mix(in srgb, #64748b 8%, transparent); }
+body.sasv-eaushadhi-review #lineRefDialog .ea-ref-tick:has(input:checked) { background: var(--sasv-primary-50); }
+body.sasv-eaushadhi-review #lineRefDialog .ea-ref-tick:has(input:disabled) { cursor: default; }
+body.sasv-eaushadhi-review #lineRefDialog .ea-ref-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.sasv-eaushadhi-review #lineRefDialog .ea-ref-now { flex: 0 0 auto; color: var(--sasv-muted, #64748b); font-size: var(--sasv-text-xs, 12px); }
+body.sasv-eaushadhi-review #lineRefDialog .ea-ref-pick-toggle { display: none; }
+body.sasv-eaushadhi-review #lineRefDialog .ea-ref-list { display: contents; }
+body.sasv-eaushadhi-review #lineRefDialog .ea-ref-record { display: block; margin: 0; padding: 8px 12px; border-radius: var(--sasv-radius-sm); background: color-mix(in srgb, #64748b 8%, var(--sasv-surface)); font-size: var(--sasv-text-sm); }
+body.sasv-eaushadhi-review #lineRefDialog .ea-ref-record > div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px; padding: 2px 0; }
+body.sasv-eaushadhi-review #lineRefDialog .ea-ref-record :is(dt, dd) { font-size: inherit; font-weight: 400; text-transform: none; letter-spacing: normal; min-width: 0; }
+body.sasv-eaushadhi-review #lineRefDialog .ea-ref-record dt { color: var(--sasv-muted, #64748b); }
+body.sasv-eaushadhi-review #lineRefDialog .ea-ref-record dd { margin: 0; overflow-wrap: anywhere; }
+body.sasv-eaushadhi-review #lineRefDialog #refNewToggle { align-self: flex-start; }
+body.sasv-eaushadhi-review #lineRefDialog .ea-ref-new { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+body.sasv-eaushadhi-review #lineRefDialog .ea-ref-new #refNewSave { grid-column: 1 / -1; justify-self: start; }
+body.sasv-eaushadhi-review #lineRefDialog .icon-btn { display: inline-flex; align-items: center; gap: 6px; }
+body.sasv-eaushadhi-review #lineRefDialog .ea-btn-count { display: none; }
+@media (max-width: 720px) {
+  body.sasv-eaushadhi-review #lineRefBackdrop { padding: 0; }
+  body.sasv-eaushadhi-review #lineRefDialog { width: 100%; max-width: none; height: 100%; max-height: 100%; margin: 0; border: 0; border-radius: 0; }
+  body.sasv-eaushadhi-review #lineRefDialog .sasv-modal__body { overflow: auto; }
+  body.sasv-eaushadhi-review #lineRefDialog .ea-ref-cols { display: block; height: auto; }
+  body.sasv-eaushadhi-review #lineRefDialog .ea-ref-cols > section { overflow: visible; }
+  body.sasv-eaushadhi-review #lineRefDialog .ea-ref-pick { border-right: 0; border-bottom: 1px solid var(--sasv-border); }
+  body.sasv-eaushadhi-review #lineRefDialog .ea-ref-pick-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: var(--sasv-control-md); border: 1px solid var(--sasv-action-primary-soft-border); border-radius: var(--sasv-radius-sm); background: var(--sasv-primary-50); text-align: left; padding: 6px 14px; cursor: pointer; font: 400 var(--sasv-text-sm) var(--sasv-font-sans); }
+  body.sasv-eaushadhi-review #lineRefDialog .ea-ref-pick-toggle::after { content: ""; flex: 0 0 auto; width: 8px; height: 8px; margin-top: -4px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  body.sasv-eaushadhi-review #lineRefDialog .ea-ref-pick-toggle[aria-expanded="true"]::after { margin-top: 4px; transform: rotate(-135deg); }
+  body.sasv-eaushadhi-review #lineRefDialog .ea-ref-pick { position: relative; }
+  body.sasv-eaushadhi-review #lineRefDialog .ea-ref-list { display: block; position: absolute; z-index: 5; top: calc(100% - 8px); left: 16px; right: 16px; max-height: min(52vh, 420px); overflow: auto; padding: 6px; border: 1px solid var(--sasv-border); border-radius: var(--sasv-radius-sm); background: var(--sasv-surface); box-shadow: var(--sasv-shadow-lg); }
+  body.sasv-eaushadhi-review #lineRefDialog:not(.is-picking) .ea-ref-list { display: none; }
+  body.sasv-eaushadhi-review #lineRefDialog .ea-ref-bar { position: sticky; top: -6px; margin: -6px -6px 4px; padding: 10px 14px; }
+  body.sasv-eaushadhi-review #lineRefDialog .sasv-modal__footer .ea-btn-text { display: none; }
+  body.sasv-eaushadhi-review #lineRefDialog .ea-btn-count { display: inline; }
+  body.sasv-eaushadhi-review #lineRefDialog .ea-ref-new { grid-template-columns: 1fr; }
+}
+
+body.sasv-eaushadhi-review #lineRefDialog .ea-ref-ok { color: var(--sasv-action-primary); font-size: var(--sasv-text-sm); }
+
+/* Approve reviewed lines window; it sits above the line side card so the whole page is dimmed together */
+body.sasv-eaushadhi-review #verifyReviewedBackdrop { z-index: 12000; }
+body.sasv-eaushadhi-review #verifyReviewedDialog { width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 32px); display: flex; flex-direction: column; }
+body.sasv-eaushadhi-review #verifyReviewedBody { overflow: auto; padding: 16px 20px; font-size: var(--sasv-text-sm); }
+body.sasv-eaushadhi-review .ea-approve-lead { margin: 0 0 10px; padding: 12px 14px; border-radius: var(--sasv-radius-sm); background: var(--sasv-primary-50); }
+body.sasv-eaushadhi-review .ea-approve-lead strong { font-size: var(--sasv-text-lg, 20px); margin-right: 4px; }
+body.sasv-eaushadhi-review .ea-approve-head { margin: 14px 0 6px; font-size: var(--sasv-text-xs); font-weight: 500; text-transform: uppercase; color: var(--sasv-text-muted); }
+body.sasv-eaushadhi-review .ea-approve-list { list-style: none; margin: 0; padding: 0; }
+body.sasv-eaushadhi-review .ea-approve-list li { display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 7px 2px; border-bottom: 1px solid var(--sasv-border); }
+body.sasv-eaushadhi-review .ea-approve-no { min-width: 24px; color: var(--sasv-text-muted); }
+body.sasv-eaushadhi-review .ea-approve-why { flex: 1 1 100%; padding-left: 34px; color: var(--sasv-text-muted); font-size: var(--sasv-text-xs); }
+body.sasv-eaushadhi-review .ea-approve-counts { display: block; margin: 0; }
+body.sasv-eaushadhi-review .ea-approve-counts > div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 2px; }
+body.sasv-eaushadhi-review .ea-approve-counts :is(dt, dd) { margin: 0; font-size: inherit; font-weight: 400; text-transform: none; letter-spacing: normal; }
+body.sasv-eaushadhi-review #verifyReviewedDialog .icon-btn { display: inline-flex; align-items: center; gap: 6px; }
+body.sasv-eaushadhi-review #tab-overview .eap-btn[data-eap-open-tab] { display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 640px) {
+  body.sasv-eaushadhi-review #tab-overview .eap-next-row { flex-wrap: nowrap; }
+  body.sasv-eaushadhi-review #tab-overview .eap-next-row .eap-btn[data-eap-open-tab] { flex: 0 0 auto; width: 40px; justify-content: center; padding: 0; }
+  body.sasv-eaushadhi-review #tab-overview .eap-next-row .eap-btn-text { display: none; }
+}
+
+/* Line side card: Previous and Next rest at the foot of the card when the form is shorter than it */
+body.sasv-eaushadhi-review #compositionLineModalDialog .composition-line-modal-nav { margin-top: auto; }

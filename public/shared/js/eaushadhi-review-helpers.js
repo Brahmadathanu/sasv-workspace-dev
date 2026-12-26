@@ -698,12 +698,18 @@ export function workingActionReviewStatus(rows) {
   return "PENDING";
 }
 
+/** What the licensed source itself still lacks on a line. A line is not approvable without it. */
+export function lineSourceGaps(row) {
+  return row && !String(row.raw_reference_text ?? "").trim() ? ["Source reference"] : [];
+}
+
 export function classifyVerifyReviewedLine(row, draft, issues) {
   const status = normalizeReviewStatus(row?.review_status);
   if (status === "VERIFIED") return "verified";
   if (status !== "IN_REVIEW") return "pending";
   if (lineHasBlockerOrError(issues, row?.source_composition_line_id)) return "blocking";
   if (!lineSelectionsComplete(draft || lineDraftFromRow(row))) return "incomplete";
+  if (lineSourceGaps(row).length) return "incomplete";
   return "eligible";
 }
 
@@ -1616,6 +1622,7 @@ export function lineVerifyPendingCopy({
   lineId,
   reviewStatus,
   saveStatus,
+  row,
 } = {}) {
   if (isVerifiedStatus(reviewStatus)) return "This line is already verified.";
   if (saveStatus === "stale") return "Server data changed - refresh/review required";
@@ -1623,7 +1630,7 @@ export function lineVerifyPendingCopy({
   if (lineHasBlockerOrError(issues, lineId)) {
     return "This line has an open ERROR or BLOCKER issue.";
   }
-  const missing = lineMappingGaps(draft);
+  const missing = [...lineMappingGaps(draft), ...lineSourceGaps(row)];
   if (missing.length) {
     return `${joinListWithAnd(missing)} ${missing.length === 1 ? "is" : "are"} required.`;
   }
@@ -1637,9 +1644,10 @@ export function canVerifyCompositionLine({
   reviewStatus,
   saveStatus,
   canEdit = true,
+  row,
 } = {}) {
   if (canEdit === false) return false;
-  return !lineVerifyPendingCopy({ draft, issues, lineId, reviewStatus, saveStatus });
+  return !lineVerifyPendingCopy({ draft, issues, lineId, reviewStatus, saveStatus, row });
 }
 
 export function actionSetVerifyPendingCopy({ actions, reviewStatus, saveStatus } = {}) {

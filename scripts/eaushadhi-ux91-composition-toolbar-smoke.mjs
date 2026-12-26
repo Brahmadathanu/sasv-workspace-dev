@@ -26,18 +26,7 @@ check(js.includes("`Filters (${count})`") && js.includes("`Filters, ${count} act
 check(html.includes('id="compositionFilterDrawer"') && html.includes('id="compositionReviewLenses"') && html.includes('id="compositionAttentionLenses"'), "existing lens IDs move into the drawer");
 check(html.includes('id="btnClearCompositionFiltersDrawer"') && !html.includes('id="btnClearCompositionFiltersBar"'), "drawer owns the only toolbar Clear filters action");
 check(!html.includes('id="openReferenceDictionaryFromCompositionBtn"') && !js.includes('$("openReferenceDictionaryFromCompositionBtn")'), "Composition Reference Dictionary shortcut and handler are removed");
-check(html.includes('aria-describedby="compositionActionHint"') && html.includes('id="compositionActionHint"') && html.includes("composition-info-icon") && html.includes("composition-info-glyph"), "Composition tab exposes the helper through an info tooltip");
-check(js.includes('stage.id === "composition"') && js.includes("composition-info-glyph") && js.includes("compositionActionHint"), "renderWorkflowNav keeps the Composition helper icon and tooltip after rebuild");
-check(css.includes(".composition-info-glyph") && css.includes("width: 16px") && css.includes("height: 16px") && css.includes("width: 24px"), "helper icon is a 16px circled i inside a 24px target");
-check(css.includes("position: fixed") && css.includes("max-width: 280px") && css.includes("pointer-events: none") && js.includes("getBoundingClientRect()") && js.includes("placeCompositionActionHint"), "Composition helper tooltip is a fixed floating layer placed from the icon rect");
-check(js.includes("showCompositionActionHint") && js.includes("hideCompositionActionHint") && js.includes('event.key !== "Escape"') && js.includes('mouseenter", showCompositionActionHint') && js.includes('blur", hideCompositionActionHint'), "helper tooltip shows on Composition hover/focus and hides on blur, mouseleave and Escape");
-check((() => {
-  const start = html.indexOf('id="workspaceTabs"');
-  const open = html.indexOf(">", start);
-  const close = html.indexOf("</div>", open);
-  const tip = html.indexOf('id="compositionActionHint"');
-  return start !== -1 && tip > close && /overflow-y:\s*hidden/.test(css) && js.includes("ensureCompositionActionHint");
-})(), "helper tooltip lives outside the workflow nav card and does not force nav overflow scroll");
+check(!html.includes("compositionActionHint") && !html.includes("composition-info-icon") && !js.includes("composition-info-glyph"), "Composition tab button has no info icon or helper");
 check(js.includes("placeCompositionFilterPopover") && js.includes("setCompositionFiltersOpen") && js.includes('event.key === "Escape"'), "drawer has positioned Escape-close behaviour");
 check(js.includes('document.addEventListener("pointerdown", onPointer, true)') && js.includes('button.focus()'), "outside click closes drawer and returns funnel focus");
 check(js.includes("clear.disabled = !compositionFiltersAreActive(state.compositionView)"), "drawer Clear filters follows search or lens activity");
@@ -49,20 +38,14 @@ check(css.includes(".composition-table-wrap") && css.includes("overflow-y: auto"
 check(css.includes(":has(#tab-composition:not([hidden])) .workspace-scroll") && css.includes("overflow: hidden"), "Composition tab keeps #workspaceScroll non-scrolling");
 check(/@media \(max-height: 560px\)\s*\{[\s\S]*?ea-mode-product:has\(#tab-composition:not\(\[hidden\]\)\) \.workspace-scroll[\s\S]*?overflow-y:\s*auto/.test(css), "short windows allow Composition #workspaceScroll to scroll vertically");
 check(css.includes(".composition-toolbar") && css.includes("flex-wrap: wrap") && css.includes(".composition-toolbar-action-row") && css.includes("align-items: center"), "toolbar uses a shared flex action row with centered items");
-check(js.includes(">Set source reference</button>") && html.includes(">Approve reviewed lines</button>") && js.includes("ea-btn--soft"), "Set source reference is soft and Approve reviewed lines stays primary text-only");
-check(!/<button type="button" id="btnVerifyReviewedLines"[^>]*>\s*<svg/.test(html) && !/<button type="button" id="btnSetSourceReference"[^>]*>\s*<svg/.test(js), "Composition action buttons no longer embed leading icons");
+check(js.includes('<span class="ea-btn-label">Set source reference</span></button>') && html.includes('<span class="ea-btn-label">Approve reviewed lines</span></button>') && js.includes("ea-btn--soft"), "Set source reference is soft and Approve reviewed lines stays primary, both labelled");
+check(/<button type="button" id="btnVerifyReviewedLines"[^>]*>\s*<svg/.test(html) && /<button type="button" id="btnSetSourceReference"[^>]*>\s*<svg/.test(js) && css.includes(".composition-toolbar .ea-btn-label"), "Composition action buttons carry icons and become icon-only on phones");
 check(css.includes(".ea-btn--primary") && css.includes(".ea-btn--secondary") && css.includes(".ea-btn--soft") && css.includes(".ea-btn--quiet") && css.includes(".ea-btn--danger") && css.includes(".ea-btn--icon"), "scoped button system defines every approved variant");
-check(js.includes('id="sourceReferenceBulkClose"') && js.includes("source-reference-bulk-heading"), "bulk header uses a flexible title wrapper with close last");
-check(css.includes(".source-reference-bulk-heading") && css.includes("flex: 1 1 auto") && css.includes("min-width: 0"), "bulk heading lets the close button sit at the far right");
-check(!js.includes("globalThis.confirm") && js.includes('idPrefix: "sourceReferenceDiscard"'), "discard uses a nested in-page confirmation");
-check(js.includes("event.stopImmediatePropagation()") && js.includes('cancelLabel: "Keep editing"'), "nested confirmation captures Escape before the bulk dialog");
-check(js.includes('if ($("sourceReferenceDiscardBackdrop") || openQcConfirm.showing === true) return;'), "bulk keydown yields while nested discard confirm is open");
 check(js.includes("canWrite() && !batchRunning") && !js.includes("const allowed = canWrite() && !state.busy;"), "Approve reviewed lines locks for batch apply and is not gated on state.busy");
-check(js.includes("state.sourceReferenceBulk.applying === true || state.verifyReviewed.running === true") && js.includes("if (state.verifyReviewed.running) return;"), "Approve disabled while verifyReviewed.running and openVerifyReviewed is a no-op");
+check(js.includes("const batchRunning = state.verifyReviewed.running === true") && js.includes("if (state.verifyReviewed.running) return;"), "Approve disabled while verifyReviewed.running and openVerifyReviewed is a no-op");
 // Bundle A A2: the old regex-only "clears in finally" check is replaced by a behavioural run (see end of file).
 check(html.includes('id="btnVerifyReviewedLinesHint"') && html.includes("visually-hidden") && js.includes('aria-describedby", "btnVerifyReviewedLinesHint"') && js.includes('setAttribute("aria-disabled"'), "disabled Approve sets aria-disabled and aria-describedby to a visually hidden reason hint");
-check(js.includes('id="sourceReferenceInlinePrompt"') && js.includes('hidden') && js.includes("bulk.inlinePrompt"), "inline prompt stays in the toolbar but is hidden when empty");
-check(!js.includes('id="sourceReferenceButtonReason"') && js.includes('title="${escapeHtml(reason)}"'), "source-reference reason is tooltip-only");
+check(!js.includes('id="sourceReferenceButtonReason"') && js.includes('title="${escapeHtml(reason || "Set source reference")}"'), "source-reference reason is tooltip-only");
 
 const fixtureLines = Array.from({ length: 80 }, (_, index) => ({
   source_composition_line_id: 1000 + index,
@@ -137,14 +120,9 @@ function transformControl(source) {
 globalThis.__ux91 = {
   openProduct,
   selectWorkflowTab,
-  openSourceReferenceBulkDialog,
-  requestCloseSourceReferenceBulkDialog,
   openVerifyReviewed,
   submitVerifyReviewed,
   renderCompositionToolbarActions,
-  showCompositionActionHint,
-  hideCompositionActionHint,
-  placeCompositionActionHint,
   renderComposition,
   syncCompositionFilterControls,
   state,
@@ -281,41 +259,6 @@ try {
       return items.every((a, i) => items.every((b, j) => i === j || a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1));
     }), `${width}px at 125%: toolbar actions wrap without overlap`);
     check(await page.evaluate(() => {
-      const prompt = document.querySelector("#sourceReferenceInlinePrompt");
-      return prompt instanceof HTMLElement && prompt.hidden === true && prompt.offsetParent === null;
-    }), `${width}px: empty source-reference inline prompt is hidden and takes no space`);
-    check(await page.evaluate(() => {
-      const icon = document.querySelector("#wf-tab-composition .composition-info-icon");
-      const glyph = document.querySelector("#wf-tab-composition .composition-info-glyph");
-      const tab = document.querySelector("#wf-tab-composition");
-      if (!icon || !glyph || !tab) return false;
-      const ir = icon.getBoundingClientRect();
-      const gr = glyph.getBoundingClientRect();
-      const tr = tab.getBoundingClientRect();
-      const visible = ir.width > 0 && ir.height > 0 && gr.width >= 15 && gr.height >= 15;
-      const notClipped = ir.left >= tr.left - 1 && ir.right <= tr.right + 1 && ir.top >= tr.top - 1 && ir.bottom <= tr.bottom + 1;
-      return visible && notClipped && getComputedStyle(icon).color !== "rgba(0, 0, 0, 0)";
-    }), `${width}px at 125%: Composition helper icon has non-zero size and is not clipped`);
-    check(await page.evaluate(() => {
-      const api = globalThis.__ux91;
-      api.showCompositionActionHint();
-      const nav = document.querySelector("#workspaceTabs");
-      const tip = document.querySelector("#compositionActionHint");
-      if (!nav || !tip || !tip.classList.contains("is-open")) return false;
-      const style = getComputedStyle(tip);
-      const rect = tip.getBoundingClientRect();
-      const inViewport = rect.top >= -0.5
-        && rect.left >= -0.5
-        && rect.bottom <= innerHeight + 0.5
-        && rect.right <= innerWidth + 0.5
-        && rect.width > 0
-        && rect.height > 0;
-      const navNoScroll = nav.scrollHeight <= nav.clientHeight + 0.5;
-      const floating = style.position === "fixed" && style.pointerEvents === "none";
-      api.hideCompositionActionHint();
-      return floating && navNoScroll && inViewport;
-    }), `${width}px at 125%: helper tooltip is fully in viewport and does not make the nav card scroll`);
-    check(await page.evaluate(() => {
       const set = document.querySelector("#btnSetSourceReference");
       const approve = document.querySelector("#btnVerifyReviewedLines");
       const row = document.querySelector(".composition-toolbar-action-row");
@@ -378,11 +321,8 @@ try {
       api.renderComposition({ resetChunk: true });
     }, fixtureLines.slice(0, 3));
     await page.waitForFunction(() => document.querySelectorAll("#compositionTableBody tr").length === 3);
-    check(await page.locator("#compositionTableScroll").evaluate((el) => {
-      const style = getComputedStyle(el);
-      const borderX = (parseFloat(style.borderLeftWidth) || 0) + (parseFloat(style.borderRightWidth) || 0);
-      return el.scrollHeight <= el.clientHeight && el.offsetWidth - el.clientWidth <= borderX + 0.5;
-    }), `${width}px: with 3 fixture rows the table scroller has no vertical scroll bar`);
+    const three = await page.locator("#compositionTableScroll").evaluate((el) => ({ sh: el.scrollHeight, ch: el.clientHeight, sw: el.scrollWidth, cw: el.clientWidth }));
+    check(three.sw <= three.cw, `${width}px: with 3 fixture cards the scroller has no sideways scroll bar (${JSON.stringify(three)})`);
 
     await page.evaluate((allLines) => {
       const api = globalThis.__ux91;
@@ -425,21 +365,10 @@ try {
     check(await page.locator("#compositionTableScroll").evaluate((el, top) => el.scrollTop === top, before), `${width}px: modal close preserves table scroll position`);
 
     await page.locator("#btnSetSourceReference").click();
-    await page.waitForSelector("#sourceReferenceBulkDialog");
-    await page.locator("#sourceReferenceReason").fill("Discard escape smoke reason");
+    await page.waitForSelector("#lineRefDialog");
     await page.keyboard.press("Escape");
-    await page.waitForSelector("#sourceReferenceDiscardBackdrop");
-    await page.keyboard.press("Escape");
-    check(await page.evaluate(() => {
-      const discardGone = !document.getElementById("sourceReferenceDiscardBackdrop");
-      const bulkOpen = Boolean(document.getElementById("sourceReferenceBulkDialog"));
-      const focusInside = Boolean(document.getElementById("sourceReferenceBulkDialog")?.contains(document.activeElement));
-      return discardGone && bulkOpen && focusInside;
-    }), `${width}px: nested discard Escape closes only the confirm and restores bulk focus`);
-    await page.evaluate(async () => {
-      await globalThis.__ux91.requestCloseSourceReferenceBulkDialog({ force: true });
-    });
-    await page.waitForSelector("#sourceReferenceBulkDialog", { state: "detached" });
+    await page.waitForSelector("#lineRefDialog", { state: "detached" });
+    check(await page.evaluate(() => document.activeElement?.id === "btnSetSourceReference"), `${width}px: closing the reference window returns focus to its button`);
   }
 
   await page.setViewportSize({ width: 1366, height: 480 });
@@ -473,10 +402,9 @@ try {
       && document.querySelector("#verifyReviewedBackdrop")?.hidden === true;
     api.state.verifyReviewed.running = false;
     api.renderCompositionToolbarActions();
-    const cleared = approve?.disabled === false
-      && approve.getAttribute("aria-disabled") === "false"
-      && !approve.hasAttribute("aria-describedby")
-      && hint?.hidden === true;
+    // Once the run ends the button is enabled only if a line can actually be approved.
+    const cleared = hint?.textContent !== "An action is already in progress."
+      && (approve.disabled ? approve.title.startsWith("Nothing to approve yet") : approve.title === "Approve reviewed lines");
     return disabledOk && openNoOp && cleared;
   }), "Approve disables with aria hint while verifyReviewed.running and openVerifyReviewed is a no-op");
   // Bundle A A2: behavioural replacement for the old regex-only "clears in finally" check.
@@ -485,6 +413,7 @@ try {
     const line = api.state.lines[0];
     const id = String(line.source_composition_line_id);
     line.review_status = "IN_REVIEW";
+    line.raw_reference_text = "Sahasrayogam";
     const draft = api.state.lineDrafts.get(id) || {};
     api.state.lineDrafts.set(id, { ...draft, sourceCompositionLineId: line.source_composition_line_id, rowVersion: line.row_version, ingredientTypeOptionId: 1, ingredientFormOptionId: 2, partUsedOptionId: 3, measurementOptionId: 4 });
     api.state.lineSaveStatus.set(id, "saved");
