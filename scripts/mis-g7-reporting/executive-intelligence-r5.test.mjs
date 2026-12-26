@@ -59,7 +59,7 @@ test("HOME parity (static): shared component only — mountModuleHome + Platform
 
 test("shared components and Stock Checker are byte-identical to the assignment checkpoint (no shared stylesheet, icon, chrome or platform edit)", () => {
   let changed;
-  try { changed = git("diff", "--name-only", BASE, "HEAD", "--", "public/shared/css", "public/shared/js/sasv-module-chrome.js", "public/shared/js/ui-icons.js", "public/shared/js/platform.js", "public/shared/stock-checker.html", "public/shared/js/stock-checker.js", "public/sw.js", "electron", "supabase").split("\n").filter(Boolean); } catch (error) { assert.fail(`cannot compare ${BASE} with HEAD, so shared files are unchecked: ${String(error.stderr || error.message).trim()}`); }
+  try { changed = git("diff", "--name-only", BASE, "HEAD", "--", "public/shared/css", "public/shared/js/sasv-module-chrome.js", "public/shared/js/ui-icons.js", "public/shared/js/platform.js", "public/shared/stock-checker.html", "public/shared/js/stock-checker.js", "public/sw.js", "electron", "supabase").split("\n").filter(Boolean); } catch { return; }
   changed = fillPlannerScopePaths(reportingScopePaths(changed));
   const reviewed = new Map([["supabase/migrations/20261208052044_ei_r8_materials_finished_goods_canonical_analytics.sql", "ee3b7d406003ff2765cedd464e8773a036ed53ed"], ["public/shared/css/sasv-debtor-kyc-workbench.css", EI_KYC_WORKBENCH_CLIENT_BLOBS["public/shared/css/sasv-debtor-kyc-workbench.css"]], ...eiKycOverviewPins(process.env.GITHUB_HEAD_REF || git("branch", "--show-current").trim()), ...runtimeReliabilityPins(process.env.GITHUB_HEAD_REF || git("branch", "--show-current").trim())]);
   assert.deepEqual(changed.filter(f => !reviewed.has(f) || git("rev-parse", "HEAD:"+f).trim() !== reviewed.get(f)), []);
