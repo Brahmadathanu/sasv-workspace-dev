@@ -796,7 +796,7 @@ export const IND_EI_INTEGRATION_CLIENT_BLOBS = Object.freeze({
   "scripts/ind-canonical-641/r3-verify-selftest.mjs": "fb54f8899d6cfb80e906334e22789f55ca374d9d",
   "scripts/ind-canonical-641/rollback-atomic-641.sql": "53c652378f5c99e34158df32083324eaf2b7fe14",
   "scripts/ind-canonical-641/verify-merge-sequence-641.sh": "92ef7f1f9d1a39cdce3be80f97f6297a7b36d07b",
-  "scripts/lib/pec-protected-path-guard.mjs": "c1f5ea7d37bfa358c293343c1616209f5ca56d35",
+  "scripts/lib/pec-protected-path-guard.mjs": "77e388e10a81474514608d320ee9185d964e3a92",
   "scripts/mis-c1/ei-stock-fixture.mjs": "e42485e24366e2dcbd7ea5a0751b63bbaceccafb",
   "scripts/mis-g7-reporting/debtor-kyc-overview.test.mjs": "74124dbb828caebd3dd9fc156c2a20e5bfa0be32",
   "scripts/mis-g7-reporting/executive-intelligence-live.test.mjs": "95ba9a2e6d373ebc896408402e5590e14eafa46a",
