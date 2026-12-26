@@ -1,34 +1,43 @@
 name: EI reporting and C1 regression
 on:
   pull_request:
+    # Drafts skip the job (see "if" below). Mark the pull request ready, or add the full-checks label, to run it.
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'public/shared/executive-mis-dashboard.html'
       - 'public/shared/js/executive-mis-dashboard.js'
       - 'public/shared/js/executive-intelligence-model.js'
       - 'public/shared/js/ei-debtor-*.js'
+      - 'public/shared/js/ei-alerts-model.js'
+      - 'public/shared/js/ei-capabilities.js'
+      - 'public/shared/js/ei-production-model.js'
+      - 'public/shared/js/mis-evidence-report.js'
       - 'scripts/mis-c1/**'
       - 'scripts/mis-g7-reporting/**'
       - '.github/workflows/ei-client-regression.yml'
+# A newer push to the same pull request cancels the older run. Runs on main and manual runs are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   reporting:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'full-checks')
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 2
+          # Full history: checkout fetches main itself with the job token, so no later unauthenticated fetch is needed.
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Fetch main for protected-file comparison
-        run: |
-          git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
-          if [ "$GITHUB_HEAD_REF" = "docs/post-c1-closure-evidence" ]; then
-            git fetch --no-tags --depth=1 origin bc7ceff5ae46a2b822d78616ec935af36de4edbb
-          fi
+      - name: Special base for the post-C1 closure evidence branch
+        if: github.head_ref == 'docs/post-c1-closure-evidence'
+        run: git cat-file -e 'bc7ceff5ae46a2b822d78616ec935af36de4edbb^{commit}'
       - name: Isolated Chromium and WebKit dependencies
         run: |
           echo "NODE_PATH=$RUNNER_TEMP/eideps/node_modules" >> "$GITHUB_ENV"
@@ -45,7 +54,9 @@ jobs:
         run: |
           set -euo pipefail
           node -e "const p=require('playwright'); if (!require('fs').existsSync(p.chromium.executablePath())) throw Error('Chromium missing')"
-          EI_KYC_SCREENSHOTS="$RUNNER_TEMP/ei-kyc-screenshots" EI_N1_SCREENSHOTS="$RUNNER_TEMP/ei-n1-screenshots" EI_R5_BASE=${{ github.event.pull_request.base.sha }} EI_PROTECTED_BASE=${{ github.event.pull_request.base.sha }} node --test --test-reporter=tap scripts/mis-g7-reporting/*.test.mjs scripts/mis-c1/*.test.mjs | tee "$RUNNER_TEMP/ei-regression.log"
+          # First parent of the pull request merge commit: exactly the base this candidate was merged onto. Fails here if absent.
+          base="$(git rev-parse --verify 'HEAD^1^{commit}')"
+          EI_KYC_SCREENSHOTS="$RUNNER_TEMP/ei-kyc-screenshots" EI_N1_SCREENSHOTS="$RUNNER_TEMP/ei-n1-screenshots" EI_R5_BASE="$base" EI_PROTECTED_BASE="$base" node --test --test-concurrency=3 --test-reporter=tap scripts/mis-g7-reporting/*.test.mjs scripts/mis-c1/*.test.mjs | tee "$RUNNER_TEMP/ei-regression.log"
           grep -Eq '^# pass [1-9][0-9]+' "$RUNNER_TEMP/ei-regression.log"
           if grep -Eq '^# (fail|skipped|cancelled) [1-9]' "$RUNNER_TEMP/ei-regression.log"; then exit 1; fi
       - name: Capture wider R8 fixture review
@@ -61,3 +72,4 @@ jobs:
             ${{ runner.temp }}/ei-kyc-screenshots/
             ${{ runner.temp }}/ei-r8-review/
           if-no-files-found: warn
+          retention-days: 7
