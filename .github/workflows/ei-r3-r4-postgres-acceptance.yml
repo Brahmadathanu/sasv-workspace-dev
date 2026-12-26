@@ -40,7 +40,7 @@ permissions:
   contents: read
 jobs:
   management-alerts-private-schema:
-    if: github.event_name == 'pull_request' && (github.head_ref == 'codex/ei-r8-canonical-management-alerts' || github.head_ref == 'codex/ei-r8-evidence-metadata')
+    if: github.event_name == 'pull_request' && (github.head_ref == 'codex/ei-r8-canonical-management-alerts' || github.head_ref == 'codex/ei-r8-evidence-metadata') && (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'full-checks'))
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
