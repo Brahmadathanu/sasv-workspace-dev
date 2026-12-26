@@ -508,6 +508,9 @@ const REVIEWED_IND_EI_INTEGRATION = Object.freeze({
   "supabase/migrations/20261225100000_material_readiness_content_aware_641.sql": Object.freeze({ sha256: "810cf7f3cb7d511d3c2b540905def95b0b616304bc7bd0acfbdde9f88c95c5bd", heads: Object.freeze(["claude/ind-ei-integration-641"]) }),
   "supabase/migrations/20261225110000_material_requirement_quantities_641.sql": Object.freeze({ sha256: "aa0105131a110cb7e236da27737f745d6d88332e605e337d379b84bd1a1d6eea", heads: Object.freeze(["claude/ind-ei-integration-641"]) }),
   "supabase/migrations/20261225120000_periodic_report_payload_compaction_641.sql": Object.freeze({ sha256: "1efe13af0ce036d78a704c8de86ebd995f4224f5e69731394d93a17dcce63af0", heads: Object.freeze(["claude/ind-ei-integration-641"]) }),
+  // P5 (applied to production 26 Dec 2026) and P4 (PROPOSED, NOT APPLIED; needs separate owner authorization) of issue #641.
+  "supabase/migrations/20261228100000_material_refresh_sequence_641.sql": Object.freeze({ sha256: "a30f5b071547a41a8c9defc2e93deab9928c05c90724da7b128841563cce62cc", heads: Object.freeze(["claude/ind-ei-integration-641"]) }),
+  "supabase/migrations/20261228110000_material_supply_position_641.sql": Object.freeze({ sha256: "79791a22c6333daffa11864e18cf2b8b7e73825ba3c508d03464021cbd4b1242", heads: Object.freeze(["claude/ind-ei-integration-641"]) }),
 });
 
 const lfSha256 = (text) => createHash("sha256").update(String(text).replace(/\r\n/g, "\n")).digest("hex");
