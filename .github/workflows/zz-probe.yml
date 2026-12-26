@@ -12,4 +12,16 @@ jobs:
   probe:
     runs-on: ubuntu-24.04
     steps:
-      - run: echo ok
+      - uses: actions/checkout@v4
+      - name: The release check refuses real commits that were never accepted
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          for sha in $(git ls-remote origin refs/heads/main | cut -f1) 2a1fb1e; do
+            full=$(gh api "repos/$REPO/commits/$sha" --jq .sha)
+            out=$(SHA=$full node scripts/ci/release-acceptance.mjs 2>&1); code=$?
+            echo "$full exit=$code $out"
+            test $code = 1 && grep -q "Release refused" <<<"$out" || exit 1
+          done
