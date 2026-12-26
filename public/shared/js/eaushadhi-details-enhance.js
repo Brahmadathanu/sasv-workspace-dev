@@ -56,7 +56,28 @@ function dropdown(input, { items, onPick, emptyText = "No match" }) {
   input.autocomplete = "off";
   input.spellcheck = false;
   let active = -1;
+  // The list floats above the page (top layer), so it never adds a second scroll bar to a dialog or card.
+  list.setAttribute("popover", "manual");
+  const place = () => {
+    const box = input.getBoundingClientRect();
+    const below = window.innerHeight - box.bottom - 12;
+    const above = box.top - 12;
+    const up = below < 200 && above > below;
+    Object.assign(list.style, {
+      position: "fixed", inset: "auto", margin: "0",
+      left: `${box.left}px`, width: `${box.width}px`,
+      top: up ? "auto" : `${box.bottom + 4}px`,
+      bottom: up ? `${window.innerHeight - box.top + 4}px` : "auto",
+      maxHeight: `${Math.max(120, Math.min(280, up ? above : below))}px`,
+    });
+  };
+  const follow = () => { if (!input.isConnected) return close(); place(); return undefined; };
   const close = () => {
+    window.removeEventListener("scroll", follow, true);
+    window.removeEventListener("resize", follow);
+    if (list.isConnected && list.matches?.("[popover]") && list.hidePopover) {
+      try { list.hidePopover(); } catch { /* already closed */ }
+    }
     list.hidden = true;
     input.setAttribute("aria-expanded", "false");
     input.removeAttribute("aria-activedescendant");
@@ -85,6 +106,12 @@ function dropdown(input, { items, onPick, emptyText = "No match" }) {
     if (!matches.length) list.append(el("li", "ea-combo-empty", emptyText));
     list.hidden = false;
     input.setAttribute("aria-expanded", "true");
+    if (list.isConnected && list.showPopover) {
+      try { list.showPopover(); } catch { /* already open */ }
+      place();
+      window.addEventListener("scroll", follow, true);
+      window.addEventListener("resize", follow);
+    }
     active = -1;
     if (needle) highlight(0);
   };
@@ -115,7 +142,9 @@ function dropdown(input, { items, onPick, emptyText = "No match" }) {
   return { list, open, close };
 }
 
-const matching = (options, needle) => options.filter((o) => o.label.toLowerCase().includes(needle) || o.hint?.toLowerCase().includes(needle));
+// typing without diacritics finds names that carry them (abhayaristam finds Abhayāriṣṭam)
+const plain = (value) => String(value || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const matching = (options, needle) => options.filter((o) => plain(o.label).includes(plain(needle)) || plain(o.hint).includes(plain(needle)));
 
 function comboInput(id) {
   const input = el("input", "sasv-control ea-combo-input");
@@ -134,7 +163,7 @@ function standIn(source, input) {
 }
 
 // ---- type-to-search over a native <select> ---------------------------------------------------------------------
-function searchableSelect(select) {
+export function searchableSelect(select) {
   if (select.dataset.enhanced === "true" || !select.id) return;
   select.dataset.enhanced = "true";
   const wrap = el("div", "ea-combo");
@@ -171,20 +200,21 @@ function searchableSelect(select) {
 }
 
 // ---- free text with suggested wording (composition title) ------------------------------------------------------
-function suggestInput(input, values) {
+export function suggestInput(input, values) {
   if (!input || input.dataset.enhanced === "true") return;
   input.dataset.enhanced = "true";
+  let picking = false;
   const wrap = el("div", "ea-combo");
   const { list, open } = dropdown(input, {
     items: (needle) => matching(values.map((v) => ({ value: v, label: v, selected: v === input.value })), needle),
     emptyText: "Not in the list: your own wording is kept",
-    onPick: (value) => { input.value = value; fire(input); },
+    onPick: (value) => { input.value = value; picking = true; fire(input); picking = false; },
   });
   input.after(wrap);
   wrap.append(input, list);
   input.classList.add("ea-combo-input");
   input.placeholder = input.disabled ? "" : "Type or pick a title";
-  input.addEventListener("input", () => { if (document.activeElement === input) open(input.value); });
+  input.addEventListener("input", () => { if (!picking && document.activeElement === input) open(input.value); });
 }
 
 // ---- removable pill ---------------------------------------------------------------------------------------------

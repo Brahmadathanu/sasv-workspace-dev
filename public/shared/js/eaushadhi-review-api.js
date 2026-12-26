@@ -45,6 +45,8 @@ function throwIfRpcError(rpcName, error) {
  * allow-list of the existing write RPCs; reads never notify. A listener failure never affects the write that succeeded.
  */
 export const REVIEW_WRITE_RPCS = Object.freeze(new Set([
+  "rpc_eaushadhi_composition_line_remove_v1",
+  "rpc_eaushadhi_composition_line_save_v1",
   "rpc_eaushadhi_correct_working_source_line",
   "rpc_eaushadhi_portal_entry_gate_set_v1",
   "rpc_eaushadhi_post_entry_reconcile_line_ingredient_form",
@@ -57,6 +59,7 @@ export const REVIEW_WRITE_RPCS = Object.freeze(new Set([
   "rpc_eaushadhi_reference_alias_draft_create",
   "rpc_eaushadhi_reference_alias_verify",
   "rpc_eaushadhi_reference_mapping_verify",
+  "rpc_eaushadhi_reference_yoga_add_v1",
   "rpc_eaushadhi_reference_portal_mapping_draft_create",
   "rpc_eaushadhi_reference_work_create",
   "rpc_eaushadhi_register_approved_product_copy",
@@ -66,7 +69,7 @@ export const REVIEW_WRITE_RPCS = Object.freeze(new Set([
   "rpc_eaushadhi_reopen_product_review",
   "rpc_eaushadhi_resolve_source_issue",
   "rpc_eaushadhi_save_line_review",
-  "rpc_eaushadhi_set_source_reference_bulk_v1",
+  "rpc_eaushadhi_set_line_reference_v1",
   "rpc_eaushadhi_verify_product",
   "rpc_eaushadhi_worker_mark_entered",
   "rpc_eaushadhi_worker_mark_portal_verified",
@@ -490,6 +493,74 @@ export async function resolveSourceIssue({
   );
 }
 
+/** Ingredient names with the scientific name, parts used and units recorded for them. Read only. */
+export async function fetchIngredientCatalog() {
+  return asArray(await callRpc("rpc_eaushadhi_ingredient_catalog_v1"));
+}
+
+/** The product's reference record (Manage References): book, page and chapter, with the book's publication details. */
+export async function fetchProductReferenceRecords(productId) {
+  const { data, error } = await supabase
+    .from("product_references")
+    .select("pn,chapter,reference_nature,publication_details(text_name,publisher,commentator,year_of_publication)")
+    .eq("product_id", Number(productId));
+  if (error) throw error;
+  return asArray(data);
+}
+
+/** Units from the inventory unit master. */
+export async function fetchInventoryUnitCodes() {
+  const { data, error } = await supabase.from("inv_uom").select("code").order("code");
+  if (error) throw error;
+  return asArray(data).map((row) => row.code).filter(Boolean);
+}
+
+export async function searchIngredientIdentities(query) {
+  return asArray(await callRpc("rpc_eaushadhi_ingredient_identity_search_v1", { p_query: query, p_limit: 25 }));
+}
+
+/** Add one manually entered line to the working composition. The database is the master; it re-checks every rule. */
+export async function addCompositionLine({ productId, expectedWorkflowRowVersion, values, confirmDistinct = false }) {
+  return asFirst(
+    await callRpc("rpc_eaushadhi_composition_line_save_v1", {
+      p_product_id: Number(productId),
+      p_line_id: null,
+      p_expected_row_version: Number(expectedWorkflowRowVersion || 0),
+      p_ingredient_name: values.ingredientName,
+      p_scientific_name: values.scientificName,
+      p_part_used: values.partUsed,
+      p_quantity_text: values.quantityText,
+      p_quantity_value: values.quantityValue,
+      p_unit_text: values.unitText,
+      p_reference_text: values.referenceText,
+      p_reason: null,
+      p_confirm_distinct_entry: confirmDistinct === true,
+    }),
+  );
+}
+
+/** Books, the product's reference and each line's saved page, chapter and yoga. Read only. */
+export async function fetchLineReferenceData(productId) {
+  return asFirst(await callRpc("rpc_eaushadhi_line_reference_get_v1", { p_product_id: Number(productId) }));
+}
+
+export async function setLineReference({ productId, reason, lines }) {
+  return asFirst(
+    await callRpc("rpc_eaushadhi_set_line_reference_v1", { p_product_id: Number(productId), p_reason: reason, p_lines: lines }),
+  );
+}
+
+export async function removeCompositionLine({ productId, lineId, expectedRowVersion, reason }) {
+  return asFirst(
+    await callRpc("rpc_eaushadhi_composition_line_remove_v1", {
+      p_product_id: Number(productId),
+      p_line_id: Number(lineId),
+      p_expected_row_version: Number(expectedRowVersion),
+      p_reason: reason,
+    }),
+  );
+}
+
 export async function correctWorkingSourceLine({
   sourceCompositionLineId,
   rawIngredientName,
@@ -510,34 +581,6 @@ export async function correctWorkingSourceLine({
       p_raw_quantity_value: rawQuantityValue,
       p_raw_unit_text: rawUnitText,
       p_correction_reason: correctionReason,
-    }),
-  );
-}
-
-export async function fetchSourceReferencePreview(productId) {
-  return asFirst(
-    await callRpc("rpc_eaushadhi_source_reference_preview_v1", {
-      p_product_id: Number(productId),
-    }),
-  );
-}
-
-export async function setSourceReferenceBulk({
-  productId,
-  requestId,
-  referenceText,
-  allowNewWording = false,
-  reason,
-  lines,
-} = {}) {
-  return asFirst(
-    await callRpc("rpc_eaushadhi_set_source_reference_bulk_v1", {
-      p_product_id: Number(productId),
-      p_request_id: requestId,
-      p_reference_text: referenceText,
-      p_allow_new_wording: allowNewWording === true,
-      p_reason: reason,
-      p_lines: Array.isArray(lines) ? lines : [],
     }),
   );
 }
@@ -979,4 +1022,10 @@ export async function loadProductWorkspace(productId) {
       PRODUCT_SUBTYPE: classificationSubtypeOptions,
     },
   };
+}
+
+export async function addReferenceYoga({ textId, chapter, yoga, page }) {
+  return asFirst(
+    await callRpc("rpc_eaushadhi_reference_yoga_add_v1", { p_text_id: Number(textId), p_chapter: chapter, p_yoga: yoga, p_page: page }),
+  );
 }

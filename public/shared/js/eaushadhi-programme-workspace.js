@@ -72,7 +72,7 @@ export function statusSummaryHtml(item, { roles = null, portalAvailable = false 
   const goName = TAB_NAME[next.tab];
   const verdict = next.needs == null ? null : actorCanAct(next.needs, roles, { portalAvailable });
   const note = verdict && verdict.allowed !== true ? `${verdict.allowed === false ? "You cannot do this" : "Your role could not be checked"}${verdict.reason ? `: ${verdict.reason}` : ""}` : "";
-  const action = goName ? `<button type="button" class="eap-btn eap-btn--primary" data-eap-open-tab="${esc(next.tab)}">Open ${esc(goName)}</button>` : "";
+  const action = goName ? `<button type="button" class="eap-btn eap-btn--primary" data-eap-open-tab="${esc(next.tab)}" aria-label="Open ${esc(goName)}" title="Open ${esc(goName)}"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M3 8h9M8.5 4.5L12 8l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg><span class="eap-btn-text">Open ${esc(goName)}</span></button>` : "";
   return `<section class="eap-group eap-status-card" data-testid="server-status" aria-label="Next step">
     <div class="eap-next-row">
       <p class="eap-next-label"${next.detail ? ` title="${esc(next.detail)}"` : ""}><span class="eap-visually-hidden">Next step: </span>${esc(next.label)}</p>
@@ -205,7 +205,7 @@ function cardRows(cards, reqs) {
   return [...rows, ...reqs.map(requirementRow)];
 }
 
-export function boardHtml(item, { portalAvailable = false, detailsCards = null } = {}) {
+export function boardHtml(item, { portalAvailable = false, detailsCards = null, compositionCards = null } = {}) {
   const entryRule = ` Being ready is not permission to enter: entry also needs authorisation for this product, a trusted preflight and the SASV desktop app.${portalAvailable ? "" : " This web version shows status only."}`;
   const buckets = { details: [], composition: [], qc: [], documents: [], other: [] };
   for (const b of allBlockers(item)) (buckets[LANE_OF_TAB[b.tab]] || buckets.other).push(b);
@@ -220,8 +220,10 @@ export function boardHtml(item, { portalAvailable = false, detailsCards = null }
     stageRows: s.tab === "details" && detailsCards
       // requirements the seven cards already show are not repeated; anything else the server reports is still listed
       ? cardRows(detailsCards, (buckets.details || []).filter((b) => !STAGE_ITEMS.details.some(([, codes]) => codes.includes(b.code))))
-      : stageItemRows(s.tab, s.preparation.tone === "success", buckets[s.tab] || []),
-    grid: !(s.tab === "details" && detailsCards),
+      : s.tab === "composition" && compositionCards
+        ? cardRows(compositionCards, (buckets.composition || []).filter((b) => b.code !== "COMPOSITION_LINE_OPTIONS_INCOMPLETE"))
+        : stageItemRows(s.tab, s.preparation.tone === "success", buckets[s.tab] || []),
+    grid: !((s.tab === "details" && detailsCards) || (s.tab === "composition" && compositionCards)),
   }));
   const d = documentsStateOf(item);
   const docDefs = [["Approved product copy", ["APPROVED_PRODUCT_COPY_MISSING", "ATTACHMENT_INTEGRITY_UNVERIFIED"], d.approved.tone === "success" || d.approved.code === "REGISTERED", d.approved.label]];

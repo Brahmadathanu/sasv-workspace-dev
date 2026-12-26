@@ -252,7 +252,7 @@
           <div id="workspaceTabs" class="workflow-nav" role="tablist" aria-label="Review workflow">
             <button type="button" class="workflow-step" role="tab" id="wf-tab-overview" data-tab="overview" aria-controls="tab-overview" aria-selected="true">Overview</button>
             <button type="button" class="workflow-step" role="tab" id="wf-tab-details" data-tab="details" aria-controls="tab-details" aria-selected="false">Product Details</button>
-            <button type="button" class="workflow-step" role="tab" id="wf-tab-composition" data-tab="composition" aria-controls="tab-composition" aria-selected="false" aria-describedby="compositionActionHint">Composition <span class="composition-info-icon" aria-hidden="true"><span class="composition-info-glyph">i</span></span></button>
+            <button type="button" class="workflow-step" role="tab" id="wf-tab-composition" data-tab="composition" aria-controls="tab-composition" aria-selected="false">Composition</button>
             <button type="button" class="workflow-step" role="tab" id="wf-tab-qc" data-tab="qc" aria-controls="tab-qc" aria-selected="false">QC Register</button>
             <button type="button" class="workflow-step" role="tab" id="wf-tab-evidence" data-tab="evidence" aria-controls="tab-evidence" aria-selected="false">Documents</button>
             <button type="button" class="workflow-step" role="tab" id="wf-tab-history" data-tab="history" aria-controls="tab-history" aria-selected="false">History</button>
@@ -264,7 +264,6 @@
             <div class="sasv-rail-sheet-head"><strong>Go to</strong><button type="button" id="eapTabSheetClose" class="eap-icon-btn eap-icon-btn--lg" aria-label="Close">&#10005;</button></div>
             <ul id="eapTabSheetList" class="sasv-rail-sheet-list" role="listbox" aria-label="Sections of this product"></ul>
           </div>
-          <span id="compositionActionHint" class="composition-info-tooltip" role="tooltip">Changes save automatically. Verify when the section is correct.</span>
           <p id="productKeyboardHint" class="keyboard-hint">Keyboard: Left/Right workflow stages, Tab fields</p>
           <div id="compositionFilters" class="composition-filters" hidden>
             <div id="compositionToolbar" class="composition-toolbar">
@@ -280,34 +279,34 @@
                   <path d="M10.6 10.6 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>
                 </svg>
                 <input id="compositionSearch" type="search" placeholder="Search ingredient, scientific name, part..." aria-label="Search ingredients" />
-                <button id="compositionSearchClear" class="input-clear-btn ea-clear-btn" type="button" aria-label="Clear search" hidden>
-                  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
-                    <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>
-                  </svg>
-                </button>
+                <span id="compositionRowCount" class="eap-searchcount" role="status" aria-live="polite"></span>
               </div>
-              <span id="compositionRowCount" class="muted-note showing-count" aria-live="polite"></span>
               <div class="composition-toolbar-action-row">
+                <button type="button" id="btnAddCompositionLine" class="icon-btn with-label ea-line-btn" data-edit-action="true" aria-label="Add line" title="Add a composition line"><svg class="ea-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="ea-btn-label">Add line</span></button>
                 <div id="compositionToolbarActions" class="composition-toolbar-actions"></div>
-                <button type="button" id="btnVerifyReviewedLines" class="icon-btn with-label ea-btn ea-btn--primary" data-edit-action="true" aria-disabled="false">Approve reviewed lines</button>
+                <button type="button" id="btnVerifyReviewedLines" class="icon-btn with-label ea-btn ea-btn--primary" data-edit-action="true" aria-disabled="false" aria-label="Approve reviewed lines" title="Approve reviewed lines"><svg class="ea-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5.2 8.2l2 2 3.7-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="ea-btn-label">Approve reviewed lines</span></button>
                 <span id="btnVerifyReviewedLinesHint" class="visually-hidden" hidden></span>
               </div>
             </div>
             <div id="compositionFilterDrawer" class="worklist-filter-popover" hidden>
               <div class="worklist-filter-panel" role="dialog" aria-labelledby="compositionFilterTitle" tabindex="-1">
-                <h2 id="compositionFilterTitle" class="worklist-filter-title">Filters (0)</h2>
+                <div class="comp-filter-head">
+                  <h2 id="compositionFilterTitle" class="worklist-filter-title">Filters (0)</h2>
+                  <button type="button" id="btnCloseCompositionFilters" class="eap-icon-btn" aria-label="Close filters" title="Close">&#10005;</button>
+                </div>
                 <div class="worklist-filter-fields">
-                  <div class="lens-group">
-                    <span class="lens-group-label" id="compReviewLabel">Review</span>
+                  <div class="lens-group eap-fsec">
+                    <span class="lens-group-label eap-fsec-title" id="compReviewLabel">Review</span>
                     <div id="compositionReviewLenses" class="lens-pills compact" role="radiogroup" aria-labelledby="compReviewLabel"></div>
                   </div>
-                  <div class="lens-group">
-                    <span class="lens-group-label" id="compAttentionLabel">Attention</span>
+                  <div class="lens-group eap-fsec">
+                    <span class="lens-group-label eap-fsec-title" id="compAttentionLabel">Attention</span>
                     <div id="compositionAttentionLenses" class="lens-pills compact" role="radiogroup" aria-labelledby="compAttentionLabel"></div>
                   </div>
                 </div>
                 <div class="worklist-filter-actions">
-                  <button type="button" id="btnClearCompositionFiltersDrawer" class="icon-btn with-label ea-btn ea-btn--quiet">Clear filters</button>
+                  <button type="button" id="btnClearCompositionFiltersDrawer" class="icon-btn with-label ea-btn ea-btn--quiet">Reset</button>
+                  <button type="button" id="btnDoneCompositionFilters" class="icon-btn with-label ea-btn ea-btn--primary">Done</button>
                 </div>
               </div>
             </div>
@@ -366,11 +365,10 @@
         role="dialog"
         aria-modal="true"
         aria-labelledby="sourceCorrectTitle"
-        aria-describedby="sourceCorrectIntro"
         tabindex="-1"
       >
         <div class="sasv-modal__header">
-          <h2 id="sourceCorrectTitle" class="sasv-modal__title">Correct working source</h2>
+          <h2 id="sourceCorrectTitle" class="sasv-modal__title">Correct source</h2>
           <button type="button" id="sourceCorrectClose" class="sasv-modal__close" aria-label="Cancel">
             <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
               <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>
@@ -381,7 +379,7 @@
         <div class="sasv-modal__footer">
           <button type="button" id="sourceCorrectCancel" class="icon-btn with-label">Cancel</button>
           <button type="button" id="sourceCorrectConfirm" class="icon-btn with-label primary" data-edit-action="true">
-            Apply source correction
+            Save correction
           </button>
         </div>
       </div>
@@ -432,7 +430,7 @@
         </div>
         <div id="verifyReviewedBody" class="sasv-modal__body"></div>
         <div class="sasv-modal__footer">
-          <button type="button" id="verifyReviewedCancel" class="icon-btn with-label">Cancel</button>
+          <button type="button" id="verifyReviewedCancel" class="icon-btn with-label"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path></svg><span>Cancel</span></button>
           <button type="button" id="verifyReviewedConfirm" class="icon-btn with-label primary" data-edit-action="true" disabled data-force-disabled="true">Approve reviewed lines</button>
         </div>
       </div>

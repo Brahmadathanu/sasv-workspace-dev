@@ -5,7 +5,8 @@ import { showToast } from "./toast.js";
 import { createProgrammeUi } from "./eaushadhi-programme-ui.js";
 import { createDocumentApi, describeApprovedCopy, validateDocumentFile, TONE_CLASS } from "./eaushadhi-documents.js";
 import { createStabilityReportUi } from "./eaushadhi-documents-ui.js";
-import { enhancePharmActions, enhanceProductDetails, refreshQuickButtons, PORTAL_DISEASES_MAX, STANDARD_WORDING, toPortalText, installHoverHints, portalChip } from "./eaushadhi-details-enhance.js";
+import { enhancePharmActions, enhanceProductDetails, refreshQuickButtons, PORTAL_DISEASES_MAX, STANDARD_WORDING, toPortalText, installHoverHints, portalChip, searchableSelect, suggestInput } from "./eaushadhi-details-enhance.js";
+import { openLineReferenceWindow, lineReferenceDetail } from "./eaushadhi-line-reference.js";
 import { createQcRegisterApi } from "./eaushadhi-qc-register.js";
 import { createQcRegisterUi } from "./eaushadhi-qc-register-ui.js";
 import {
@@ -98,8 +99,10 @@ import {
   lineDraftFromRow,
   lineHasResolvableSourceIssue,
   lineSaveForReviewUi,
+  LINE_SAVED_FOR_REVIEW_LABEL,
   lineSelectionsComplete,
   lineVerifyPendingCopy,
+  lineSourceGaps,
   normalizeReviewNotesForDisplay,
   mergePreservedLineDraft,
   nextQueueRenderCount,
@@ -181,9 +184,15 @@ import {
   fetchDocumentUploadContract,
   fetchProductClassificationOptions,
   fetchProductPortalText,
+  addCompositionLine,
+  fetchIngredientCatalog,
+  fetchProductReferenceRecords,
+  fetchInventoryUnitCodes,
+  fetchLineReferenceData,
+  searchIngredientIdentities,
+  removeCompositionLine,
   correctWorkingSourceLine,
   fetchSourceIssueContext,
-  fetchSourceReferencePreview,
   verifyReferenceAlias,
   verifyReferenceMapping,
   loadProductWorkspace,
@@ -203,7 +212,6 @@ import {
   saveProductReview,
   saveProductDossierPortalFields,
   saveProductPortalText,
-  setSourceReferenceBulk,
   signedApprovedProductCopyUrl,
   uploadApprovedProductCopyObject,
   verifyProduct,
@@ -304,23 +312,6 @@ const state = {
   compositionModalReturnFocusId: null,
   compositionModalOrder: [],
   compositionLineHtml: new Map(),
-  sourceReferenceBulk: {
-    preview: null,
-    productId: null,
-    loading: false,
-    loadGeneration: 0,
-    error: "",
-    requestId: null,
-    target: "",
-    allowNew: false,
-    scope: "BLANK",
-    selected: new Set(),
-    showAll: false,
-    applying: false,
-    reason: "",
-    message: "",
-    inlinePrompt: null,
-  },
   catalogs: {
     portalOptions: {
       INGREDIENT_TYPE: [],
@@ -1012,14 +1003,15 @@ function syncLineSaveReviewUi(lineId) {
     canWrite: canWrite(),
     busy: state.busy,
   });
-  if (!ui.visible) {
+  if (!ui.visible || ui.label === LINE_SAVED_FOR_REVIEW_LABEL) {
     btn.hidden = true;
     btn.disabled = true;
     btn.dataset.forceDisabled = "true";
     return;
   }
   btn.hidden = false;
-  btn.textContent = ui.label;
+  (btn.querySelector(".ea-btn-label") || btn).textContent = ui.label;
+  btn.setAttribute("aria-label", ui.label);
   btn.disabled = !ui.enabled;
   btn.dataset.forceDisabled = ui.enabled ? "false" : "true";
   if (ui.title) btn.title = ui.title;
@@ -1035,6 +1027,7 @@ function syncLineVerifyUi(lineId) {
   const draft = state.lineDrafts.get(id);
   const saveStatus = state.lineSaveStatus.get(id) || "";
   const fieldOk = canVerifyCompositionLine({
+    row,
     draft,
     issues: state.issues,
     lineId: id,
@@ -1043,6 +1036,7 @@ function syncLineVerifyUi(lineId) {
     canEdit: canWrite(),
   });
   const fieldReason = lineVerifyPendingCopy({
+    row,
     draft,
     issues: state.issues,
     lineId: id,
@@ -1536,132 +1530,19 @@ function workflowStagesWithQc() {
   return stages.map((stage, index) => ({ ...stage, step: index + 1 }));
 }
 
-const COMPOSITION_ACTION_HINT_TEXT = "Changes save automatically. Verify when the section is correct.";
-
-function ensureCompositionActionHint() {
-  let tip = $("compositionActionHint");
-  if (!tip) {
-    tip = document.createElement("span");
-    tip.id = "compositionActionHint";
-    tip.className = "composition-info-tooltip";
-    tip.setAttribute("role", "tooltip");
-    tip.textContent = COMPOSITION_ACTION_HINT_TEXT;
-    const tabs = $("workspaceTabs");
-    if (tabs?.parentElement) tabs.insertAdjacentElement("afterend", tip);
-    else document.body.appendChild(tip);
-  } else if (tip.closest(".workflow-nav")) {
-    const tabs = $("workspaceTabs");
-    if (tabs) tabs.insertAdjacentElement("afterend", tip);
-    else document.body.appendChild(tip);
-  }
-  return tip;
-}
-
-function placeCompositionActionHint() {
-  const tip = ensureCompositionActionHint();
-  const icon = document.querySelector("#wf-tab-composition .composition-info-icon") || $("wf-tab-composition");
-  if (!tip || !icon) return;
-  const gap = 6;
-  const margin = 8;
-  tip.classList.add("is-open");
-  tip.style.top = "0px";
-  tip.style.left = "0px";
-  const ir = icon.getBoundingClientRect();
-  const tr = tip.getBoundingClientRect();
-  let top = ir.bottom + gap;
-  if (top + tr.height > window.innerHeight - margin) {
-    top = ir.top - gap - tr.height;
-  }
-  if (top < margin) top = margin;
-  let left = ir.left + ir.width / 2 - tr.width / 2;
-  if (left < margin) left = margin;
-  if (left + tr.width > window.innerWidth - margin) {
-    left = Math.max(margin, window.innerWidth - margin - tr.width);
-  }
-  tip.style.top = `${Math.round(top)}px`;
-  tip.style.left = `${Math.round(left)}px`;
-}
-
-function showCompositionActionHint() {
-  placeCompositionActionHint();
-}
-
-function hideCompositionActionHint() {
-  const tip = $("compositionActionHint");
-  if (!tip) return;
-  tip.classList.remove("is-open");
-  tip.style.top = "";
-  tip.style.left = "";
-}
-
-function compositionActionHintAnchorVisible(anchor) {
-  if (!anchor || !anchor.isConnected) return false;
-  const rect = anchor.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return false;
-  if (rect.bottom <= 0 || rect.top >= window.innerHeight || rect.right <= 0 || rect.left >= window.innerWidth) return false;
-  const nav = $("workspaceTabs");
-  if (nav && nav.contains(anchor)) {
-    const nr = nav.getBoundingClientRect();
-    if (rect.right <= nr.left || rect.left >= nr.right || rect.bottom <= nr.top || rect.top >= nr.bottom) return false;
-  }
-  return true;
-}
-
-let compositionActionHintFrame = 0;
-
-/** Bundle A A1: keep the open floating helper on its "i" while the page, workspace or nav scrolls/resizes. */
-function scheduleCompositionActionHintPlacement() {
-  if (compositionActionHintFrame) return;
-  compositionActionHintFrame = requestAnimationFrame(() => {
-    compositionActionHintFrame = 0;
-    if (!$("compositionActionHint")?.classList.contains("is-open")) return;
-    const anchor = document.querySelector("#wf-tab-composition .composition-info-icon") || $("wf-tab-composition");
-    if (!compositionActionHintAnchorVisible(anchor)) {
-      hideCompositionActionHint();
-      return;
-    }
-    placeCompositionActionHint();
-  });
-}
-
-function wireCompositionActionHint() {
-  const tab = $("wf-tab-composition");
-  if (!tab) return;
-  tab.addEventListener("mouseenter", showCompositionActionHint);
-  tab.addEventListener("mouseleave", hideCompositionActionHint);
-  tab.addEventListener("focus", showCompositionActionHint);
-  tab.addEventListener("blur", hideCompositionActionHint);
-}
-
 function renderWorkflowNav() {
   const host = $("workspaceTabs");
   if (!host) return;
-  const wasOpen = $("compositionActionHint")?.classList.contains("is-open") === true;
-  hideCompositionActionHint();
   const ctx = stageCtx();
   host.innerHTML = workflowStagesWithQc().map((stage) => {
     const selected = state.tab === stage.id;
     const complete = stage.id === "qc" ? false : workflowStageComplete(stage.id, ctx) && (stage.id !== "details" || workflowStageComplete("actions", ctx));
-    const compositionHint = stage.id === "composition"
-      ? ' aria-describedby="compositionActionHint"'
-      : "";
-    const label = stage.id === "composition"
-      ? `<span>${escapeHtml(stage.label)}</span><span class="composition-info-icon" aria-hidden="true"><span class="composition-info-glyph">i</span></span>`
-      : `<span>${escapeHtml(stage.label)}</span>`;
-    return `<button type="button" class="workflow-step${complete ? " is-complete" : ""}" role="tab" id="wf-tab-${escapeHtml(stage.id)}" data-tab="${escapeHtml(stage.id)}" aria-controls="tab-${escapeHtml(stage.id)}" aria-selected="${selected ? "true" : "false"}" tabindex="${selected ? "0" : "-1"}"${compositionHint}>
+    const label = `<span>${escapeHtml(stage.label)}</span>`;
+    return `<button type="button" class="workflow-step${complete ? " is-complete" : ""}" role="tab" id="wf-tab-${escapeHtml(stage.id)}" data-tab="${escapeHtml(stage.id)}" aria-controls="tab-${escapeHtml(stage.id)}" aria-selected="${selected ? "true" : "false"}" tabindex="${selected ? "0" : "-1"}">
       <span class="step-no">${escapeHtml(String(stage.step))}</span>
       ${label}
     </button>`;
   }).join("");
-  ensureCompositionActionHint();
-  wireCompositionActionHint();
-  // Bundle A A4: the rebuilt tab button gets no new mouseenter/focus event, so reopen the helper when the
-  // pointer is still over it or it holds focus (e.g. right after clicking or arrowing to Composition).
-  const compositionTab = $("wf-tab-composition");
-  const stillHovered = (() => {
-    try { return compositionTab?.matches(":hover") === true; } catch { return false; }
-  })();
-  if (compositionTab && (stillHovered || (wasOpen && document.activeElement === compositionTab))) showCompositionActionHint();
 }
 
 /** The product's licensed classification path (category > sub-category > group > sub-group), for context beside the portal's own Type / Category / Sub Type fields. */
@@ -1850,6 +1731,20 @@ function detailsCardStates() {
       ? card("Portal entry fields", "done", "Saved")
       : card("Portal entry fields", "todo", "Saves on approval"),
     stage("Controlled declarations", review.review_status, answered),
+  ];
+}
+
+/** Where the ingredient lines stand, counted from the same lines and rules as the Composition tab. */
+function compositionCardStates() {
+  const lines = Array.isArray(state.lines) ? state.lines : [];
+  if (!lines.length) return null;
+  const count = (title, done, word) => ({ title, state: done === lines.length ? "done" : "todo", label: `${done} of ${lines.length} ${word}` });
+  const status = (row) => normalizeReviewStatus(row.review_status);
+  return [
+    count("Source reference", lines.filter((row) => !lineSourceGaps(row).length).length, "set"),
+    count("Portal selections", lines.filter((row) => lineSelectionsComplete(state.lineDrafts.get(optionId(row.source_composition_line_id)) || lineDraftFromRow(row))).length, "complete"),
+    count("Saved for review", lines.filter((row) => ["IN_REVIEW", "VERIFIED"].includes(status(row))).length, "lines"),
+    count("Approved", lines.filter((row) => status(row) === "VERIFIED").length, "lines"),
   ];
 }
 
@@ -2257,7 +2152,7 @@ function renderCompositionLegacy() {
   const filtered = filterCompositionLines(state.lines, state.issues, state.compositionView);
   const executionPanel = compositionPortalExecutionHtml();
   const count = $("compositionRowCount");
-  if (count) count.textContent = formatShowingCount(filtered.length, state.lines.length);
+  if (count) count.textContent = `${filtered.length} of ${state.lines.length}`;
   if (!state.lines.length) {
     host.innerHTML = `${executionPanel}<div class="section-card empty-state">No composition lines returned for this product.</div>`;
     return;
@@ -2287,6 +2182,7 @@ function renderCompositionLegacy() {
         .slice()
         .sort((a, b) => severityRank(b.severity) - severityRank(a.severity))[0];
       const locked = isVerifiedStatus(row.review_status);
+      applyLineNoteWording(id, draft, row);
       const lockedControlAttrs = locked
         ? ' disabled aria-disabled="true" data-force-disabled="true"'
         : "";
@@ -2320,6 +2216,7 @@ function renderCompositionLegacy() {
       });
       const saveStatus = state.lineSaveStatus.get(String(id)) || "";
       const lineVerifyHint = lineVerifyPendingCopy({
+        row,
         draft,
         issues: state.issues,
         lineId: id,
@@ -2327,6 +2224,7 @@ function renderCompositionLegacy() {
         saveStatus,
       });
       const lineVerifyOk = canVerifyCompositionLine({
+        row,
         draft,
         issues: state.issues,
         lineId: id,
@@ -2347,16 +2245,15 @@ function renderCompositionLegacy() {
       const reference = row.referenceMapping || null;
       const sourceReference = row.raw_reference_text || reference?.source_reference_examples?.[0] || "-";
       const referenceReady = reference?.reference_ready === true;
-      const referenceGuidance = referenceReady
-        ? "Ready. This verified mapping can be used for portal entry."
-        : "Reference mapping is managed in the Reference Dictionary tab.";
       const referenceStatus = referenceGovernanceLabel(reference);
-      const referenceBlock = `<section class="reference-mapping-block${reference ? "" : " is-blocked"}"${reference ? ` data-reference-mapping-id="${escapeHtml(reference.mapping_id)}"` : ""}>
-        <div><span class="muted-note">Source wording</span><strong>${escapeHtml(sourceReference)}</strong>${sourceReference === "-" ? '<span class="reference-mapping-helper" title="No reference text was imported for this line.">No reference text was imported for this line.</span>' : ""}</div>
-        <div><span class="muted-note">Standard reference work</span><strong>${escapeHtml(reference?.canonical_label || "Not mapped")}</strong></div>
-        <div><span class="muted-note">Portal reference</span><strong>${escapeHtml(reference?.portal_label && reference?.portal_external_id ? `${reference.portal_label} / ${reference.portal_external_id}` : "Not mapped")}</strong></div>
-        <div><span class="muted-note">Mapping status</span><span class="reference-mapping-value${referenceReady ? " is-ready" : ""}" title="${escapeHtml(referenceStatus)}">${escapeHtml(referenceStatus)}</span></div>
-        <p class="reference-mapping-guidance" title="${escapeHtml(referenceGuidance)}">${escapeHtml(referenceGuidance)}</p>
+      const hasWording = sourceReference !== "-";
+      const referenceBlock = `<section class="ea-ref-block${reference ? "" : " is-blocked"}"${reference ? ` data-reference-mapping-id="${escapeHtml(reference.mapping_id)}"` : ""}>
+        <div class="ea-ref-head"><span class="portal-mapping-label">Source reference</span>${locked ? "" : `<button type="button" class="icon-btn with-label ea-ref-set" data-edit-action="true" data-set-reference="${escapeHtml(id)}">${hasWording ? "Change" : "Set"}</button>`}</div>
+        <dl class="ea-ref-rows">
+          <dt>This line</dt><dd>${hasWording ? escapeHtml(sourceReference) : "Not set"}<span data-ref-detail="${escapeHtml(id)}"></span></dd>
+          <dt data-ref-record-label hidden>Product record</dt><dd data-ref-record hidden></dd>
+          <dt>Government portal entry</dt><dd title="${escapeHtml(referenceStatus)}">${reference?.portal_label ? escapeHtml(reference.portal_label) : "Not matched yet"}${reference && !referenceReady ? ` \u00b7 Mapping status: ${escapeHtml(referenceStatus)}` : ""}</dd>
+        </dl>
       </section>`;
       const actionButtons = locked
         ? `${chip("success", "Verified")} ${lockNoteHtml()}
@@ -2368,29 +2265,21 @@ function renderCompositionLegacy() {
             dataAttribute: ` data-line-reopen="${escapeHtml(id)}"`,
           })}
           ${postEntryIngredientFormReconcileButton(id)}`
-        : `${saveReviewUi.visible
-          ? `<button type="button" class="icon-btn with-label" data-edit-action="true" data-line-save="${escapeHtml(id)}"${
+        : `${saveReviewUi.visible && saveReviewUi.label !== LINE_SAVED_FOR_REVIEW_LABEL
+          ? `<button type="button" class="icon-btn with-label ea-line-btn" data-edit-action="true" aria-label="${escapeHtml(saveReviewUi.label)}" data-line-save="${escapeHtml(id)}"${
               saveReviewUi.enabled ? "" : " data-force-disabled=\"true\""
-            }${saveReviewUi.title ? ` title="${escapeHtml(saveReviewUi.title)}"` : ""}>${escapeHtml(saveReviewUi.label)}</button>`
+            }${saveReviewUi.title ? ` title="${escapeHtml(saveReviewUi.title)}"` : ""}><svg class="ea-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M3 2.5h8l2.5 2.5v8.5h-11v-11Zm2 0V6h5V2.5M5 13.5V9.5h6v4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg><span class="ea-btn-label">${escapeHtml(saveReviewUi.label)}</span></button>`
           : ""}
-          <button type="button" class="icon-btn with-label primary" data-edit-action="true" data-line-verify="${escapeHtml(id)}"${
+          <button type="button" class="icon-btn with-label primary ea-line-btn" data-edit-action="true" aria-label="Approve" data-line-verify="${escapeHtml(id)}"${
             lineDecision.ok ? "" : " data-force-disabled=\"true\""
           }${lineDecision.code ? ` data-block-code="${escapeHtml(lineDecision.code)}"` : ""}${
             lineDecision.reason ? ` title="${escapeHtml(lineDecision.reason)}"` : ""
-          }>Approve</button>
+          }><svg class="ea-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5.2 8.2l2 2 3.7-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="ea-btn-label">Approve</span></button>
           ${canCorrect
-            ? `<button type="button" class="icon-btn with-label" data-edit-action="true" id="btn-correct-${escapeHtml(id)}" data-source-correct="${escapeHtml(id)}" title="Edit the current working source before approval.">Correct source</button>`
-            : ""}`;
+            ? `<button type="button" class="icon-btn with-label ea-line-btn" data-edit-action="true" id="btn-correct-${escapeHtml(id)}" data-source-correct="${escapeHtml(id)}" title="Edit the current working source before approval." aria-label="Correct source"><svg class="ea-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M10.8 2.7l2.5 2.5-7.6 7.6-3.2.7.7-3.2 7.6-7.6Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg><span class="ea-btn-label">Correct source</span></button>`
+            : ""}
+          <button type="button" class="icon-btn with-label ea-line-btn ea-line-remove" data-edit-action="true" aria-label="Remove line" title="Remove this line from the composition" data-line-remove="${escapeHtml(id)}"><svg class="ea-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M3 4.5h10M6.5 4V2.8h3V4M4.5 4.5l.6 8.7h5.8l.6-8.7M6.8 7v4M9.2 7v4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="ea-btn-label">Remove line</span></button>`;
       return `<article class="line-card${hasBlocker ? " has-blocker" : hasError ? " has-error" : ""}${locked ? " is-verified" : ""}" data-line-id="${escapeHtml(id)}">
-        <details class="source-imported-details">
-          <summary>Source as imported</summary>
-          <div class="meta-grid source-imported-grid">
-            <div class="meta-item"><span class="meta-label">Ingredient</span><span class="meta-value">${escapeHtml(sourceFieldDisplay(row.raw_ingredient_name))}</span></div>
-            <div class="meta-item"><span class="meta-label">Botanical name</span><span class="meta-value">${scientific || "-"}</span></div>
-            <div class="meta-item"><span class="meta-label">Part used</span><span class="meta-value">${escapeHtml(sourceFieldDisplay(row.raw_part_used))}</span></div>
-            <div class="meta-item"><span class="meta-label">Quantity</span><span class="meta-value">${escapeHtml(qty || "-")}</span></div>
-          </div>
-        </details>
         ${
           resolved
             ? `<div class="line-resolution">Governed source resolution: ${joinHtmlParts([
@@ -2404,7 +2293,8 @@ function renderCompositionLegacy() {
         ${referenceBlock}
         <div class="line-notes-row">
           <label class="visually-hidden" for="${escapeHtml(notesId)}">Notes</label>
-          <textarea id="${escapeHtml(notesId)}" class="sasv-control" rows="2" data-edit-action="true" data-line-id="${escapeHtml(id)}" data-draft-key="reviewNotes" placeholder="Notes" aria-label="Notes"${lockedControlAttrs}>${escapeHtml(normalizeReviewNotesForDisplay(draft.reviewNotes || ""))}</textarea>
+          <textarea id="${escapeHtml(notesId)}" class="sasv-control" rows="2" data-edit-action="true" data-line-id="${escapeHtml(id)}" data-draft-key="reviewNotes" placeholder="Notes" aria-label="Notes"${lockedControlAttrs}>${escapeHtml(splitLineNotes(draft.reviewNotes).own)}</textarea>
+          ${lineHistoryHtml(draft.reviewNotes)}
           ${autosaveHtml(saveStatus, `line-save-${id}`)}
         </div>
         <div class="line-action-layout">
@@ -2435,6 +2325,12 @@ function compositionFilteredLines() {
   return filterCompositionLines(state.lines, state.issues, state.compositionView);
 }
 
+/** Composition review states in plain words. */
+function compositionReviewLabel(status) {
+  const key = safeText(status).toUpperCase() || "PENDING";
+  return { PENDING: "Pending", IN_REVIEW: "In review", VERIFIED: "Approved", REVIEW_REQUIRED: "Needs review" }[key] || key;
+}
+
 function compositionTableRowHtml(row) {
   const id = optionId(row.source_composition_line_id);
   const issues = issuesForLine(state.issues, id);
@@ -2445,15 +2341,16 @@ function compositionTableRowHtml(row) {
   const quantity = formatRawQuantityDisplay(row.raw_quantity_text, row.raw_unit_text) || "-";
   const attention = top
     ? chip(severityRank(top.severity) >= 2 ? "danger" : "warning", severityLabel(top.severity))
-    : chip("neutral", "Clear");
-  return `<tr class="composition-table-row${isVerifiedStatus(row.review_status) ? " is-verified" : ""}" data-line-id="${escapeHtml(id)}" tabindex="-1" aria-haspopup="dialog" aria-label="Open line ${escapeHtml(displayText(row.source_row_no))}: ${escapeHtml(ingredient)}">
+    : '<span class="visually-hidden">Clear</span>';
+  const tone = top && severityRank(top.severity) >= 2 ? "danger" : reviewStatusChipClass(row.review_status);
+  return `<tr class="composition-table-row${isVerifiedStatus(row.review_status) ? " is-verified" : ""}" data-tone="${escapeHtml(tone)}" data-line-id="${escapeHtml(id)}" tabindex="-1" aria-haspopup="dialog" aria-label="Open line ${escapeHtml(displayText(row.source_row_no))}: ${escapeHtml(ingredient)}">
     <td class="composition-col-line">${escapeHtml(displayText(row.source_row_no))}</td>
     <td class="composition-col-ingredient"><span class="line-ingredient">${escapeHtml(ingredient)}</span></td>
     <td class="composition-col-botanical">${scientific ? `<span class="line-scientific">${escapeHtml(scientific)}</span>` : "-"}</td>
-    <td class="composition-col-part">${escapeHtml(sourceFieldDisplay(row.raw_part_used))}</td>
-    <td class="composition-col-quantity">${escapeHtml(quantity)}</td>
-    <td class="composition-col-mapping">${chip(mapping.tone, mapping.label)}</td>
-    <td class="composition-col-review">${chip(reviewStatusChipClass(row.review_status), displayText(row.review_status, "PENDING"))}</td>
+    <td class="composition-col-part" data-label="Part used">${escapeHtml(sourceFieldDisplay(row.raw_part_used))}</td>
+    <td class="composition-col-quantity" data-label="Quantity">${escapeHtml(quantity)}</td>
+    <td class="composition-col-mapping" data-label="Mapping">${chip(mapping.tone, mapping.label)}</td>
+    <td class="composition-col-review">${chip(reviewStatusChipClass(row.review_status), compositionReviewLabel(row.review_status))}</td>
     <td class="composition-col-attention">${attention}</td>
   </tr>`;
 }
@@ -2489,105 +2386,43 @@ function focusCompositionRow(lineId, { scroll = true } = {}) {
   return active;
 }
 
-function newSourceReferenceRequestId() {
-  return globalThis.crypto.randomUUID();
-}
-
-function sourceReferenceLockLabel(reason) {
-  return ({
-    LINE_VERIFIED: "Verified. Reopen the line to correct it",
-    PORTAL_ENTRY_STARTED: "Portal entry started",
-    FORMULATION_APPROVED: "Formulation approved",
-  })[safeText(reason)] || safeText(reason).replaceAll("_", " ").toLowerCase() || "Unavailable";
-}
-
-function resetSourceReferenceBulkPreview() {
-  state.sourceReferenceBulk.loadGeneration += 1;
-  state.sourceReferenceBulk.loading = false;
-  state.sourceReferenceBulk.preview = null;
-  state.sourceReferenceBulk.productId = null;
-  state.sourceReferenceBulk.error = "";
-  state.sourceReferenceBulk.requestId = null;
-  state.sourceReferenceBulk.selected = new Set();
-  state.sourceReferenceBulk.showAll = false;
-  state.sourceReferenceBulk.message = "";
-}
-
-function refreshSourceReferencePreviewAfterLineChange() {
-  resetSourceReferenceBulkPreview();
-  if (state.selectedProductId) void ensureSourceReferencePreview({ force: true });
-}
-
-async function ensureSourceReferencePreview({ force = false, rerender = true } = {}) {
-  const bulk = state.sourceReferenceBulk;
-  const productId = Number(state.selectedProductId);
-  if (!productId || (bulk.loading && !force)) return bulk.preview;
-  if (!force && bulk.preview && Number(bulk.productId) === productId) return bulk.preview;
-  const generation = ++bulk.loadGeneration;
-  bulk.loading = true;
-  bulk.error = "";
-  if (rerender && state.tab === "composition") renderComposition({ preserveModal: true });
-  try {
-    const preview = await fetchSourceReferencePreview(productId);
-    if (generation !== bulk.loadGeneration || Number(state.selectedProductId) !== productId) return null;
-    bulk.preview = preview || null;
-    bulk.productId = productId;
-    bulk.requestId = newSourceReferenceRequestId();
-    bulk.selected = new Set();
-    bulk.showAll = false;
-    return bulk.preview;
-  } catch (err) {
-    if (generation !== bulk.loadGeneration) return null;
-    bulk.preview = null;
-    bulk.productId = productId;
-    bulk.error = err?.original?.hint || err?.message || "Source-reference preview is unavailable.";
-    return null;
-  } finally {
-    if (generation !== bulk.loadGeneration) return;
-    bulk.loading = false;
-    if (rerender && Number(state.selectedProductId) === productId && state.tab === "composition") {
-      renderComposition({ preserveModal: true });
-    }
-  }
-}
-
 function sourceReferenceToolbarHtml() {
-  const bulk = state.sourceReferenceBulk;
-  const preview = Number(bulk.productId) === Number(state.selectedProductId) ? bulk.preview : null;
-  const reason = bulk.loading
-    ? "Loading source-reference options…"
-    : bulk.error
-      ? bulk.error
-      : preview?.product_lock_reason
-        ? `Excluded: ${sourceReferenceLockLabel(preview.product_lock_reason)}`
-        : preview && preview.caller?.is_verifier !== true
-          ? "e-Aushadhi Automation Verifier permission is required."
-          : "";
-  const disabled = bulk.loading || !preview || Boolean(reason);
-  const prompt = bulk.inlinePrompt;
+  const reason = canWrite() ? "" : "e-Aushadhi Automation permission is required.";
   return `<div class="composition-reference-toolbar">
-    <button type="button" id="btnSetSourceReference" class="icon-btn with-label ea-btn ea-btn--soft"${disabled ? " disabled" : ""}${reason ? ` title="${escapeHtml(reason)}"` : ""}>Set source reference</button>
-    <span id="sourceReferenceInlinePrompt" class="muted-note"${prompt ? "" : " hidden"}>${prompt ? `${Number(prompt.count)} other lines have no reference. <button type="button" class="text-btn" data-source-reference-prompt>Apply this to them?</button>` : ""}</span>
+    <button type="button" id="btnSetSourceReference" class="icon-btn with-label ea-btn ea-btn--soft"${reason ? " disabled" : ""} aria-label="Set source reference" title="${escapeHtml(reason || "Set source reference")}"><svg class="ea-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M8 4C6.6 3 4.7 2.8 2.5 3v9.5c2.2-.2 4.1 0 5.5 1 1.4-1 3.3-1.2 5.5-1V3C11.3 2.8 9.4 3 8 4Zm0 0v9.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg><span class="ea-btn-label">Set source reference</span></button>
   </div>`;
+}
+
+// the wording most lines of this product already carry; the database accepts no other on a new line
+function usualSourceReference() {
+  const counts = new Map();
+  for (const line of state.lines) {
+    const wording = safeText(line.raw_reference_text);
+    if (wording) counts.set(wording, (counts.get(wording) || 0) + 1);
+  }
+  return [...counts].sort((x, y) => y[1] - x[1])[0]?.[0] || "";
 }
 
 function renderCompositionToolbarActions() {
   const host = $("compositionToolbarActions");
   if (host) host.innerHTML = sourceReferenceToolbarHtml();
-  const batchRunning = state.sourceReferenceBulk.applying === true || state.verifyReviewed.running === true;
+  const batchRunning = state.verifyReviewed.running === true;
   const approve = $("btnVerifyReviewedLines");
   if (approve) {
-    const allowed = canWrite() && !batchRunning;
+    const nothing = summarizeVerifyReviewedLines(state.lines, state.lineDrafts, state.issues).eligible.length === 0;
+    const allowed = canWrite() && !batchRunning && !nothing;
     const reason = !canWrite()
       ? "e-Aushadhi Automation permission is required."
       : batchRunning
         ? "An action is already in progress."
-        : "";
+        : nothing
+          ? "Nothing to approve yet: a line must be saved for review, with its source reference and portal selections, and have no open issue."
+          : "";
     approve.disabled = !allowed;
     approve.setAttribute("aria-disabled", allowed ? "false" : "true");
     approve.classList.toggle("ea-btn--primary", canWrite());
     approve.classList.toggle("ea-btn--secondary", !canWrite());
-    approve.title = reason;
+    approve.title = reason || "Approve reviewed lines";
     const hint = $("btnVerifyReviewedLinesHint");
     if (hint) {
       if (!allowed && reason) {
@@ -2608,330 +2443,20 @@ function renderCompositionToolbarActions() {
   }
 }
 
-function sourceReferenceKnownWordings(preview) {
-  return Array.isArray(preview?.known_wordings) ? preview.known_wordings : [];
-}
-
-function sourceReferenceLines(preview) {
-  return Array.isArray(preview?.lines) ? preview.lines : [];
-}
-
-function sourceReferenceCurrentTarget() {
-  return safeText(state.sourceReferenceBulk.target).replace(/\s+/g, " ").trim();
-}
-
-function sourceReferenceLineRelation(line, target) {
-  const current = safeText(line?.raw_reference_text).trim();
-  const wanted = safeText(target).trim();
-  if (!current) return "BLANK";
-  if (current === wanted) return "SAME";
-  // Mirror regulatory.normalize_controlled_term_alias: trim, collapse whitespace, lowercase.
-  const normalizeAlias = (value) => value.trim().replace(/\s+/g, " ").toLowerCase();
-  if (normalizeAlias(current) === normalizeAlias(wanted)) return "RESPELL";
-  return "DIFFERENT";
-}
-
-function sourceReferenceEligible(line, target, preview) {
-  if (line?.lock_reason) return { ok: false, reason: sourceReferenceLockLabel(line.lock_reason) };
-  const relation = sourceReferenceLineRelation(line, target);
-  if (relation === "DIFFERENT" && preview?.caller?.is_approver !== true) {
-    return { ok: false, reason: "Approver needed" };
-  }
-  return { ok: true, relation };
-}
-
-function sourceReferenceChosenLines() {
-  const bulk = state.sourceReferenceBulk;
-  const preview = bulk.preview;
-  const target = sourceReferenceCurrentTarget();
-  if (!preview || !target) return [];
-  return sourceReferenceLines(preview).filter((line) => {
-    const eligible = sourceReferenceEligible(line, target, preview);
-    if (!eligible.ok) return false;
-    if (bulk.scope === "SELECTED") return bulk.selected.has(String(line.source_composition_line_id));
-    return eligible.relation === "BLANK";
-  }).slice(0, Number(preview.max_lines) || 200);
-}
-
-function sourceReferenceChangingLines() {
-  const target = sourceReferenceCurrentTarget();
-  return sourceReferenceChosenLines().filter((line) => sourceReferenceLineRelation(line, target) !== "SAME");
-}
-
-function renewSourceReferenceRequestId() {
-  state.sourceReferenceBulk.requestId = newSourceReferenceRequestId();
-}
-
-function sourceReferenceApplyBlockReason() {
-  const bulk = state.sourceReferenceBulk;
-  if (bulk.applying) return "Applying source-reference changes.";
-  if (!sourceReferenceCurrentTarget()) return "Choose a wording to enable Apply.";
-  if (!sourceReferenceChangingLines().length) return "Select at least one line that will change.";
-  if (bulk.reason.trim().length < 10) return "Type a reason of at least 10 characters to enable Apply.";
-  return "";
-}
-
-function syncSourceReferenceBulkLiveUi() {
-  const bulk = state.sourceReferenceBulk;
-  const changing = sourceReferenceChangingLines();
-  const chosen = sourceReferenceChosenLines();
-  const count = $("sourceReferencePreviewTitle")?.parentElement?.querySelector("strong");
-  if (count) count.textContent = `${changing.length} lines will change${chosen.length > changing.length ? ` · ${chosen.length - changing.length} unchanged` : ""}`;
-  const apply = $("sourceReferenceApply");
-  if (apply) {
-    const blocked = sourceReferenceApplyBlockReason();
-    apply.disabled = Boolean(blocked);
-    apply.title = blocked;
-    apply.textContent = bulk.applying ? "Applying…" : `Apply ${changing.length} changes`;
-  }
-  const reasonCount = $("sourceReferenceReasonCount");
-  if (reasonCount) reasonCount.textContent = `${bulk.reason.length}/500`;
-  const reasonHint = $("sourceReferenceReasonHint");
-  if (reasonHint) {
-    reasonHint.hidden = bulk.reason.trim().length >= 10;
-    reasonHint.textContent = "Type a reason (at least 10 characters) to enable Apply";
-  }
-}
-
-function sourceReferenceProductKind() {
-  const categoryId = optionId(state.classification?.product_category_option_id || state.classificationDraft?.productCategoryOptionId);
-  const option = (state.classificationOptions?.PRODUCT_CATEGORY || []).find((item) => idsEqual(item.option_id || item.id, categoryId));
-  const text = safeText(option?.option_label || option?.label || option?.name || state.classification?.product_category_label).toLowerCase();
-  return text.includes("proprietary") ? "PROPRIETARY" : text.includes("classical") ? "CLASSICAL" : "OTHER";
-}
-
-function sourceReferenceDefaultTarget(preview) {
-  const used = sourceReferenceKnownWordings(preview)
-    .map((item, index) => ({ item, index, count: Number(item.product_line_count) || 0 }))
-    .filter((entry) => entry.count > 0)
-    .sort((a, b) => b.count - a.count || a.index - b.index);
-  return used[0]?.item?.raw_reference_text || "";
-}
-
-function renderSourceReferenceBulkLoading(message = "Loading source-reference options…") {
-  const dialog = $("sourceReferenceBulkDialog");
-  if (!dialog) return;
-  dialog.innerHTML = `<div class="sasv-modal__header"><div class="source-reference-bulk-heading"><h2 id="sourceReferenceBulkTitle" class="sasv-modal__title">Set source reference</h2><p class="muted-note">Choose a governed source wording and preview every affected line.</p></div><button type="button" id="sourceReferenceBulkClose" class="sasv-modal__close icon-btn ea-btn ea-btn--icon ea-btn--quiet" aria-label="Close">&times;</button></div><div class="sasv-modal__body"><p id="sourceReferenceBulkLoading" role="status" aria-live="polite">${escapeHtml(message)}</p></div><div class="sasv-modal__footer"><button type="button" id="sourceReferenceBulkCancel" class="icon-btn with-label ea-btn ea-btn--secondary">Cancel</button><button type="button" class="icon-btn with-label primary ea-btn ea-btn--primary" disabled>Apply</button></div>`;
-  $("sourceReferenceBulkClose")?.addEventListener("click", () => void requestCloseSourceReferenceBulkDialog());
-  $("sourceReferenceBulkCancel")?.addEventListener("click", () => void requestCloseSourceReferenceBulkDialog());
-}
-
-function renderSourceReferenceBulkDialog() {
-  const bulk = state.sourceReferenceBulk;
-  const preview = bulk.preview;
-  const dialog = $("sourceReferenceBulkDialog");
-  if (!dialog || !preview) return;
-  const target = sourceReferenceCurrentTarget();
-  const known = sourceReferenceKnownWordings(preview);
-  const lines = sourceReferenceLines(preview);
-  const chosen = sourceReferenceChosenLines();
-  const changing = sourceReferenceChangingLines();
-  const reason = bulk.reason;
-  const applyBlocked = sourceReferenceApplyBlockReason();
-  const allRows = lines.map((line) => {
-    const id = String(line.source_composition_line_id);
-    const relation = target ? sourceReferenceLineRelation(line, target) : "BLANK";
-    const eligibility = target ? sourceReferenceEligible(line, target, preview) : { ok: false, reason: "Choose a wording" };
-    const selected = chosen.some((item) => String(item.source_composition_line_id) === id);
-    const canTick = bulk.scope === "SELECTED" && eligibility.ok;
-    const outcome = !eligibility.ok
-      ? `Excluded: ${eligibility.reason}`
-      : selected
-        ? relation === "SAME" ? "Unchanged" : relation === "DIFFERENT" ? "Replace different wording" : relation === "RESPELL" ? "Update spelling" : "Fill blank"
-        : relation === "DIFFERENT" ? "Excluded: select this line explicitly" : "Not selected";
-    return `<li class="source-reference-preview-row" data-source-reference-line-id="${escapeHtml(id)}">
-      <span class="source-reference-preview-check">${bulk.scope === "SELECTED" ? `<input type="checkbox" data-source-reference-select="${escapeHtml(id)}"${bulk.selected.has(id) ? " checked" : ""}${canTick ? "" : " disabled"} aria-label="Select line ${escapeHtml(displayText(line.source_row_no))}">` : '<span aria-hidden="true"></span>'}</span>
-      <span class="source-reference-preview-main"><strong>Line ${escapeHtml(displayText(line.source_row_no))} · ${escapeHtml(sourceFieldDisplay(line.raw_ingredient_name))}</strong><span>${escapeHtml(line.raw_reference_text || "No source reference recorded")}</span></span>
-      <span class="source-reference-preview-outcome${!eligibility.ok ? " is-excluded" : ""}">${escapeHtml(outcome)}${sourceReferenceProductKind() === "PROPRIETARY" && bulk.scope === "SELECTED" && relation === "BLANK" ? ` <button type="button" class="text-btn ea-btn ea-btn--sm ea-btn--quiet" data-source-reference-previous="${escapeHtml(id)}">Same as previous line</button>` : ""}</span>
-    </li>`;
+function openReferenceWindow(trigger, focusLineId = null) {
+  return openLineReferenceWindow({
+    productId: state.selectedProductId,
+    focusLineId,
+    trigger,
+    canAddRecord: state.myRoles?.is_approver === true,
+    beforeApply: () => flushAllLineAutosaves(),
+    onApplied: async (result) => {
+      productReferences.productId = null;
+      const openLine = state.compositionModalLineId;
+      await reloadSelected({ preserveDrafts: false, restoreComposition: true, focusLineId: openLine });
+      showToast(`${Number(result?.applied_count) || 0} lines updated. They need saving for review again.`, "success");
+    },
   });
-  const visibleRows = bulk.showAll ? allRows : allRows.slice(0, 50);
-  const newDisabled = preview.caller?.is_approver !== true;
-  dialog.innerHTML = `<div class="sasv-modal__header"><div class="source-reference-bulk-heading"><h2 id="sourceReferenceBulkTitle" class="sasv-modal__title">Set source reference</h2><p class="muted-note">Choose a governed source wording and preview every affected line.</p></div><button type="button" id="sourceReferenceBulkClose" class="sasv-modal__close icon-btn ea-btn ea-btn--icon ea-btn--quiet" aria-label="Close"${bulk.applying ? " disabled" : ""}>&times;</button></div>
-    <div class="sasv-modal__body source-reference-bulk-body">
-      <div class="form-field"><label for="sourceReferenceWording">Reference wording</label><select id="sourceReferenceWording" class="sasv-control"><option value="">Select a known wording</option>${known.map((item) => `<option value="${escapeHtml(item.raw_reference_text)}"${!bulk.allowNew && item.raw_reference_text === bulk.target ? " selected" : ""}>${escapeHtml(item.raw_reference_text)} (used on ${Number(item.product_line_count) || 0} lines)</option>`).join("")}<option value="__NEW__"${bulk.allowNew ? " selected" : ""}${newDisabled ? " disabled" : ""}>Enter a new wording</option></select>${newDisabled ? '<span class="muted-note">Approver needed to enter a new wording.</span>' : ""}</div>
-      ${bulk.allowNew ? `<div class="form-field"><label for="sourceReferenceNewWording">New wording</label><input id="sourceReferenceNewWording" class="sasv-control" maxlength="300" value="${escapeHtml(bulk.target)}"><span class="muted-note">New wording may require mapping in the Reference Dictionary.</span></div>` : ""}
-      <fieldset class="source-reference-scope"><legend>Apply to</legend><label><input type="radio" name="sourceReferenceScope" value="BLANK"${bulk.scope === "BLANK" ? " checked" : ""}> All unlocked lines with no reference (${lines.filter((line) => !line.lock_reason && !safeText(line.raw_reference_text)).length})</label><label><input type="radio" name="sourceReferenceScope" value="SELECTED"${bulk.scope === "SELECTED" ? " checked" : ""}> Selected lines</label>${sourceReferenceProductKind() === "CLASSICAL" ? '<span class="muted-note">Lines in this product normally share one source reference.</span>' : ""}</fieldset>
-      <section aria-labelledby="sourceReferencePreviewTitle"><div class="source-reference-preview-heading"><h3 id="sourceReferencePreviewTitle">Preview</h3><strong>${changing.length} lines will change${chosen.length > changing.length ? ` · ${chosen.length - changing.length} unchanged` : ""}</strong></div><ul id="sourceReferencePreview" class="source-reference-preview-list">${visibleRows.join("")}</ul>${allRows.length > 50 && !bulk.showAll ? '<button type="button" id="sourceReferenceViewAll" class="text-btn ea-btn ea-btn--sm ea-btn--quiet">View all</button>' : ""}</section>
-      <div class="form-field"><label for="sourceReferenceReason">Reason</label><textarea id="sourceReferenceReason" class="sasv-control" rows="2" minlength="10" maxlength="500" placeholder="Required, 10–500 characters">${escapeHtml(reason)}</textarea><div class="source-reference-reason-meta"><span id="sourceReferenceReasonHint" class="muted-note"${reason.trim().length >= 10 ? " hidden" : ""}>Type a reason (at least 10 characters) to enable Apply</span><span id="sourceReferenceReasonCount" class="muted-note">${reason.length}/500</span></div><span class="muted-note">Updated lines return to Pending and must be saved for review again.</span></div>
-      <div id="sourceReferenceBulkMessage" class="ea-callout" role="status" aria-live="polite"${bulk.message ? "" : " hidden"}>${escapeHtml(bulk.message)}</div>
-    </div><div class="sasv-modal__footer"><button type="button" id="sourceReferenceBulkCancel" class="icon-btn with-label ea-btn ea-btn--secondary"${bulk.applying ? " disabled" : ""}>Cancel</button><button type="button" id="sourceReferenceApply" class="icon-btn with-label primary ea-btn ea-btn--primary"${applyBlocked ? ` disabled title="${escapeHtml(applyBlocked)}"` : ""}>${bulk.applying ? "Applying…" : `Apply ${changing.length} changes`}</button></div>`;
-  $("sourceReferenceBulkClose").addEventListener("click", () => void requestCloseSourceReferenceBulkDialog());
-  $("sourceReferenceBulkCancel").addEventListener("click", () => void requestCloseSourceReferenceBulkDialog());
-  $("sourceReferenceWording").addEventListener("change", handleSourceReferenceWordingChange);
-  $("sourceReferenceNewWording")?.addEventListener("input", (event) => { bulk.target = event.target.value; renewSourceReferenceRequestId(); syncSourceReferenceBulkLiveUi(); });
-  dialog.querySelectorAll('input[name="sourceReferenceScope"]').forEach((input) => input.addEventListener("change", (event) => { bulk.scope = event.target.value; renewSourceReferenceRequestId(); renderSourceReferenceBulkDialog(); }));
-  dialog.querySelectorAll("[data-source-reference-select]").forEach((input) => input.addEventListener("change", (event) => { const id = event.target.dataset.sourceReferenceSelect; if (event.target.checked) bulk.selected.add(id); else bulk.selected.delete(id); renewSourceReferenceRequestId(); renderSourceReferenceBulkDialog(); }));
-  dialog.querySelectorAll("[data-source-reference-previous]").forEach((button) => button.addEventListener("click", () => {
-    const line = lines.find((item) => String(item.source_composition_line_id) === button.dataset.sourceReferencePrevious);
-    const previous = lines.slice(0, Math.max(0, lines.indexOf(line))).reverse().find((item) => safeText(item.raw_reference_text));
-    if (!previous) { bulk.message = "No previous line has a source reference."; renderSourceReferenceBulkDialog(); return; }
-    bulk.allowNew = !known.some((item) => safeText(item.raw_reference_text).toLowerCase() === safeText(previous.raw_reference_text).toLowerCase());
-    if (bulk.allowNew && preview.caller?.is_approver !== true) { bulk.message = "Approver needed to use the previous line's new wording."; renderSourceReferenceBulkDialog(); return; }
-    bulk.target = previous.raw_reference_text;
-    bulk.selected.add(button.dataset.sourceReferencePrevious);
-    bulk.message = "";
-    renewSourceReferenceRequestId();
-    renderSourceReferenceBulkDialog();
-  }));
-  $("sourceReferenceViewAll")?.addEventListener("click", () => { bulk.showAll = true; renderSourceReferenceBulkDialog(); });
-  $("sourceReferenceReason").addEventListener("input", (event) => { bulk.reason = event.target.value; renewSourceReferenceRequestId(); syncSourceReferenceBulkLiveUi(); });
-  $("sourceReferenceApply").addEventListener("click", () => void applySourceReferenceBulk());
-}
-
-function handleSourceReferenceWordingChange(event) {
-  const bulk = state.sourceReferenceBulk;
-  bulk.allowNew = event.target.value === "__NEW__";
-  bulk.target = bulk.allowNew ? "" : event.target.value;
-  bulk.selected = new Set();
-  renewSourceReferenceRequestId();
-  renderSourceReferenceBulkDialog();
-  (bulk.allowNew ? $("sourceReferenceNewWording") : $("sourceReferenceReason"))?.focus();
-}
-
-function closeSourceReferenceBulkDialog() {
-  const backdrop = $("sourceReferenceBulkBackdrop");
-  if (!backdrop) return;
-  document.removeEventListener("keydown", sourceReferenceBulkKeydown, true);
-  backdrop.remove();
-  $("btnSetSourceReference")?.focus();
-}
-
-function sourceReferenceBulkIsDirty() {
-  return Boolean(state.sourceReferenceBulk.reason.trim() || state.sourceReferenceBulk.selected.size);
-}
-
-async function requestCloseSourceReferenceBulkDialog({ force = false } = {}) {
-  if (state.sourceReferenceBulk.applying) return false;
-  if (!force && sourceReferenceBulkIsDirty()) {
-    const discard = await openQcConfirm({
-      title: "Discard this source-reference change?",
-      message: "Your reason and selected lines will be discarded.",
-      okLabel: "Discard",
-      cancelLabel: "Keep editing",
-      returnFocus: $("sourceReferenceBulkDialog"),
-      idPrefix: "sourceReferenceDiscard",
-      cancelClassName: "icon-btn with-label ea-btn ea-btn--secondary",
-      okClassName: "icon-btn with-label ea-btn ea-btn--danger",
-    });
-    if (!discard) return false;
-  }
-  closeSourceReferenceBulkDialog();
-  return true;
-}
-
-function sourceReferenceBulkKeydown(event) {
-  if ($("sourceReferenceDiscardBackdrop") || openQcConfirm.showing === true) return;
-  if (event.key === "Escape") {
-    event.preventDefault();
-    event.stopPropagation();
-    event.stopImmediatePropagation();
-    void requestCloseSourceReferenceBulkDialog();
-    return;
-  }
-  trapModalTab(event, "sourceReferenceBulkDialog");
-}
-
-async function openSourceReferenceBulkDialog({ target = null, scope = null } = {}) {
-  if ($("sourceReferenceBulkBackdrop")) return;
-  const bulk = state.sourceReferenceBulk;
-  bulk.scope = scope || (sourceReferenceProductKind() === "PROPRIETARY" ? "SELECTED" : "BLANK");
-  bulk.selected = new Set();
-  bulk.showAll = false;
-  bulk.reason = "";
-  bulk.message = "";
-  bulk.allowNew = false;
-  bulk.target = target || "";
-  const backdrop = document.createElement("div");
-  backdrop.id = "sourceReferenceBulkBackdrop";
-  backdrop.className = "sasv-modal-backdrop";
-  backdrop.innerHTML = '<div id="sourceReferenceBulkDialog" class="sasv-modal sasv-modal--lg" role="dialog" aria-modal="true" aria-labelledby="sourceReferenceBulkTitle" tabindex="-1"></div>';
-  document.body.append(backdrop);
-  backdrop.addEventListener("click", (event) => { if (event.target === backdrop) void requestCloseSourceReferenceBulkDialog({ backdrop: true }); });
-  document.addEventListener("keydown", sourceReferenceBulkKeydown, true);
-  renderSourceReferenceBulkLoading();
-  $("sourceReferenceBulkDialog")?.focus();
-  const preview = await ensureSourceReferencePreview({ force: true, rerender: false });
-  if (!$("sourceReferenceBulkDialog")) return;
-  renderCompositionToolbarActions();
-  if (!preview) {
-    renderSourceReferenceBulkLoading(bulk.error || "Source-reference preview is unavailable.");
-    return;
-  }
-  if (preview.product_lock_reason || preview.caller?.is_verifier !== true) {
-    renderSourceReferenceBulkLoading(preview.product_lock_reason ? sourceReferenceLockLabel(preview.product_lock_reason) : "e-Aushadhi Automation Verifier permission is required.");
-    return;
-  }
-  bulk.target = target || sourceReferenceDefaultTarget(preview);
-  bulk.allowNew = Boolean(target) && !sourceReferenceKnownWordings(preview).some((item) => safeText(item.raw_reference_text).toLowerCase() === safeText(target).toLowerCase());
-  bulk.requestId = newSourceReferenceRequestId();
-  renderSourceReferenceBulkDialog();
-  $("sourceReferenceBulkDialog")?.focus();
-}
-
-function sourceReferenceErrorInfo(err) {
-  const original = err?.original || err || {};
-  return { sqlstate: safeText(original.code || err?.code), code: safeText(original.message), hint: safeText(original.hint), details: safeText(original.details) };
-}
-
-async function rebuildSourceReferencePreview(message) {
-  await ensureSourceReferencePreview({ force: true, rerender: false });
-  renderCompositionToolbarActions();
-  state.sourceReferenceBulk.message = message;
-  if ($("sourceReferenceBulkDialog")) renderSourceReferenceBulkDialog();
-}
-
-async function applySourceReferenceBulk() {
-  const bulk = state.sourceReferenceBulk;
-  const preview = bulk.preview;
-  const target = sourceReferenceCurrentTarget();
-  const reason = safeText(bulk.reason).trim();
-  const selected = sourceReferenceChosenLines();
-  if (!preview || !target || reason.length < 10 || reason.length > 500 || !sourceReferenceChangingLines().length || selected.length > 200 || bulk.applying) return;
-  const payload = selected.map((line) => ({
-    source_composition_line_id: Number(line.source_composition_line_id),
-    expected_row_version: Number(line.row_version),
-    expected_raw_reference_text: line.raw_reference_text == null ? null : String(line.raw_reference_text),
-    confirm_replace_different: sourceReferenceLineRelation(line, target) === "DIFFERENT",
-  }));
-  bulk.applying = true;
-  renderCompositionToolbarActions();
-  renderSourceReferenceBulkDialog();
-  try {
-    const result = await setSourceReferenceBulk({ productId: preview.product_id, requestId: bulk.requestId, referenceText: target, allowNewWording: bulk.allowNew, reason, lines: payload });
-    if (!result) throw new Error("No source-reference result was returned.");
-    const affected = new Set((result.lines || []).map((line) => String(line.source_composition_line_id)));
-    state.lines = state.lines.map((line) => {
-      const updated = (result.lines || []).find((item) => idsEqual(item.source_composition_line_id, line.source_composition_line_id));
-      return updated ? { ...line, raw_reference_text: updated.raw_reference_text, review_status: updated.review_status, row_version: updated.row_version, reviewed_by: null, reviewed_at: null } : line;
-    });
-    const openLine = state.compositionModalLineId && affected.has(String(state.compositionModalLineId)) ? state.compositionModalLineId : null;
-    await reloadSelected({ preserveDrafts: false, restoreComposition: true, focusLineId: openLine });
-    closeSourceReferenceBulkDialog();
-    const blankRemaining = sourceReferenceLines(preview).filter((line) => !line.lock_reason && !safeText(line.raw_reference_text) && !affected.has(String(line.source_composition_line_id))).length;
-    bulk.inlinePrompt = Number(result.applied_count) === 1 && blankRemaining > 0 ? { count: blankRemaining, target: result.raw_reference_text || target } : null;
-    refreshSourceReferencePreviewAfterLineChange();
-    setStatus(`${Number(result.applied_count) || 0} lines updated. Updated lines are Pending and must be saved for review again.`, "success");
-  } catch (err) {
-    const info = sourceReferenceErrorInfo(err);
-    const rebuild = ["LINE_NOT_IN_PRODUCT", "DIFFERENT_REFERENCE_NOT_CONFIRMED", "REQUEST_ID_REUSE_MISMATCH", "SOURCE_CHANGED_SINCE_PREVIEW", "LINE_VERIFIED"].includes(info.code) || info.sqlstate === "40001";
-    if (rebuild) {
-      bulk.requestId = null;
-      await rebuildSourceReferencePreview(info.code === "SOURCE_CHANGED_SINCE_PREVIEW" || info.sqlstate === "40001" ? "Preview is out of date. It has been rebuilt." : (info.hint || "The preview changed and has been rebuilt."));
-    } else {
-      const disable = (info.sqlstate === "42501" && info.code !== "APPROVER_ROLE_REQUIRED") || ["PORTAL_ENTRY_STARTED", "FORMULATION_APPROVED"].includes(info.code);
-      bulk.message = info.code === "APPROVER_ROLE_REQUIRED" ? `Ask an Approver. ${info.hint || info.details}`.trim() : (info.hint || (["REASON_REQUIRED", "BLANK_REFERENCE_NOT_ALLOWED", "WORDING_TOO_LONG", "WORDING_NOT_KNOWN", "LINE_COUNT_INVALID"].includes(info.code) ? info.code.replaceAll("_", " ").toLowerCase() : "Could not set the source reference."));
-      if (disable) {
-        await ensureSourceReferencePreview({ force: true });
-        closeSourceReferenceBulkDialog();
-        setStatus(info.hint || "Source-reference editing is unavailable.", "error");
-      }
-    }
-  } finally {
-    bulk.applying = false;
-    renderCompositionToolbarActions();
-    if ($("sourceReferenceBulkDialog")) renderSourceReferenceBulkDialog();
-  }
 }
 
 function renderComposition({ resetChunk = false, preserveModal = true } = {}) {
@@ -2953,12 +2478,10 @@ function renderComposition({ resetChunk = false, preserveModal = true } = {}) {
   if (!filtered.length) {
     if (!state.lines.length) {
       host.innerHTML = `${execution}<div class="section-card empty-state">No composition lines returned for this product.</div>`;
-      if (Number(state.sourceReferenceBulk.productId) !== Number(state.selectedProductId) && !state.sourceReferenceBulk.loading) void ensureSourceReferencePreview();
       return;
     }
     host.innerHTML = `${execution}<div class="section-card empty-state"><p>No ingredient lines match the current composition filters.</p><button type="button" class="icon-btn with-label ea-btn ea-btn--quiet" id="btnClearCompositionFilters">Clear filters</button></div>`;
     if (modalLineId) refreshCompositionLineModal(modalLineId);
-    if (Number(state.sourceReferenceBulk.productId) !== Number(state.selectedProductId) && !state.sourceReferenceBulk.loading) void ensureSourceReferencePreview();
     return;
   }
   if (!state.compositionView.renderedCount) {
@@ -2978,7 +2501,14 @@ function renderComposition({ resetChunk = false, preserveModal = true } = {}) {
   }
   applyCompositionRowRoving();
   if (modalLineId) refreshCompositionLineModal(modalLineId);
-  if (Number(state.sourceReferenceBulk.productId) !== Number(state.selectedProductId) && !state.sourceReferenceBulk.loading) void ensureSourceReferencePreview();
+  requestAnimationFrame(fillCompositionCards);
+}
+
+/** A tall or wide screen may not scroll after one step, so keep adding until it does (or all lines are shown). */
+function fillCompositionCards() {
+  const scroll = $("compositionTableScroll");
+  if (!scroll || !scroll.clientHeight || scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight > 240) return;
+  appendCompositionChunk();
 }
 
 function appendCompositionChunk() {
@@ -3497,58 +3027,320 @@ function renderSourceCorrectBody() {
   const host = $("sourceCorrectBody");
   const draft = state.sourceCorrect.draft;
   if (!host || !draft) return;
+  // some lines hold the quantity only as text ("2.941 mL"); show its number without counting it as a change
   const numericDisplay =
     draft.raw_quantity_value == null || draft.raw_quantity_value === ""
-      ? ""
+      ? String(draft.raw_quantity_text || "").match(/^\s*(\d+(?:\.\d+)?)/)?.[1] || ""
       : String(draft.raw_quantity_value);
+  const star = '<span class="ea-req" aria-hidden="true">*</span>';
+  const attr = (value) => escapeHtml(value == null ? "" : value);
   host.innerHTML = `
-    <p id="sourceCorrectIntro" class="ea-callout">These values are the current working source. The original imported row remains retained for provenance. After line/formulation approval, corrections require versioning.</p>
-    <section class="ea-form-group" aria-labelledby="srcIdentityTitle">
-      <h3 id="srcIdentityTitle" class="section-title">Source identity</h3>
-      <div class="ea-identity-grid">
-        <div class="form-field">
-          <label for="srcCorrectIngredient">Ingredient name</label>
-          <input id="srcCorrectIngredient" class="sasv-control" type="text" data-edit-action="true" value="${escapeHtml(draft.raw_ingredient_name)}" required />
-        </div>
-        <div class="form-field">
-          <label for="srcCorrectScientific">Scientific name</label>
-          <input id="srcCorrectScientific" class="sasv-control" type="text" data-edit-action="true" value="${escapeHtml(draft.raw_scientific_name)}" />
-        </div>
-        <div class="form-field ea-span-2">
-          <label for="srcCorrectPart">Part Used / source wording</label>
-          <input id="srcCorrectPart" class="sasv-control" type="text" data-edit-action="true" value="${escapeHtml(draft.raw_part_used)}" />
-          <p class="muted-note">Source wording only. This is not the portal Part Used list.</p>
-        </div>
-      </div>
-    </section>
-    <section class="ea-form-group" aria-labelledby="srcQtyTitle">
-      <h3 id="srcQtyTitle" class="section-title">Quantity</h3>
-      <div class="ea-quantity-grid">
-        <div class="form-field">
-          <label for="srcCorrectQtyText">Quantity text</label>
-          <input id="srcCorrectQtyText" class="sasv-control" type="text" data-edit-action="true" value="${escapeHtml(draft.raw_quantity_text)}" />
-        </div>
-        <div class="form-field">
-          <label for="srcCorrectQtyNum">Numeric quantity</label>
-          <input id="srcCorrectQtyNum" class="sasv-control" type="text" inputmode="decimal" data-edit-action="true" value="${escapeHtml(numericDisplay)}" />
-        </div>
-        <div class="form-field">
-          <label for="srcCorrectUnit">Unit</label>
-          <input id="srcCorrectUnit" class="sasv-control" type="text" data-edit-action="true" value="${escapeHtml(draft.raw_unit_text)}" />
-        </div>
-      </div>
-      <p class="muted-note">Quantity text preserves licensed/source wording. Numeric quantity is only used where applicable. No unit conversion is performed.</p>
-    </section>
-    <section class="ea-form-group" aria-labelledby="srcCorrectionTitle">
-      <h3 id="srcCorrectionTitle" class="section-title">Correction</h3>
-      <div class="form-field">
-        <label for="srcCorrectReason">Correction reason</label>
-        <textarea id="srcCorrectReason" class="sasv-control" rows="4" data-edit-action="true" required>${escapeHtml(draft.correction_reason || "")}</textarea>
-      </div>
-    </section>
+    <div class="ea-line-form">
+      <div class="form-field ea-span-2"><label for="srcCorrectIngredient">Ingredient name ${star}</label><input id="srcCorrectIngredient" class="sasv-control" type="text" autocomplete="off" data-edit-action="true" value="${attr(draft.raw_ingredient_name)}" required /></div>
+      <div class="form-field ea-span-2"><label for="srcCorrectScientific">Scientific name</label><input id="srcCorrectScientific" class="sasv-control" type="text" data-edit-action="true" value="${attr(draft.raw_scientific_name)}" /></div>
+      <div class="form-field ea-span-2"><label for="srcCorrectPart">Part used</label><select id="srcCorrectPart" class="sasv-control" data-edit-action="true"></select></div>
+      <div class="form-field"><label for="srcCorrectQtyNum">Quantity</label><input id="srcCorrectQtyNum" class="sasv-control" type="text" inputmode="decimal" data-edit-action="true" value="${attr(numericDisplay)}" /></div>
+      <div class="form-field"><label for="srcCorrectUnit">UoM</label><select id="srcCorrectUnit" class="sasv-control" data-edit-action="true"></select></div>
+      <div class="form-field ea-span-2"><label for="srcCorrectReason">Correction reason ${star}</label><textarea id="srcCorrectReason" class="sasv-control" rows="3" data-edit-action="true" required>${attr(draft.correction_reason || "")}</textarea></div>
+      <input id="srcCorrectQtyText" type="hidden" value="${attr(draft.raw_quantity_text)}" />
+    </div>
     ${renderSourceCorrectPreview()}`;
+  enhanceSourceCorrectForm(draft);
   syncSourceCorrectConfirm();
   applyPermissionUi();
+}
+
+const DEFAULT_CORRECTION_REASON = "Corrected after checking against the licensed record.";
+
+/** Part and UoM choices, and ingredient suggestions that bring the scientific name with them. */
+function enhanceSourceCorrectForm(draft) {
+  const part = $("srcCorrectPart");
+  const unit = $("srcCorrectUnit");
+  const name = $("srcCorrectIngredient");
+  if (!part || !unit || !name) return;
+  const portalParts = (state.catalogs.portalOptions.PART_USED || []).map((o) => safeText(o.label || o.option_label)).filter(Boolean);
+  let byName = new Map();
+  const names = [];
+  const withCurrent = (values, current) => (current && !values.includes(current) ? [current, ...values] : values);
+  const fillLists = () => {
+    const item = byName.get(nameKey(name.value));
+    const currentPart = safeText(state.sourceCorrect.draft?.raw_part_used);
+    const currentUnit = safeText(state.sourceCorrect.draft?.raw_unit_text);
+    fillLineSelect(part, withCurrent(item?.parts?.length ? item.parts : portalParts, currentPart), currentPart, "Choose");
+    const same = UNIT_CHOICES.find((code) => code.toLowerCase() === currentUnit.toLowerCase());
+    fillLineSelect(unit, same ? UNIT_CHOICES : withCurrent(UNIT_CHOICES, currentUnit), same || currentUnit, "Choose");
+  };
+  fillLists();
+  searchableSelect(part);
+  searchableSelect(unit);
+  void loadUnitChoices().then(() => { if (unit.isConnected) fillLists(); });
+  void loadIngredientCatalog().then((catalog) => {
+    if (!name.isConnected) return;
+    byName = catalog.byName;
+    names.push(...[...byName.values()].map((item) => item.name).sort((a, b) => a.localeCompare(b)));
+    fillLists();
+  });
+  name.addEventListener("input", () => {
+    const item = byName.get(nameKey(name.value));
+    if (item?.scientific_name) {
+      $("srcCorrectScientific").value = item.scientific_name;
+      patchSourceCorrectDraft("raw_scientific_name", item.scientific_name);
+    }
+    fillLists();
+  });
+  // added after the dialog has taken focus, so it opens without a list showing
+  requestAnimationFrame(() => requestAnimationFrame(() => { if (name.isConnected) suggestInput(name, names); }));
+}
+
+/** Small form dialog used to add or remove a composition line. Server refusals are shown inside it. */
+function openLineDialog({ title, bodyHtml, okLabel, trigger, onSubmit }) {
+  if ($("lineEditBackdrop")) return;
+  const backdrop = document.createElement("div");
+  backdrop.id = "lineEditBackdrop";
+  backdrop.className = "sasv-modal-backdrop ea-source-resolve";
+  backdrop.innerHTML = `
+    <form id="lineEditDialog" class="sasv-modal" role="dialog" aria-modal="true" aria-labelledby="lineEditTitle" novalidate>
+      <div class="sasv-modal__header">
+        <h2 id="lineEditTitle" class="sasv-modal__title">${escapeHtml(title)}</h2>
+        <button type="button" class="sasv-modal__close" data-line-dialog-cancel aria-label="Cancel">&times;</button>
+      </div>
+      <div class="sasv-modal__body">${bodyHtml}<p id="lineEditError" class="ea-line-error" role="alert" hidden></p></div>
+      <div class="sasv-modal__footer">
+        <button type="button" class="icon-btn with-label" data-line-dialog-cancel>Cancel</button>
+        <button type="submit" id="lineEditConfirm" class="icon-btn with-label primary">${escapeHtml(okLabel)}</button>
+      </div>
+    </form>`;
+  document.body.appendChild(backdrop);
+  const form = $("lineEditDialog");
+  const close = () => {
+    backdrop.remove();
+    if (trigger?.isConnected) trigger.focus();
+  };
+  const showError = (text) => {
+    const host = $("lineEditError");
+    if (!host) return;
+    host.textContent = text;
+    host.hidden = !text;
+  };
+  form.querySelectorAll("[data-line-dialog-cancel]").forEach((el) => el.addEventListener("click", close));
+  form.addEventListener("keydown", (event) => {
+    event.stopPropagation();
+    if (event.key === "Escape") close();
+    else trapModalTab(event, "lineEditDialog");
+  });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (state.busy || !canWrite()) return;
+    showError("");
+    state.busy = true;
+    $("lineEditConfirm").disabled = true;
+    try {
+      await onSubmit({ form, close, showError });
+    } catch (err) {
+      console.error("[eaushadhi] composition line change failed", err);
+      const text = String(err?.original?.message || "").replace(/^[A-Z_]+: /, "");
+      if (err instanceof EaushadhiRpcError && err.kind === ERROR_KIND.STALE) {
+        await handleStale(err);
+        showError("Someone else changed this first. The latest version was reloaded; check it and try again.");
+      } else {
+        showError(text || userMessageForError(err));
+      }
+    } finally {
+      state.busy = false;
+      if ($("lineEditConfirm")) $("lineEditConfirm").disabled = false;
+      applyPermissionUi();
+    }
+  });
+  form.querySelector("input, textarea")?.focus();
+}
+
+/** The inventory unit master; this short list is used only if it cannot be read. */
+let UNIT_CHOICES = ["g", "mg", "mL", "Nos", "%"];
+let unitMasterLoaded = false;
+
+async function loadUnitChoices() {
+  if (unitMasterLoaded) return;
+  try {
+    const codes = await fetchInventoryUnitCodes();
+    if (codes.length) UNIT_CHOICES = codes;
+    unitMasterLoaded = true;
+  } catch (err) {
+    console.warn("[eaushadhi] unit master unavailable", err);
+  }
+}
+let ingredientCatalog = null;
+
+const nameKey = (value) => safeText(value).toLowerCase();
+
+/** Ingredient suggestions: the database catalogue when available, else this product's lines plus identity search. */
+async function loadIngredientCatalog() {
+  if (ingredientCatalog) return { byName: ingredientCatalog, full: true };
+  const byName = new Map();
+  try {
+    for (const item of await fetchIngredientCatalog()) {
+      if (item?.name) byName.set(nameKey(item.name), item);
+    }
+    ingredientCatalog = byName;
+    return { byName, full: true };
+  } catch (err) {
+    console.warn("[eaushadhi] ingredient catalogue unavailable; using this product's lines", err);
+    for (const line of state.lines) {
+      const name = safeText(line.raw_ingredient_name);
+      if (!name) continue;
+      const item = byName.get(nameKey(name)) || { name, scientific_name: safeText(line.raw_scientific_name), parts: [], units: [] };
+      for (const [list, value] of [[item.parts, safeText(line.raw_part_used)], [item.units, safeText(line.raw_unit_text).toLowerCase()]]) {
+        if (value && !list.includes(value)) list.push(value);
+      }
+      byName.set(nameKey(name), item);
+    }
+    return { byName, full: false };
+  }
+}
+
+/** The wording most of this product's lines already use. */
+function fillLineSelect(select, values, chosen, blank) {
+  select.innerHTML = [`<option value="">${blank}</option>`, ...values.map((value) => `<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`)].join("");
+  select.value = chosen && values.includes(chosen) ? chosen : "";
+  // the type-to-select box follows its list's enabled state
+  select.disabled = true;
+  select.disabled = false;
+}
+
+function openAddLine(trigger) {
+  if (!state.selectedProductId || $("lineEditBackdrop")) return;
+  const text = (id, name, label, extra = "", attrs = "") =>
+    `<div class="form-field ${extra}"><label for="${id}">${label}</label><input id="${id}" name="${name}" class="sasv-control" type="text" autocomplete="off" ${attrs} /></div>`;
+  const select = (id, name, label) =>
+    `<div class="form-field"><label for="${id}">${label}</label><select id="${id}" name="${name}" class="sasv-control"></select></div>`;
+  const portalParts = (state.catalogs.portalOptions.PART_USED || []).map((o) => safeText(o.label || o.option_label)).filter(Boolean);
+  let confirmDistinct = false;
+  let confirmUnlisted = "";
+  let byName = new Map();
+  openLineDialog({
+    title: "Add composition line",
+    okLabel: "Add line",
+    trigger,
+    bodyHtml: `<div class="ea-line-form">${text("addIngredient", "ingredientName", 'Ingredient name <span class="ea-req" aria-hidden="true">*</span>', "ea-span-2")}${text("addScientific", "scientificName", "Scientific name", "ea-span-2")}${select("addPart", "partUsed", "Part used")}${text("addReference", "referenceText", "Source reference")}${text("addQuantity", "quantityValue", "Quantity", "", 'inputmode="decimal"')}${select("addUom", "unitText", "UoM")}</div>`,
+    onSubmit: async ({ form, close, showError }) => {
+      const read = (name) => safeText(form.elements[name].value) || null;
+      const values = Object.fromEntries(
+        ["ingredientName", "scientificName", "partUsed", "referenceText", "unitText"].map((name) => [name, read(name)]),
+      );
+      values.quantityText = read("quantityValue");
+      values.quantityValue = parseOptionalNumericQuantity(values.quantityText || "");
+      if (!values.ingredientName) return showError("Choose the ingredient name.");
+      if (values.quantityText && values.quantityValue == null) return showError("Quantity must be a number.");
+      if (!byName.has(nameKey(values.ingredientName)) && confirmUnlisted !== nameKey(values.ingredientName)) {
+        confirmUnlisted = nameKey(values.ingredientName);
+        return showError("This name is not in the ingredient list. Press Add line again to add it as typed.");
+      }
+      let result;
+      try {
+        result = await addCompositionLine({
+          productId: state.selectedProductId,
+          expectedWorkflowRowVersion: state.queueRow?.workflow_row_version,
+          values,
+          confirmDistinct,
+        });
+      } catch (err) {
+        if (!String(err?.original?.message || "").startsWith("SAME_INGREDIENT_NEEDS_CONFIRMATION")) throw err;
+        confirmDistinct = true;
+        $("lineEditConfirm").textContent = "Add as a separate line";
+        return showError("Another line already has this ingredient and part with different details. If this is a genuinely separate entry, press the button again.");
+      }
+      close();
+      ingredientCatalog = null;
+      showToast("Line added. It is Pending until saved for review.", "success");
+      await reloadSelected({ preserveDrafts: true, restoreComposition: true });
+      if (result?.line_id != null) openCompositionLineModal(String(result.line_id), $("btnAddCompositionLine"));
+    },
+  });
+
+  const nameInput = $("addIngredient");
+  const scientific = $("addScientific");
+  const part = $("addPart");
+  const uom = $("addUom");
+  const quantity = $("addQuantity");
+  const reference = $("addReference");
+  reference.value = usualSourceReference();
+  reference.readOnly = true; // references are chosen by Ref. yoga under "Set source reference"
+  const names = [];
+  const applyIngredient = () => {
+    const item = byName.get(nameKey(nameInput.value));
+    scientific.value = item ? safeText(item.scientific_name) : "";
+    scientific.readOnly = Boolean(item && scientific.value);
+    const parts = item?.parts?.length ? item.parts : portalParts;
+    fillLineSelect(part, parts, item?.parts?.[0] || "", "Choose");
+    const usual = UNIT_CHOICES.find((unit) => unit.toLowerCase() === safeText(item?.units?.[0]).toLowerCase());
+    fillLineSelect(uom, UNIT_CHOICES, usual || "", "Choose");
+  };
+  applyIngredient();
+  void loadUnitChoices().then(() => { if (uom.isConnected && !uom.value) applyIngredient(); });
+  searchableSelect(part);
+  searchableSelect(uom);
+  suggestInput(nameInput, names);
+  nameInput.placeholder = "Type to search";
+  nameInput.addEventListener("input", applyIngredient);
+  quantity.addEventListener("input", () => {
+    quantity.value = quantity.value.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1");
+  });
+  nameInput.focus();
+
+  let full = true;
+  void loadIngredientCatalog().then((catalog) => {
+    byName = catalog.byName;
+    full = catalog.full;
+    names.push(...[...byName.values()].map((item) => item.name).sort((a, b) => a.localeCompare(b)));
+    if (document.activeElement === nameInput) nameInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  let searchTimer = 0;
+  nameInput.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    const query = safeText(nameInput.value);
+    if (full || query.length < 2 || byName.has(nameKey(query))) return;
+    searchTimer = setTimeout(async () => {
+      const found = await searchIngredientIdentities(query).catch(() => []);
+      let added = false;
+      for (const item of found) {
+        const name = safeText(item.canonical_name);
+        if (!name || byName.has(nameKey(name))) continue;
+        byName.set(nameKey(name), { name, scientific_name: item.scientific_name, parts: [], units: [] });
+        names.push(name);
+        added = true;
+      }
+      if (added && nameInput.isConnected && document.activeElement === nameInput) nameInput.dispatchEvent(new Event("input", { bubbles: true }));
+    }, 250);
+  });
+}
+
+function openRemoveLine(lineId, trigger) {
+  const row = state.lines.find((item) => idsEqual(item.source_composition_line_id, lineId));
+  if (!row) return;
+  openLineDialog({
+    title: "Remove composition line",
+    okLabel: "Remove line",
+    trigger,
+    bodyHtml: `<p class="ea-callout">Remove <strong>${escapeHtml(displayText(row.raw_ingredient_name))}</strong> from this product's composition? The removal and your reason are recorded.</p>
+      <label class="form-field"><span>Reason <span class="ea-req" aria-hidden="true">*</span></span><textarea name="reason" class="sasv-control" rows="3"></textarea></label>`,
+    onSubmit: async ({ form, close, showError }) => {
+      const reason = safeText(form.elements.reason.value);
+      if (reason.length < 3) return showError("Enter a reason of at least 3 characters.");
+      await flushDebounced(autosaveTimers, `line:${lineId}`);
+      await waitLineIdle(lineId);
+      const current = state.lines.find((item) => idsEqual(item.source_composition_line_id, lineId));
+      await removeCompositionLine({
+        productId: state.selectedProductId,
+        lineId,
+        expectedRowVersion: current?.row_version,
+        reason,
+      });
+      close();
+      state.lineDrafts.delete(optionId(lineId));
+      closeCompositionLineModalNow({ restoreFocus: false });
+      showToast("Line removed.", "success");
+      await reloadSelected({ preserveDrafts: true, restoreComposition: true });
+    },
+  });
 }
 
 function closeSourceCorrect() {
@@ -3577,7 +3369,7 @@ function openSourceCorrect(lineId, trigger) {
     return;
   }
   if (state.sourceResolve.open) closeSourceResolve();
-  const draft = workingSourceDraftFromRow(row);
+  const draft = { ...workingSourceDraftFromRow(row), correction_reason: DEFAULT_CORRECTION_REASON };
   state.sourceCorrect.trigger = trigger || document.getElementById(`btn-correct-${lineId}`);
   state.sourceCorrect.lineId = lineId;
   state.sourceCorrect.before = { ...draft };
@@ -3661,7 +3453,6 @@ async function submitSourceCorrect() {
       focusLineId: lineId,
       focusControl: "correct",
     });
-    refreshSourceReferencePreviewAfterLineChange();
   });
 }
 
@@ -9286,6 +9077,58 @@ function compositionModalNavigation(lineId) {
   };
 }
 
+const productReferences = { productId: null, records: [], lines: [] };
+
+function productReferenceText(record) {
+  const book = record?.publication_details || {};
+  const cite = [book.text_name, record?.pn ? `page ${record.pn}` : "", record?.chapter].map(safeText).filter(Boolean).join(", ");
+  const imprint = [book.publisher, book.year_of_publication, book.commentator ? `commentary: ${book.commentator}` : ""].map(safeText).filter(Boolean).join(" \u00b7 ");
+  return { cite, imprint };
+}
+
+function fillLineReferenceDetail() {
+  const detail = document.querySelector("#compositionLineModalBody [data-ref-detail]");
+  if (!detail || !idsEqual(productReferences.productId, state.selectedProductId)) return;
+  const line = productReferences.lines.find((item) => idsEqual(item.line_id, detail.dataset.refDetail));
+  const text = lineReferenceDetail(line);
+  detail.textContent = text ? `, ${text}` : "";
+}
+
+function fillReferenceRecord() {
+  fillLineReferenceDetail();
+  const host = document.querySelector("#compositionLineModalBody [data-ref-record]");
+  if (!host) return;
+  const label = document.querySelector("#compositionLineModalBody [data-ref-record-label]");
+  const records = idsEqual(productReferences.productId, state.selectedProductId) ? productReferences.records : [];
+  host.hidden = !records.length;
+  if (label) label.hidden = !records.length;
+  host.innerHTML = records
+    .map((record) => {
+      const { cite, imprint } = productReferenceText(record);
+      return `<span title="${escapeHtml(imprint)}">${escapeHtml(cite)}</span>`;
+    })
+    .join("<br>");
+}
+
+async function loadProductReferences() {
+  const productId = state.selectedProductId;
+  if (idsEqual(productReferences.productId, productId)) return;
+  productReferences.productId = productId;
+  productReferences.records = [];
+  productReferences.lines = [];
+  try {
+    productReferences.records = await fetchProductReferenceRecords(productId);
+  } catch (err) {
+    console.warn("[eaushadhi] product reference record unavailable", err);
+  }
+  try {
+    productReferences.lines = (await fetchLineReferenceData(productId))?.lines || [];
+  } catch (err) {
+    console.warn("[eaushadhi] line reference details unavailable", err);
+  }
+  fillReferenceRecord();
+}
+
 function refreshCompositionLineModal(lineId, { focus = false, focusNext = false } = {}) {
   const id = String(lineId || state.compositionModalLineId || "");
   const dialog = $("compositionLineModalDialog");
@@ -9303,9 +9146,15 @@ function refreshCompositionLineModal(lineId, { focus = false, focusNext = false 
   const summary = $("compositionLineModalSummary");
   if (summary) {
     const botanical = sourceFieldDisplay(row.raw_scientific_name);
-    summary.innerHTML = `<div class="composition-line-summary-item composition-line-summary-botanical"><span class="composition-line-summary-label">Botanical name</span><span class="composition-line-summary-value" title="${escapeHtml(botanical)}">${escapeHtml(botanical)}</span></div><div class="composition-line-summary-item"><span class="composition-line-summary-label">Quantity</span><span class="composition-line-summary-value">${escapeHtml(formatRawQuantityDisplay(row.raw_quantity_text, row.raw_unit_text) || "-")}</span></div><div class="composition-line-summary-item"><span class="composition-line-summary-label">Part used</span><span class="composition-line-summary-value">${escapeHtml(sourceFieldDisplay(row.raw_part_used))}</span></div><div class="composition-line-summary-chips"><span class="status-chip composition-line-summary-review ${escapeHtml(reviewStatusChipClass(row.review_status))}">${escapeHtml(displayText(row.review_status, "PENDING"))}</span>${topIssue ? chip(severityRank(topIssue.severity) >= 2 ? "danger" : "warning", severityLabel(topIssue.severity)) : chip("neutral", "Clear")}</div>`;
+    const facts = [botanical, sourceFieldDisplay(row.raw_part_used), formatRawQuantityDisplay(row.raw_quantity_text, row.raw_unit_text)]
+      .filter((value) => value && value !== "-")
+      .join(" \u00b7 ");
+    summary.innerHTML = `<p class="composition-line-facts" title="${escapeHtml(facts)}">${escapeHtml(facts)}</p><div class="composition-line-summary-chips"><span class="status-chip composition-line-summary-review ${escapeHtml(reviewStatusChipClass(row.review_status))}">${escapeHtml(compositionReviewLabel(row.review_status))}</span>${topIssue ? chip(severityRank(topIssue.severity) >= 2 ? "danger" : "warning", severityLabel(topIssue.severity)) : ""}</div>`;
   }
   body.innerHTML = html;
+  body.querySelectorAll("select").forEach(searchableSelect);
+  fillReferenceRecord();
+  void loadProductReferences();
   const saveStatusHost = $("compositionLineModalSaveStatus");
   const saveStatus = document.getElementById(`line-save-${id}`);
   if (saveStatusHost) {
@@ -9323,24 +9172,57 @@ function refreshCompositionLineModal(lineId, { focus = false, focusNext = false 
   const nav = compositionModalNavigation(id);
   const previous = $("compositionLineModalPrevious");
   const next = $("compositionLineModalNext");
-  const nextReview = $("compositionLineModalNextReview");
   previous.disabled = !nav.previous;
   previous.dataset.targetLineId = nav.previous || "";
   next.disabled = !nav.next;
   next.dataset.targetLineId = nav.next || "";
-  nextReview.disabled = !nav.nextReview;
-  nextReview.dataset.targetLineId = nav.nextReview || "";
+  const order = state.compositionModalOrder || [];
+  const at = order.findIndex((lineId) => idsEqual(lineId, id));
+  const position = $("compositionLineModalPosition");
+  if (position) position.textContent = at >= 0 ? `${at + 1} of ${order.length}` : "";
   applyPermissionUi();
   syncLineVerifyUi(id);
+  markOpenCompositionRow();
   if (focusNext) requestAnimationFrame(() => next.focus());
   else if (focus) requestAnimationFrame(() => dialog.focus());
   return true;
+}
+
+/** The line panel sits beside the list on wide screens and takes over the tab below 1000px. */
+function placeCompositionLinePanel() {
+  const open = Boolean($("compositionLineModalBackdrop"));
+  const full = open && window.matchMedia("(max-width: 999px)").matches;
+  document.body.classList.toggle("ea-line-panel-open", open);
+  document.body.classList.toggle("ea-line-panel-full", full);
+  for (const id of ["compositionFilters", "workspaceScroll"]) if ($(id)) $(id).inert = full;
+  if (!open) return;
+  const top = $("compositionFilters")?.getBoundingClientRect().top || 0;
+  const scroll = $("workspaceScroll");
+  const side = scroll ? parseFloat(getComputedStyle(scroll).paddingRight) || 0 : 0;
+  const foot = $("compositionTableScroll")?.getBoundingClientRect().bottom;
+  const style = document.body.style;
+  style.setProperty("--ea-line-top", `${Math.max(0, Math.round(top))}px`);
+  style.setProperty("--ea-line-side", `${Math.round(side)}px`);
+  style.setProperty("--ea-line-foot", `${Math.max(0, Math.round(foot ? window.innerHeight - foot : side))}px`);
+  const close = $("compositionLineModalClose");
+  if (close) {
+    close.innerHTML = full ? "&lsaquo; Back to lines" : "&times;";
+    close.setAttribute("aria-label", full ? "Back to lines" : "Close");
+  }
+}
+
+function markOpenCompositionRow() {
+  for (const row of visibleCompositionRows()) {
+    row.classList.toggle("is-open", idsEqual(row.dataset.lineId, state.compositionModalLineId));
+  }
 }
 
 function closeCompositionLineModalNow({ restoreFocus = true } = {}) {
   const returnId = state.compositionModalReturnFocusId || state.compositionModalLineId;
   $("compositionLineModalBackdrop")?.remove();
   state.compositionModalLineId = null;
+  placeCompositionLinePanel();
+  markOpenCompositionRow();
   state.compositionModalReturnFocusId = null;
   state.compositionModalOrder = [];
   if (restoreFocus && returnId) focusCompositionRow(returnId);
@@ -9388,7 +9270,10 @@ function openCompositionLineModal(lineId, returnFocus) {
   const id = String(lineId || "");
   if (!state.compositionLineHtml.has(id)) return;
   if ($("compositionLineModalBackdrop")) {
-    refreshCompositionLineModal(id, { focus: true });
+    // Another card was picked while the panel is open: settle the current line first, as Previous/Next do.
+    state.compositionModalOrder = compositionFilteredLines().map((row) => String(row.source_composition_line_id));
+    if (idsEqual(id, state.compositionModalLineId)) refreshCompositionLineModal(id, { focus: true });
+    else void navigateCompositionLineModal(id);
     return;
   }
   state.compositionModalLineId = id;
@@ -9401,7 +9286,7 @@ function openCompositionLineModal(lineId, returnFocus) {
   dialog.id = "compositionLineModalDialog";
   dialog.className = "sasv-modal sasv-modal--lg composition-line-modal";
   dialog.setAttribute("role", "dialog");
-  dialog.setAttribute("aria-modal", "true");
+  dialog.setAttribute("aria-modal", "false");
   dialog.setAttribute("aria-labelledby", "compositionLineModalTitle");
   dialog.tabIndex = -1;
   dialog.innerHTML = `<div class="sasv-modal__header composition-line-modal-header"><div class="composition-line-modal-heading"><h2 id="compositionLineModalTitle" class="sasv-modal__title"></h2><div id="compositionLineModalSummary" class="composition-line-summary"></div></div><button type="button" id="compositionLineModalClose" class="sasv-modal__close" aria-label="Close">&times;</button></div>
@@ -9410,18 +9295,15 @@ function openCompositionLineModal(lineId, returnFocus) {
       <div id="compositionLineModalSaveStatus" class="composition-line-footer-status"></div>
       <div id="compositionLineModalMessage" class="composition-line-footer-message" hidden></div>
       <div id="compositionLineModalNavigation" class="composition-line-footer-navigation">
-        <button type="button" id="compositionLineModalPrevious" class="icon-btn with-label">Previous</button>
-        <button type="button" id="compositionLineModalNext" class="icon-btn with-label">Next</button>
-        <button type="button" id="compositionLineModalNextReview" class="icon-btn with-label">Next line needing review</button>
+        <button type="button" id="compositionLineModalPrevious" class="ea-pager-btn" aria-label="Previous line">&lsaquo; Previous</button>
+        <span id="compositionLineModalPosition" class="ea-pager-position" aria-live="polite"></span>
+        <button type="button" id="compositionLineModalNext" class="ea-pager-btn" aria-label="Next line">Next &rsaquo;</button>
       </div>
     </div>`;
   backdrop.append(dialog);
   document.body.append(backdrop);
-  backdrop.addEventListener("click", (event) => {
-    if (event.target === backdrop) void requestCloseCompositionLineModal();
-  });
   $("compositionLineModalClose").addEventListener("click", () => void requestCloseCompositionLineModal());
-  ["compositionLineModalPrevious", "compositionLineModalNext", "compositionLineModalNextReview"].forEach((buttonId) => {
+  ["compositionLineModalPrevious", "compositionLineModalNext"].forEach((buttonId) => {
     $(buttonId).addEventListener("click", (event) => {
       const target = event.currentTarget.dataset.targetLineId;
       if (target) void navigateCompositionLineModal(target);
@@ -9431,6 +9313,7 @@ function openCompositionLineModal(lineId, returnFocus) {
   $("compositionLineModalBody").addEventListener("input", handleCompositionLineInput);
   $("compositionLineModalBody").addEventListener("focusout", handleCompositionLineFocusout);
   $("compositionLineModalBody").addEventListener("click", handleCompositionLineClick);
+  placeCompositionLinePanel();
   refreshCompositionLineModal(id, { focus: true });
 }
 
@@ -9522,6 +9405,10 @@ function renderActiveTab() {
 
 function selectWorkflowTab(next, { focusTab = false } = {}) {
   if (next !== "qc" && !WORKSPACE_TABS.includes(next)) return;
+  if (next !== "composition" && state.compositionModalLineId) {
+    void requestCloseCompositionLineModal().then((closed) => { if (closed) selectWorkflowTab(next, { focusTab }); });
+    return;
+  }
   if (state.tab === "details") {
     syncDetailsDraftFromForm();
     syncClassificationDraftFromForm();
@@ -9547,7 +9434,7 @@ function placeCompositionFilterPopover() {
   if (!drawer || !button) return;
   const rect = button.getBoundingClientRect();
   const margin = 8;
-  const width = Math.min(360, window.innerWidth - margin * 2);
+  const width = Math.min(320, window.innerWidth - margin * 2);
   const left = Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin));
   const top = rect.bottom + 6;
   drawer.style.width = `${Math.round(width)}px`;
@@ -9575,7 +9462,10 @@ function setCompositionFiltersOpen(open, { restoreFocus = true } = {}) {
   }
   drawer.hidden = false;
   button.setAttribute("aria-expanded", "true");
-  placeCompositionFilterPopover();
+  const sheet = window.matchMedia("(max-width: 640px)").matches;
+  drawer.classList.toggle("is-sheet", sheet);
+  if (sheet) drawer.removeAttribute("style");
+  else placeCompositionFilterPopover();
   const onKey = (event) => {
     if (event.key === "Escape") {
       event.preventDefault();
@@ -9936,6 +9826,7 @@ async function reloadSelected({
  */
 async function leaveProduct(returnFocus = "backToQueueBtn") {
   if (!(await confirmLeaveDirty(returnFocus))) return false;
+  if (state.compositionModalLineId && !(await requestCloseCompositionLineModal())) return false;
   await flushDetailsAutosave();
   await flushClassificationAutosave();
   await flushAllLineAutosaves();
@@ -10130,6 +10021,37 @@ function linePayload(draft, verify) {
   };
 }
 
+/** Correction and reopen entries are written into the notes by the server; show them as history, not as typed notes. */
+const LINE_HISTORY_ENTRY = /^(Working source corrected|Source reference set|\[REOPENED\]|Replacement inside a controlled revision)/i;
+
+function splitLineNotes(value) {
+  const lines = normalizeReviewNotesForDisplay(value || "").split("\n");
+  return {
+    history: lines.filter((line) => LINE_HISTORY_ENTRY.test(line)),
+    own: lines.filter((line) => !LINE_HISTORY_ENTRY.test(line)).join("\n"),
+  };
+}
+
+function lineHistoryHtml(value) {
+  const { history } = splitLineNotes(value);
+  if (!history.length) return "";
+  const items = history.map((line) => `<li>${escapeHtml(line.replace(/^\[REOPENED\]\s*/i, "Reopened: "))}</li>`).join("");
+  return `<details class="ea-line-history"><summary>Change history (${history.length})</summary><ul>${items}</ul></details>`;
+}
+
+const LINE_NOTE_WORDING = "Internal check: ingredient, part used, quantity and unit compared with the licensed source.";
+
+/** An empty note starts with the usual wording; it can be changed and is saved with the line. */
+function applyLineNoteWording(id, draft, row) {
+  if (!draft || isVerifiedStatus(row.review_status)) return;
+  if (normalizeReviewStatus(row.review_status) === "IN_REVIEW" && stageRow("line", id)?.saved_by_me !== true) return;
+  const baseline = state.lineBaselines.get(id);
+  if (lineDirty(draft, baseline) || splitLineNotes(draft.reviewNotes).own.trim()) return;
+  const text = [...splitLineNotes(draft.reviewNotes).history, LINE_NOTE_WORDING].join("\n");
+  draft.reviewNotes = text;
+  if (baseline) baseline.reviewNotes = text;
+}
+
 async function persistLine(lineId, verify, { refresh = true } = {}) {
   const id = String(lineId);
   if (lineHalted.has(id) && !verify) return null;
@@ -10145,22 +10067,24 @@ async function persistLine(lineId, verify, { refresh = true } = {}) {
   if (row && result?.review_status) row.review_status = result.review_status;
   state.lineSaveStatus.set(id, "saved");
   patchAutosaveEl(`line-save-${id}`, "saved");
+  if (!verify && !document.querySelector(".sasv-toast")) showToast("Saved for review.", "success", 1800);
   if (refresh) await refreshStageReview();
   const chipHost = document.querySelector(`.line-card[data-line-id="${id}"] .line-head`);
   if (chipHost && result?.review_status) {
     const chips = chipHost.querySelectorAll(".status-chip");
     if (chips[0]) {
       chips[0].className = `status-chip ${reviewStatusChipClass(result.review_status)}`;
-      chips[0].textContent = displayText(result.review_status, "PENDING");
+      chips[0].textContent = compositionReviewLabel(result.review_status);
     }
   }
   if (result?.review_status && idsEqual(state.compositionModalLineId, id)) {
     const summaryChip = document.querySelector("#compositionLineModalSummary .composition-line-summary-review");
     if (summaryChip) {
       summaryChip.className = `status-chip composition-line-summary-review ${reviewStatusChipClass(result.review_status)}`;
-      summaryChip.textContent = displayText(result.review_status, "PENDING");
+      summaryChip.textContent = compositionReviewLabel(result.review_status);
     }
   }
+  renderCompositionToolbarActions();
   return result;
 }
 
@@ -10746,6 +10670,7 @@ async function submitLine(lineId, verify) {
   if (verify) {
     const saveStatus = state.lineSaveStatus.get(id) || "";
     const reason = lineVerifyPendingCopy({
+      row,
       draft,
       issues: state.issues,
       lineId,
@@ -10754,6 +10679,7 @@ async function submitLine(lineId, verify) {
     });
     if (
       !canVerifyCompositionLine({
+        row,
         draft,
         issues: state.issues,
         lineId,
@@ -10795,7 +10721,6 @@ async function submitLine(lineId, verify) {
     await autosaveLine(lineId);
     syncLineSaveReviewUi(id);
     syncLineVerifyUi(id);
-    refreshSourceReferencePreviewAfterLineChange();
     return;
   }
   state.pendingApproval = { stage: "line", itemKey: String(lineId) };
@@ -10804,7 +10729,6 @@ async function submitLine(lineId, verify) {
     await persistLine(lineId, true);
     showToast("Line approved.", "success");
     await reloadSelected({ preserveDrafts: true, restoreComposition: true, focusLineId: lineId });
-    refreshSourceReferencePreviewAfterLineChange();
     refreshCompositionLineModal(lineId, { focusNext: true });
   });
 }
@@ -11140,7 +11064,6 @@ async function submitReopen() {
       focusLineId: kind === "line" ? lineId : null,
       focusControl: kind === "line" ? "correct" : null,
     });
-    if (kind === "line") refreshSourceReferencePreviewAfterLineChange();
   });
 }
 
@@ -11149,20 +11072,32 @@ function renderVerifyReviewedBody() {
   if (!host) return;
   const summary = summarizeVerifyReviewedLines(state.lines, state.lineDrafts, state.issues);
   const eligible = summary.eligible.length;
-  const guidance = verifyReviewedEmptyGuidance(eligible);
+  const nameOf = (row) => `<span class="ea-approve-no">${escapeHtml(displayText(row.source_row_no))}</span><span class="ea-approve-name">${escapeHtml(sourceFieldDisplay(row.raw_ingredient_name))}</span>`;
+  const ready = state.lines.filter((row) => summary.eligible.includes(optionId(row.source_composition_line_id)));
+  const waiting = [
+    ["Not yet saved for review", summary.pending],
+    ["Details missing", summary.incomplete],
+    ["Open issue", summary.blocking],
+    ["Already approved", summary.verified],
+  ].filter(([, count]) => count > 0);
+  // Say what each unfinished reviewed line lacks, so it can be completed
+  const lacking = state.lines
+    .filter((row) => normalizeReviewStatus(row.review_status) === "IN_REVIEW" && !summary.eligible.includes(optionId(row.source_composition_line_id)))
+    .map((row) => {
+      const id = optionId(row.source_composition_line_id);
+      const why = lineVerifyPendingCopy({ row, draft: state.lineDrafts.get(id) || lineDraftFromRow(row), issues: state.issues, lineId: id, reviewStatus: row.review_status });
+      return why ? `<li>${nameOf(row)}<span class="ea-approve-why">${escapeHtml(why)}</span></li>` : "";
+    })
+    .join("");
   host.innerHTML = `
-    <p><strong>Eligible: ${eligible}</strong></p>
-    <p class="muted-note">Skipped:</p>
-    <ul>
-      <li>Pending: ${summary.pending}</li>
-      <li>Blocking/error issue: ${summary.blocking}</li>
-      <li>Incomplete mapping: ${summary.incomplete}</li>
-    </ul>
-    ${guidance ? `<p class="disabled-reason">${escapeHtml(guidance)}</p>` : ""}`;
+    <p class="ea-approve-lead"><strong>${eligible}</strong> ${eligible === 1 ? "line is" : "lines are"} ready to approve</p>
+    ${ready.length ? `<ul class="ea-approve-list">${ready.map((row) => `<li>${nameOf(row)}</li>`).join("")}</ul>` : ""}
+    ${lacking ? `<h3 class="ea-approve-head">Needs completing</h3><ul class="ea-approve-list ea-approve-list--lacking">${lacking}</ul>` : ""}
+    ${waiting.length ? `<h3 class="ea-approve-head">Not included</h3><dl class="ea-approve-counts">${waiting.map(([term, count]) => `<div><dt>${term}</dt><dd>${count}</dd></div>`).join("")}</dl>` : ""}`;
   const btn = $("verifyReviewedConfirm");
   if (btn) {
-    btn.textContent = verifyReviewedConfirmLabel(eligible);
-    const batchRunning = state.sourceReferenceBulk.applying === true || state.verifyReviewed.running === true;
+    btn.innerHTML = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M3 8.5l3.2 3L13 4.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg><span>${escapeHtml(verifyReviewedConfirmLabel(eligible))}</span>`;
+    const batchRunning = state.verifyReviewed.running === true;
     const ok = eligible > 0 && canWrite() && !batchRunning;
     btn.disabled = !ok || state.busy;
     btn.setAttribute("aria-disabled", btn.disabled ? "true" : "false");
@@ -11206,7 +11141,7 @@ async function submitVerifyReviewed() {
         flushDebounced(autosaveTimers, `line:${id}`);
         await waitLineIdle(id);
         const draft = state.lineDrafts.get(String(id));
-        if (!draft || !lineSelectionsComplete(draft)) {
+        if (!draft || !lineSelectionsComplete(draft) || lineSourceGaps(state.lines.find((item) => idsEqual(item.source_composition_line_id, id))).length) {
           failures.push("OTHER");
           continue;
         }
@@ -11224,7 +11159,6 @@ async function submitVerifyReviewed() {
     showToast(toast, failures.length ? "warning" : "success", 5200);
     await refreshStageReview();
     await reloadSelected({ restoreComposition: true });
-    refreshSourceReferencePreviewAfterLineChange();
   } finally {
     state.verifyReviewed.running = false;
     renderCompositionToolbarActions();
@@ -11673,10 +11607,10 @@ function handleCompositionLineChange(event) {
   const draft = state.lineDrafts.get(String(lineId));
   if (!draft) return true;
   if (!row || isVerifiedStatus(row.review_status)) {
-    el.value = key === "reviewNotes" ? normalizeReviewNotesForDisplay(draft.reviewNotes || "") : draft[key] || "";
+    el.value = key === "reviewNotes" ? splitLineNotes(draft.reviewNotes).own : draft[key] || "";
     return true;
   }
-  draft[key] = key === "reviewNotes" ? el.value : optionId(el.value);
+  draft[key] = key === "reviewNotes" ? [...splitLineNotes(draft.reviewNotes).history, el.value].filter(Boolean).join("\n") : optionId(el.value);
   const spec = portalFieldSpecs().find((item) => item.draftKey === key);
   if (row && spec) {
     const chipEl = document.querySelector(`[data-prov-for="${lineId}-${key}"]`);
@@ -11732,11 +11666,17 @@ function handleCompositionLineClick(event) {
   const correct = event.target.closest("[data-source-correct]");
   const reopen = event.target.closest("[data-line-reopen]");
   const reconcile = event.target.closest("[data-line-reconcile]");
-  if (!(saveReview || verify || resolve || correct || reopen || reconcile)) return false;
+  const remove = event.target.closest("[data-line-remove]");
+  const setReference = event.target.closest("[data-set-reference]");
+  if (!(saveReview || verify || resolve || correct || reopen || reconcile || remove || setReference)) return false;
   if (saveReview) void submitLine(saveReview.dataset.lineSave, false);
   else if (verify) void submitLine(verify.dataset.lineVerify, true);
   else if (resolve) openSourceResolve(resolve.dataset.sourceResolve, resolve);
   else if (correct) openSourceCorrect(correct.dataset.sourceCorrect, correct);
+  else if (remove) openRemoveLine(remove.dataset.lineRemove, remove);
+  else if (setReference) {
+    void openReferenceWindow(setReference, setReference.dataset.setReference);
+  }
   else if (reopen) openReopen("line", reopen, reopen.dataset.lineReopen);
   else if (reconcile) openPostEntryReconcile(reconcile.dataset.lineReconcile, reconcile);
   return true;
@@ -11835,17 +11775,8 @@ function wireEvents() {
   window.addEventListener("resize", () => {
     if (workerMenuOpen) positionWorkerMenu();
     if ($("compositionFilterDrawer")?.hidden === false) placeCompositionFilterPopover();
-    if ($("compositionActionHint")?.classList.contains("is-open")) scheduleCompositionActionHintPlacement();
+    if (state.compositionModalLineId) placeCompositionLinePanel();
   });
-  window.addEventListener("scroll", () => {
-    if ($("compositionActionHint")?.classList.contains("is-open")) scheduleCompositionActionHintPlacement();
-  }, { capture: true, passive: true });
-  document.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
-    if ($("compositionActionHint")?.classList.contains("is-open")) hideCompositionActionHint();
-  });
-  ensureCompositionActionHint();
-  wireCompositionActionHint();
   $("homeBtn")?.addEventListener("click", async () => {
     if (!(await confirmLeaveDirty("homeBtn"))) return;
     await flushDetailsAutosave();
@@ -12133,6 +12064,7 @@ function wireEvents() {
     appendCompositionChunk();
   }, { passive: true, capture: true });
 
+  $("btnAddCompositionLine")?.addEventListener("click", (event) => openAddLine(event.currentTarget));
   $("compositionSearch")?.addEventListener("input", (event) => {
     const value = event.target.value || "";
     clearTimeout(compositionSearchTimer);
@@ -12149,13 +12081,8 @@ function wireEvents() {
     if (event.target === $("compositionFilterDrawer")) setCompositionFiltersOpen(false);
   });
   $("compositionToolbarActions")?.addEventListener("click", (event) => {
-    if (event.target.closest("[data-source-reference-prompt]")) {
-      const prompt = state.sourceReferenceBulk.inlinePrompt;
-      if (prompt) void openSourceReferenceBulkDialog({ target: prompt.target, scope: "BLANK" });
-      return;
-    }
     const setReference = event.target.closest("#btnSetSourceReference");
-    if (setReference && !setReference.disabled) void openSourceReferenceBulkDialog();
+    if (setReference && !setReference.disabled) void openReferenceWindow(setReference);
   });
   $("compositionSearchClear")?.addEventListener("click", () => {
     $("compositionSearch").value = "";
@@ -12163,6 +12090,8 @@ function wireEvents() {
     applyCompositionFilterChange();
     $("compositionSearch")?.focus();
   });
+  $("btnCloseCompositionFilters")?.addEventListener("click", () => setCompositionFiltersOpen(false));
+  $("btnDoneCompositionFilters")?.addEventListener("click", () => setCompositionFiltersOpen(false));
   $("btnClearCompositionFiltersDrawer")?.addEventListener("click", () => {
     clearCompositionFilters();
     syncCompositionFilterControls();
@@ -12369,7 +12298,7 @@ function wireEvents() {
           : draft[key] || "";
       return;
     }
-    draft[key] = key === "reviewNotes" ? el.value : optionId(el.value);
+    draft[key] = key === "reviewNotes" ? [...splitLineNotes(draft.reviewNotes).history, el.value].filter(Boolean).join("\n") : optionId(el.value);
     const spec = portalFieldSpecs().find((item) => item.draftKey === key);
     if (row && spec) {
       const chipEl = document.querySelector(`[data-prov-for="${lineId}-${key}"]`);
@@ -12734,6 +12663,10 @@ function wireEvents() {
   $("sourceCorrectBackdrop")?.addEventListener("click", (event) => {
     if (event.target.id === "sourceCorrectBackdrop") closeSourceCorrect();
   });
+  $("sourceCorrectBody")?.addEventListener("change", (event) => {
+    if (event.target.id === "srcCorrectPart") patchSourceCorrectDraft("raw_part_used", event.target.value);
+    if (event.target.id === "srcCorrectUnit") patchSourceCorrectDraft("raw_unit_text", event.target.value);
+  });
   $("sourceCorrectBody")?.addEventListener("input", (event) => {
     const id = event.target.id;
     const value = event.target.value;
@@ -12741,7 +12674,10 @@ function wireEvents() {
     if (id === "srcCorrectScientific") patchSourceCorrectDraft("raw_scientific_name", value);
     if (id === "srcCorrectPart") patchSourceCorrectDraft("raw_part_used", value);
     if (id === "srcCorrectQtyText") patchSourceCorrectDraft("raw_quantity_text", value);
-    if (id === "srcCorrectQtyNum") patchSourceCorrectDraft("raw_quantity_value", value);
+    if (id === "srcCorrectQtyNum") {
+      patchSourceCorrectDraft("raw_quantity_value", value);
+      patchSourceCorrectDraft("raw_quantity_text", value);
+    }
     if (id === "srcCorrectUnit") patchSourceCorrectDraft("raw_unit_text", value);
     if (id === "srcCorrectReason") patchSourceCorrectDraft("correction_reason", value);
   });
@@ -12871,15 +12807,13 @@ function wireEvents() {
       return;
     }
     if (openQcConfirm.showing === true) return;
-    if (state.compositionModalLineId && $("compositionLineModalDialog")) {
+    if (state.compositionModalLineId && $("compositionLineModalDialog") && !state.verifyReviewed.open && !$("lineRefBackdrop")) {
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
         void requestCloseCompositionLineModal();
         return;
       }
-      trapModalTab(event, "compositionLineModalDialog");
-      return;
     }
     if (state.verifyReviewed.open) {
       if (event.key === "Escape") {
@@ -12971,6 +12905,7 @@ function programmeHost() {
     },
     getStageReview: () => (Array.isArray(state.stageReview) ? state.stageReview : []),
     getDetailsCards: () => detailsCardStates(),
+    getCompositionCards: () => compositionCardStates(),
     getLicensedClassification: () => licensedClassificationText(),
     toast: (message, tone) => showToast(message, tone || "info", 4200),
   };
