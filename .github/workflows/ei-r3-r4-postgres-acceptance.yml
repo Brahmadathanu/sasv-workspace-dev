@@ -30,10 +30,6 @@ on:
       - 'supabase/tests/mis_g7/ei_access_live_catalog_fixture.sql'
       - '.github/workflows/ei-r3-r4-postgres-acceptance.yml'
   workflow_dispatch:
-# A newer push to the same pull request cancels the older run. Runs on main and manual runs are never cancelled.
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -82,4 +78,3 @@ jobs:
         with:
           name: ei-pg-${{ matrix.pg }}
           path: ei-pg-results.txt
-          retention-days: 7

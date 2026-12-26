@@ -7,7 +7,7 @@ import fs from "node:fs";
 import { reportingScopePaths } from "./inventory-release-scope.mjs";
 import { fillPlannerScopePaths } from "./fill-planner-release-scope.mjs";
 import { execFileSync } from "node:child_process";
-import { EI_KYC_WORKBENCH_CLIENT_BLOBS, eiKycOverviewPins, eiPeriodicPins, eiPmrMaterialPins, runtimeReliabilityPins, ciPrivateReadinessPins } from "../wp10-g2-safeguards/ei-approved-delta.mjs";
+import { EI_KYC_WORKBENCH_CLIENT_BLOBS, eiKycOverviewPins, eiPeriodicPins, eiPmrMaterialPins, runtimeReliabilityPins } from "../wp10-g2-safeguards/ei-approved-delta.mjs";
 import {
   HIERARCHY_LEVELS, emptyHierarchy, hierarchyOptions, reconcileHierarchy, hierarchyArgs, hierarchyActive, hierarchyLabels, exportScopeLine,
   refreshJobModel, refreshFreshnessModel, facilityModel, HISTORY_GROUPS,
@@ -187,15 +187,10 @@ test("protected files: PEC, PWL, Costing, e-Aushadhi, migrations, workflows and 
     ["scripts/wp09-g1-launcher-audit/module-mapping.mjs", "37a7c26d884c98bf28c2e1895fe96deff1246ee3"],
     ["scripts/wp09-g1-launcher-audit/source-contract.test.mjs", "7609d5bda38ddbaf61facefa09806be978aab89b"],
     [".github/workflows/electron-release-candidate.yml", "a815e42abdde756b3a9ba1b1201175d4533b9c8f"],
-    // Automatic-check trimming: exact workflow blobs, that head branch only. Last, so it supersedes a same-path pin there.
-    ...ciPrivateReadinessPins(process.env.GITHUB_HEAD_REF || execFileSync("git", ["branch", "--show-current"], { cwd: new URL(".", root).pathname, encoding: "utf8" }).trim()),
   ]);
   const retiredAssets = new Map([
     ["public/shared/sales-viewer.html", "8e137302da17a20254d7af18c070726f82ecb5b8"],
     ["public/shared/js/sales-viewer.js", "abea8c67082baf547280e920a7df769a7c38f124"],
-    // Empty tracked .env (already ignored) and the completed one-time v6.3.0 publisher: deletion only, from these exact blobs.
-    [".env", "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"],
-    [".github/workflows/publish-sasv-v630-once.yml", "ce0a3fd10a0abd17faa06e645b7a4c75905561c4"],
   ]);
   const stray = changed.filter((f) => {
     if (retiredAssets.has(f)) {

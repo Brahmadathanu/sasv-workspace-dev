@@ -2,6 +2,8 @@ name: PEC Integrated Browser Acceptance
 # Runs for the PEC page, the shared files that page loads, and the PEC tests. If the page starts loading another shared file, add it here.
 on:
   pull_request:
+    # Drafts skip the job (see "if" below). Mark the pull request ready, or add the full-checks label, to run it.
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'supabase/migrations/20261211125141_ei_r8_management_alerts_evidence_metadata.sql'
       - 'docs/executive-intelligence-r2/candidates/management-alerts-r8/**'
@@ -22,6 +24,13 @@ on:
       - "public/shared/css/style.css"
       - "public/shared/css/themes/**"
       - "public/utilities-hub/js/hub-auth.js"
+      - "public/shared/js/operational-stock.js"
+      - "public/shared/js/inventory-preview-session.js"
+      - "public/shared/js/package.json"
+      - "public/shared/fonts/**"
+      - "**/procurement-execution-console*"
+      - "**/sasv-procurement-execution-console.css"
+      - "scripts/ci/**"
       - "scripts/pec-*.mjs"
       - "scripts/lib/pec-*.mjs"
       - ".github/workflows/pec-integrated-browser-acceptance.yml"
@@ -45,6 +54,13 @@ on:
       - "public/shared/css/style.css"
       - "public/shared/css/themes/**"
       - "public/utilities-hub/js/hub-auth.js"
+      - "public/shared/js/operational-stock.js"
+      - "public/shared/js/inventory-preview-session.js"
+      - "public/shared/js/package.json"
+      - "public/shared/fonts/**"
+      - "**/procurement-execution-console*"
+      - "**/sasv-procurement-execution-console.css"
+      - "scripts/ci/**"
       - "scripts/pec-*.mjs"
       - "scripts/lib/pec-*.mjs"
       - ".github/workflows/pec-integrated-browser-acceptance.yml"
@@ -56,27 +72,27 @@ concurrency:
   cancel-in-progress: true
 permissions:
   contents: read
+  # To find which pull request produced a main commit.
+  pull-requests: read
 
 jobs:
   integrated-pec:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'full-checks')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full history, so the comparison base is always present.
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Fetch exact event base tree for protected-file diff
+      - name: Choose the protected-file comparison base
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
-        run: |
-          set -eu
-          base="${GITHUB_BASE_REF:-main}"
-          # Pin the comparison tree to the event, not a moving branch tip.
-          # A forced update here affects only the runner-local remote-tracking ref.
-          git fetch --no-tags --depth=1 origin "+${BASE_SHA}:refs/remotes/origin/${base}"
-          test "$(git rev-parse "refs/remotes/origin/${base}")" = "${BASE_SHA}"
-          git rev-parse --verify "refs/remotes/origin/${base}"
+          GH_TOKEN: ${{ github.token }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: node scripts/ci/pec-guard-base.mjs
       - name: Report exact reviewed R10 migration SHA-256 values
         run: node scripts/pec-r10-migration-hash-audit.mjs
       - name: Mutation-sensitive protected SQL and SW guard
@@ -103,22 +119,25 @@ jobs:
           PEC_JSPDF_ROOT: ${{ runner.temp }}/pecdeps/node_modules
           PEC_PDF_ARTIFACT_DIR: ${{ runner.temp }}/pec-pdf-artifacts
         run: |
-          set -eu
-          node --test scripts/pec-vwl-offset-export-integrity.test.mjs
+          set -euo pipefail
+          # Longest first, four at a time. Every script runs and any failure fails this step.
+          node scripts/ci/run-parallel.mjs --jobs 4 <<'COMMANDS'
+          node scripts/pec-modal-stack-smoke.mjs
+          node scripts/pec-erp-c1-layout-smoke.mjs
           node scripts/pec-paging-contract-smoke.mjs
+          node scripts/pec-r12-resync-collision-ux-smoke.mjs
+          node scripts/pec-purchase-allocations-ui-smoke.mjs
+          node scripts/pec-erp-c2-vendor-selection-smoke.mjs
+          node --test scripts/pec-vwl-offset-export-integrity.test.mjs
           node scripts/pec-vwl-search-reliability-smoke.mjs
           node scripts/pec-plm-pm-canonical-smoke.mjs
           node scripts/pec-five-lens-inventory.mjs
-          node scripts/pec-erp-c1-layout-smoke.mjs
-          node scripts/pec-modal-stack-smoke.mjs
           node --test scripts/pec-purchase-allocations-model.test.mjs
-          node scripts/pec-purchase-allocations-ui-smoke.mjs
-          node scripts/pec-erp-c2-vendor-selection-smoke.mjs
           node scripts/pec-c1-five-lens-fasttrack-smoke.mjs
-          node scripts/pec-r12-resync-collision-ux-smoke.mjs
           node --test scripts/pec-r12-preview-contract.test.mjs
           node scripts/pec-erp-c1-static-smoke.mjs
           node scripts/pec-resync-mode-contract-smoke.mjs
           node scripts/pec-wp01-indent-serial-smoke.mjs
           node scripts/pec-pr-pdf-continuation-header-smoke.mjs
           node scripts/pec-pr-scope-smoke.mjs
+          COMMANDS

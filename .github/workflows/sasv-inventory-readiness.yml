@@ -1,6 +1,8 @@
 name: SASV inventory readiness
 on:
   pull_request:
+    # Drafts skip the job (see "if" below). Mark the pull request ready, or add the full-checks label, to run it.
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - ".github/workflows/sasv-inventory-readiness.yml"
       - "docs/inventory-consumption-integrity/**"
@@ -20,6 +22,7 @@ permissions:
   contents: read
 jobs:
   isolated:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'full-checks')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -52,6 +55,7 @@ jobs:
           python -m pytest -q tools/tally-agent-canonical/tests
 
   explorer-chromium:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'full-checks')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

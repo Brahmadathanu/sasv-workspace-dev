@@ -2,6 +2,8 @@ name: WP10 G2 offline verification
 
 on:
   pull_request:
+    # Drafts skip the job (see "if" below). Mark the pull request ready, or add the full-checks label, to run it.
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'docs/executive-intelligence-r2/candidates/management-alerts-r8/**'
       - 'docs/executive-intelligence-r2/MANAGEMENT_ALERTS_R8_GATE_B.md'
@@ -26,6 +28,7 @@ permissions:
 
 jobs:
   wp10-offline:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'full-checks')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -34,16 +37,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # Full history: checkout fetches main itself with the job token, so no later unauthenticated fetch is needed.
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      # The read-only job token is used for this fetch only and is not stored, so it also works when the repository is private.
-      - name: Fetch main for source-scope comparisons
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          git -c credential.helper='!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
       - name: Prepare isolated test paths
         run: |
           echo "NODE_PATH=$RUNNER_TEMP/wp10deps/node_modules" >> "$GITHUB_ENV"

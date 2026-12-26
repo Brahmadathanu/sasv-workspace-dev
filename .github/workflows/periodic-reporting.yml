@@ -1,6 +1,8 @@
 name: Periodic reporting server acceptance
 on:
   pull_request:
+    # Drafts skip the job (see "if" below). Mark the pull request ready, or add the full-checks label, to run it.
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'supabase/migrations/20261215174138_ei_periodic_reporting_v1.sql'
       - 'supabase/migrations/20261216105254_ei_periodic_report_on_demand_v1.sql'
@@ -16,6 +18,7 @@ permissions:
   contents: read
 jobs:
   isolated:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'full-checks')
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     strategy:

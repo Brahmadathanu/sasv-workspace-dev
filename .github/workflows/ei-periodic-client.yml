@@ -6,10 +6,6 @@ on:
       - 'public/shared/periodic-reporting/**'
       - 'scripts/periodic-reporting/client/**'
       - '.github/workflows/ei-periodic-client.yml'
-# A newer push to the same pull request cancels the older run. Runs on main and manual runs are never cancelled.
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -24,12 +20,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      # The read-only job token is used for this fetch only and is not stored, so it also works when the repository is private.
       - name: Fetch main for protected-file comparison
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          git -c credential.helper='!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
+        run: git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
       - name: PDF text extraction for export parity tests
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends poppler-utils
       - name: Isolated Chromium

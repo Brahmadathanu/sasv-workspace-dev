@@ -509,19 +509,6 @@ export const RUNTIME_RELIABILITY_BLOBS = Object.freeze({
 });
 export const runtimeReliabilityPins = (branch) => (branch === RUNTIME_RELIABILITY_BRANCH ? Object.entries(RUNTIME_RELIABILITY_BLOBS) : []);
 
-// Automatic-check trimming ahead of the private repository change: owner-requested workflow edits only.
-// Exact committed blobs, that head branch only (no wildcard); empty on every other branch.
-export const CI_PRIVATE_READINESS_BRANCH = "claude/ci-private-readiness";
-export const CI_PRIVATE_READINESS_BLOBS = Object.freeze({
-  ".github/workflows/electron-release-candidate.yml": "c396204dca0b06c7ce7b326e657f64618456c1be",
-  ".github/workflows/pec-integrated-browser-acceptance.yml": "760f93bc4a970e10586a18922277256cfa78b9c8",
-  ".github/workflows/periodic-reporting.yml": "df7728c3e4d51165b1b63a8b12e2a454cf603e56",
-  ".github/workflows/sasv-inventory-readiness.yml": "6a35e5123c9c6275bddf5cd9106aa16338e53740",
-  ".github/workflows/wp10-g2-offline-verification.yml": "bc19611467d077f2e93fe732e03afadfcfe2c4a0",
-  ".github/workflows/wp12-hosted-costing-provenance.yml": "49c697056ae83bec4d16f78cf25ea24dba1a116b",
-});
-export const ciPrivateReadinessPins = (branch) => (branch === CI_PRIVATE_READINESS_BRANCH ? Object.entries(CI_PRIVATE_READINESS_BLOBS) : []);
-
 // ---------------------------------------------------------------------------------------------------------------
 // e-Aushadhi EA-SERVER-FINAL-CLOSURE server lane (draft PR #661). Active on the exact head branch below and nowhere else.
 // Every supabase/ path the branch adds is pinned by exact Git blob and by change type; nothing is wildcarded. The lane admits
