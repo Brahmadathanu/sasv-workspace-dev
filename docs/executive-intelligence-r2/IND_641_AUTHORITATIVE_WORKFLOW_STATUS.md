@@ -1,5 +1,7 @@
 # Issue #641, IND workflow: authoritative status (2026-12-26)
 
+> **Confidentiality note (26 December 2026):** live business figures and names tied to them have been withheld from this public copy. Technical decisions, pins, migration identifiers and outstanding work are unchanged. The originals are held privately by the owner.
+
 This is the **single active status document** for the IND (Indirect Materials and Utilities plus Fuel) workflow of issue #641.
 All other `IND_*` documents in this folder are **historical evidence** and carry no active instructions. Where one of them disagrees with this page, this page wins.
 Issue #641 is **completed** for the delivered reporting.
@@ -77,7 +79,7 @@ The sections below are **historical** and carry no active instructions.
 | Need | Document |
 |---|---|
 | **Authoritative specification** | `IND_641_MANAGEMENT_DESIGN_PLAN_20261225.md` |
-| Mock-ups | `design-641-mockups/` (six images) |
+| Mock-ups (synthetic data) | `design-641-mockups/` (six images) |
 | Prompt for the Sonnet session | `IND_641_SONNET_IMPLEMENTATION_HANDOVER_20261225.md` |
 
 ### Next stage
@@ -109,7 +111,7 @@ These decisions resolve the five owner observations recorded at the earlier desi
 - **P1 ETL operational acceptance (independent gate; P5 must not be applied before its result is recorded):** owner scheduled it for 26 December 09:40 IST and will provide the result (`scripts/ind-canonical-641/r3-p1-etl-observe.sql`, read-only).
 - **Procurement-record integrity follow-up:** older open indent balances and the purchase-order snapshot (see "Owner decision" below).
 - **Monthly planner and issued material:** issue #688, separate from this work.
-- **36 required materials without a usable stock record:** the reports will list them; correcting the records needs separate authorisation (plan section 2.5).
+- **[withheld] required materials without a usable stock record:** the reports will list them; correcting the records needs separate authorisation (plan section 2.5).
 - **Not authorised:** applying P5 or P4, production data changes, merge, client publication, Electron release, Tally agent release or installation, `db push`, migration-ledger repair, issue closure.
 - **Other items recorded in this document and its receipts remain as stated there**; this checkpoint closes none of them.
 - **Not verified in the refinement:** Records to complete on a phone with live data; exports on a physical phone or through WhatsApp.
@@ -139,10 +141,8 @@ P1 (content-aware readiness), P2 (on-demand canonical requirement quantities) an
 **Decision:** the procurement quantities are accepted as recorded by the canonical planner, including outstanding approved indent balances. No indent expiry rule, alternative procurement calculation or client-side adjustment is to be introduced. The infographic wording, the interim material-position qualification and the concise PDF treatment are accepted in principle. Feature freeze continues. The owner now performs the consolidated PWA acceptance on release token `2ce249fe574cc29b065482d3f76dce35b4cc4096`; merge and publication await those results and a separate authorisation. The owner has scheduled the P1 ETL verification separately (26 December, 09:40 IST) and will provide its result.
 
 **Follow-up, outside this package (no record changed; figures as read on 25 December, December 2026 plan):** confirm whether older open indent balances are still live, and refresh the outdated purchase-order snapshot.
-- 185 materials have a recorded queue deficit; 161 show nothing further to procure: 49 with no requirement left after stock, 94 covered by balances approved on or after 1 September 2026, 18 also relying on older balances.
-- The 18, raw materials (13): Thamara Alli (D), Champa Pachari, Thina, Ragi, Njavara Nellu, Aval, Irumbu Podi, Malaru, Muthira, Rasa Karpooram, Meera (D), Malli, Paruthi Kuru (D). Packing materials (5): Printed Cover Roll - Meninokki, Mailanchi Podi - Dangler, 450 ML PET Bottle Ribbed Amber, 450 ML PET Bottle Ribbed Natural, 100 ML PET Bottle Natural. Irumbu Podi and Rasa Karpooram rest wholly on a February 2026 balance.
-- Wider findings: all 73 indents are `approved`, none closed or cancelled, no age limit; of 1,047 open RM and PM indent lines, 146 were approved before April 2026 and 733 have no receipt allocated. The purchase-order snapshot was last loaded on 4 November 2025, so actual ordering cannot be verified.
-- Elakka: 1,147.03 Kg open on indents 84 (27 Oct 2025, 48.82), 118 (17 Feb 2026, 250), 156 (13 Jun, 312), 191 (17 Sep, 536.21); indent 191 alone exceeds the 107.8 Kg requirement.
+- A group of materials shows nothing further to procure only because of older open indent balances. The materials, quantities and indent numbers are withheld here.
+- Wider findings: indents are approved and never closed or cancelled, there is no age limit, many open lines have no receipt allocated, and the purchase-order snapshot is outdated, so actual ordering cannot be verified.
 - Detail: section 9.4 of `IND_641_R3_P3_PRODUCTION_ACCEPTANCE_RECEIPT_20261225.md`.
 
 ## 1. State in one table

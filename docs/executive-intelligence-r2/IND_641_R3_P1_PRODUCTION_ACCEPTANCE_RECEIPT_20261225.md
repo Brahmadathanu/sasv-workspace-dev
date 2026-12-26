@@ -1,5 +1,7 @@
 # Issue #641, R3 part P1 (content-aware material readiness): production acceptance receipt (2026-12-25)
 
+> **Confidentiality note (26 December 2026):** live business figures and names tied to them have been withheld from this public copy. Technical decisions, pins, migration identifiers and outstanding work are unchanged. The originals are held privately by the owner.
+
 Authorised by the owner for P1 only, on Supabase project `qhmoqtxpeasamtlxaoak`, against the reviewed head `ec6cbcaa3c584c036ae05f9dfbc1a46609808fe6` (hosted CI green on all eight workflows). **P2 (`20261225110000`) and P3 (`20261225120000`) were NOT deployed.** Nothing was merged or published; no `db push`, no ledger repair, no Tally agent, no Electron. Issue #641 stays open. No owner PWA acceptance is requested.
 
 **Result: P1 ACCEPTED. No rollback threshold was reached.** All times are UTC unless stated (IST = UTC + 5:30).
@@ -36,7 +38,7 @@ One transaction: lock timeout 15 s, statement timeout 5 min, the migration text,
 
 | Time | Check | Duration | Outcome |
 |---|---|---|---|
-| 07:25 | first %5 tick after deployment | 22.3 s | one `FINGERPRINT_V2_BASELINE` refresh, run 108, 366 rows reconciled, SUCCESS |
+| 07:25 | first %5 tick after deployment | 22.3 s | one `FINGERPRINT_V2_BASELINE` refresh, run 108, [withheld] rows reconciled, SUCCESS |
 | 07:30 | content check | 1,598 ms | NO_CHANGE |
 | 07:35 | content check | 1,643 ms | NO_CHANGE |
 | 07:40 | content check | 1,621 ms | NO_CHANGE |
@@ -58,7 +60,7 @@ One transaction: lock timeout 15 s, statement timeout 5 min, the migration text,
 | monthly (2026-11-30) | 16.3 s | 11.94 MB | before P1: 17.6 to 18.2 s |
 | manufacturing statement (`wip`, three stages, 2026-11-30) | 1.6 s | 0.23 MB | |
 
-The representation is the original one (no DEFAULTS_V1 marker anywhere): P3 is not deployed. The daily, weekly and monthly documents are 4% to 8% quicker than the pre-deployment measurements, within the normal variation of a changing production database; no deterioration. PEC: the planner `proc_pec_s5_unified_plan` definition md5 `16eee270…` and ACL (`postgres`, `authenticated`, `service_role` execute) are unchanged; `v_mrp_procurement_plan` 5,500 rows in 1.1 s; `v_independent_stage_material_evidence` 366 rows in 9.2 s; the assessment table holds the same 366 rows.
+The representation is the original one (no DEFAULTS_V1 marker anywhere): P3 is not deployed. The daily, weekly and monthly documents are 4% to 8% quicker than the pre-deployment measurements, within the normal variation of a changing production database; no deterioration. PEC: the planner `proc_pec_s5_unified_plan` definition md5 `16eee270…` and ACL (`postgres`, `authenticated`, `service_role` execute) are unchanged; `v_mrp_procurement_plan` [withheld] rows in 1.1 s; `v_independent_stage_material_evidence` [withheld] rows in 9.2 s; the assessment table holds the same [withheld] rows.
 
 ## 6. Workload, frequency and retention (actual production)
 
@@ -72,7 +74,7 @@ The representation is the original one (no DEFAULTS_V1 marker anywhere): P3 is n
 
 1. **Next ETL window (tomorrow morning, about 05:50 to 09:20 IST):** confirm that identical rewrites cause no refresh, and that each real change produces one `SOURCE_CHANGED_DETECTED` row naming its inputs followed by at most one refresh per 10 minutes. This is the first production proof of genuine-change versus false-invalidation behaviour. Query: `app_private.material_readiness_event` and the status keys `source_changed_detail`, `next_eligible_attempt_at`.
 2. **Thresholds to keep until P2 and P3 are accepted:** a refresh failing 3 times in a row; a refresh with no source change; any status RPC error; a content check above 4 s; a refresh above 60 s; any grant on the event or rollback tables.
-3. **Growth:** the issues snapshot digest grows by about 0.3 s a year; review a declared slice at about 150,000 rows (47,443 now).
+3. **Growth:** the issues snapshot digest grows by about 0.3 s a year; review a declared slice at about [withheld] rows (47,443 now).
 4. **Rollback definitions:** `app_private.r3_rollback_defs` (P1 part only now) is retained for P2 and P3 rollback integrity and is retired by `r3-rollback-defs-cleanup.sql` only after the owner's final acceptance and 30 days.
 5. **Not measured here:** compressed transfer size and browser render time (P3 matters); to be measured at P3.
 

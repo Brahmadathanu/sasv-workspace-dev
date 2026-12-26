@@ -1,5 +1,7 @@
 # Issue #641, IND: EI client acceptance package (2026-12-24)
 
+> **Confidentiality note (26 December 2026):** live business figures and names tied to them have been withheld from this public copy. Technical decisions, pins, migration identifiers and outstanding work are unchanged. The originals are held privately by the owner.
+
 Status: **client built and integrated on current `main` in draft PR #682, deploy preview live, exact-head CI green. Awaiting owner acceptance. Nothing merged, published or released.**
 
 **Preview (the one to accept): https://deploy-preview-682--sasv-utilities-hub.netlify.app/utilities-hub/** (serves release token `20261224-pr29`).
@@ -66,7 +68,7 @@ Correction to an earlier statement: Netlify configuration **is** in the repo, at
 Open `https://deploy-preview-682--sasv-utilities-hub.netlify.app/utilities-hub/`, sign in, then Executive Intelligence, Periodic Reporting. On a phone, use the installed PWA and reload twice so the new release token loads.
 
 1. Monthly report for November 2026, press Generate. The report appears with no delay and **no** diagnostics read yet.
-2. Materials card: "Indirect materials needing supply 15 of 27", with the early-indication line. Open More detail on Materials: the "Indirect materials (consumables and fuel): priority" table, Box Strap White 12 MM - 5 KG first, basis "Based on 8 months of recorded consumption". Nothing reads as an instruction to buy.
+2. Materials card: "Indirect materials needing supply 15 of 27", with the early-indication line. Open More detail on Materials: the "Indirect materials (consumables and fuel): priority" table, [material B] first, basis "Based on 8 months of recorded consumption". Nothing reads as an instruction to buy.
 3. Press "Show records to complete". Four groups appear in plain words: months not imported, Carbon Paper unit conflict, items without full history. No codes such as `IND_...` or `UOM_MISMATCH`.
 4. Download the PDF and the share image. Both show the priority; **neither** shows "Records to complete".
 5. Repeat on a narrow phone, a tablet and the desktop: no sideways scrolling, text readable, panel stacks to one column.

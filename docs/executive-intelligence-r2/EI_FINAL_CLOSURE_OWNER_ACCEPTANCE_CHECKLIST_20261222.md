@@ -1,5 +1,7 @@
 # EI Final Closure (#641) - owner acceptance checklist (signed-in, preview)
 
+> **Confidentiality note (26 December 2026):** live business figures and names tied to them have been withheld from this public copy. Technical decisions, pins, migration identifiers and outstanding work are unchanged. The originals are held privately by the owner.
+
 Preview base: `https://deploy-preview-675--sasv-utilities-hub.netlify.app` (PR #675, head `f10f119`). Use your own signed-in session. Nothing here writes to production except step A4, which is optional and is your decision. Do not force a summary refresh.
 
 Expected cache token on every page: `20261222-pr28`. Paste in the browser console on any page:
@@ -14,21 +16,21 @@ Expected: `["20261222-pr28"]` (no `pr26`).
 3. Refusal path: if the server refuses, you see message + detail + hint and "The product origin was not changed."
 
 ## B. Stock Checker - `/shared/stock-checker.html`
-1. Origin filter `#sc-origin`: All / Manufactured / Traded. Expected register rows: All **595**; Traded shows only traded SKUs with a "Traded" tag; inactive SKUs carry an "Inactive SKU" tag; cover shows "-" where null (never 0).
-2. Open the value modal. Expected: stock value 18,945,938.49 = manufactured 18,513,845.13 + held traded 258,158.80 + inactive manufactured residual 173,934.56.
+1. Origin filter `#sc-origin`: All / Manufactured / Traded. Expected register rows: All **[withheld]**; Traded shows only traded SKUs with a "Traded" tag; inactive SKUs carry an "Inactive SKU" tag; cover shows "-" where null (never 0).
+2. Open the value modal. Expected: stock value [amount withheld] = manufactured [amount withheld] + held traded [amount withheld] + inactive manufactured residual [amount withheld].
 3. Export CSV. Expected: Origin and SKU status columns and a "Total value (server)" row equal to the screen value. Commercial export includes traded stock.
 4. Coverage PDFs (national / region / HO depot) exclude traded products (manufacturing coverage only); commercial valuation does not.
 5. Mobile: resize to 320, 390, 768 px. Expected: no horizontal overflow, controls >= 44 px.
 
 ## C. Fill Planner - `/shared/fill-planner.html`
-1. Product picker lists no traded product (e.g. none of the 10 traded SKUs). Expected: fill-only register context 585 rows.
+1. Product picker lists no traded product (e.g. none of the [withheld] traded SKUs). Expected: fill-only register context [withheld] rows.
 2. Open a stale/unknown link. Expected: "not available for fill planning ... Nothing was calculated. Choose another product." with no substitution.
 
 ## D. Production Execution Queue (PEQ)
-1. Open PEQ. Expected: 351 rows, zero traded; RM display renders without console errors.
+1. Open PEQ. Expected: [withheld] rows, zero traded; RM display renders without console errors.
 
 ## E. Executive Intelligence - `/shared/executive-mis-dashboard.html`, Finished Goods
-1. Reconciliation shows "Manufactured active stock + held traded stock" and "Inactive manufactured residual stock" with the split sub-line. Expected total commercial EI scope **18,772,003.93** (18,513,845.13 + 258,158.80).
+1. Reconciliation shows "Manufactured active stock + held traded stock" and "Inactive manufactured residual stock" with the split sub-line. Expected total commercial EI scope **[amount withheld]** ([amount withheld] + [amount withheld]).
 2. Traded SKU rows show "Cover not available - traded stock". If origin lookup is denied the origin is unknown, never guessed.
 3. FG export includes an Origin column; export total equals screen.
 4. Console check (no origin request errors):
@@ -43,6 +45,6 @@ Expected: only `select=id,is_traded_product` style reads, chunked at 150 ids.
 3. Export parity: PDF/Excel/infographic values equal the screen. Manufacturing statement output and email/IST timestamps unchanged from the previously accepted behaviour.
 
 ## G. Outstanding, not part of this acceptance
-Scheduled summary refresh read-back (next 23 Dec 04:30 IST then 08:30 IST - not forced); performance matrix (24+8), O5/O6/O8 and the 19.4 s / 18.7 s monthly observations; consumables ETL validator patch; IND consumption after Mar 2026 / UOM / lead time; territory reconciliation 42,003 vs 42,774.93; historical aliases; MRP, selling-price and GST approvals before activating the 10 traded SKUs; Job 85 retention trend; December month-end / 1 Jan 2027 validation; `user_staff_map` security finding (tracked separately).
+Scheduled summary refresh read-back (next 23 Dec 04:30 IST then 08:30 IST - not forced); performance matrix (24+8), O5/O6/O8 and the 19.4 s / 18.7 s monthly observations; consumables ETL validator patch; IND consumption after Mar 2026 / UOM / lead time; territory reconciliation [amount withheld] vs [amount withheld]; historical aliases; MRP, selling-price and GST approvals before activating the [withheld] traded SKUs; Job 85 retention trend; December month-end / 1 Jan 2027 validation; `user_staff_map` security finding (tracked separately).
 
 Reply with pass/fail per numbered step. No merge, Electron release or #641 closure until ChatGPT's review and your authorisation.
