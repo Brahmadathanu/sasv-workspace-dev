@@ -2,9 +2,39 @@
 
 This is the **single active status document** for the IND (Indirect Materials and Utilities plus Fuel) workflow of issue #641.
 All other `IND_*` documents in this folder are **historical evidence** and carry no active instructions. Where one of them disagrees with this page, this page wins.
-Issue #641 remains **open**.
+Issue #641 is **completed** for the delivered reporting.
 
-## CURRENT POSITION (26 December 2026)
+## FINAL POSITION (26 December 2026): delivered and closed
+
+The owner gave final acceptance and authorised publication. PR #682 (head `9b8530f77e2c9240879df573e49d1eee7dcd38f8`) was merged to `main` as `e0a0bb3921a6fa2654a295f284eda71c542fb1c7`.
+
+| Item | State |
+|---|---|
+| Live PWA | Published by Netlify with release token `20261226-pr36`. The report page, stylesheet and report modules served live were compared with the merge commit and match. No signed-in report was generated after publication, by the owner's instruction. |
+| Developer PC copy used with `npm start` | Fast-forwarded to the merge commit; it was clean beforehand. Only the package version number changed, so no dependency install is needed. |
+| Superseded PRs | #675 merged with #682; #677 and #681 closed, their heads being contained in `main`. |
+| Electron | Not published by this work. |
+| Issue #641 | Completed for the delivered reporting. Open items are tracked separately (below). |
+
+### Deployed migration reconciliation
+All 14 migrations carried by #682 are recorded in the production ledger (checked by version and name on 26 December). Merging applied nothing; no `db push` or ledger repair was run.
+
+`20261222110046`, `20261222153000`, `20261222190036`, `20261223120000`, `20261223183000`, `20261223190000`, `20261223193000`, `20261224100000`, `20261224150000`, `20261225100000`, `20261225110000`, `20261225120000`, `20261228100000`, `20261228110000`
+
+### Remaining work inventory
+| Item | Tracked in |
+|---|---|
+| P5 observations (real stock change, 03:30 and 11:30 IST runs) and monthly report duration against the 30-second limit; the one-second regression limit was not independently established | #704 |
+| Readiness rollback test: one assertion in section B cannot fail | #705 |
+| Material stock-record linking, units and historical completeness | #706 |
+| Procurement planner and material already issued | #688 |
+| Forecast run of 26 December | #698 |
+| Allocation save validation and permission | #699 |
+| Formal acceptance of the Tally agent changeset files, historical consumption FY 2025-26 and the Carbon Paper unit review (see section 1 below) | #706 |
+
+The sections below are **historical** and carry no active instructions.
+
+## Pre-publication position (26 December 2026, historical)
 
 | Item | State |
 |---|---|
