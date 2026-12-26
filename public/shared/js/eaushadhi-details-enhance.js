@@ -143,8 +143,9 @@ function dropdown(input, { items, onPick, emptyText = "No match" }) {
 }
 
 // typing without diacritics finds names that carry them (abhayaristam finds Abhayāriṣṭam)
-const plain = (value) => String(value || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-const matching = (options, needle) => options.filter((o) => plain(o.label).includes(plain(needle)) || plain(o.hint).includes(plain(needle)));
+// only the Latin dots and length marks are dropped: Indian-script vowel signs change the word and are kept
+const plain = (value) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const matching = (options, needle) => options.filter((o) => plain(o.label).includes(plain(needle)) || plain(o.hint).includes(plain(needle)) || plain(o.search).includes(plain(needle)));
 
 function comboInput(id) {
   const input = el("input", "sasv-control ea-combo-input");
@@ -200,21 +201,35 @@ export function searchableSelect(select) {
 }
 
 // ---- free text with suggested wording (composition title) ------------------------------------------------------
-export function suggestInput(input, values) {
+export function suggestInput(input, values, onChoose) {
   if (!input || input.dataset.enhanced === "true") return;
   input.dataset.enhanced = "true";
   let picking = false;
   const wrap = el("div", "ea-combo");
-  const { list, open } = dropdown(input, {
-    items: (needle) => matching(values.map((v) => ({ value: v, label: v, selected: v === input.value })), needle),
+  // a value is a plain string, or { label, hint, search } where search holds other names that should find it
+  const entry = (v, i) => (typeof v === "string"
+    ? { value: String(i), label: v, selected: v === input.value }
+    : { value: String(i), label: v.label, hint: v.hint, search: v.search });
+  const { list, open, close } = dropdown(input, {
+    items: (needle) => {
+      const found = matching(values.map(entry), needle);
+      const starts = (o) => plain(o.label).startsWith(plain(needle));
+      return needle ? [...found.filter(starts), ...found.filter((o) => !starts(o))] : found;
+    },
     emptyText: "Not in the list: your own wording is kept",
-    onPick: (value) => { input.value = value; picking = true; fire(input); picking = false; },
+    onPick: (index) => {
+      const picked = values[Number(index)];
+      input.value = typeof picked === "string" ? picked : picked.label;
+      onChoose?.(picked);
+      picking = true; fire(input); picking = false;
+    },
   });
   input.after(wrap);
   wrap.append(input, list);
   input.classList.add("ea-combo-input");
   input.placeholder = input.disabled ? "" : "Type or pick a title";
   input.addEventListener("input", () => { if (!picking && document.activeElement === input) open(input.value); });
+  return { close };
 }
 
 // ---- removable pill ---------------------------------------------------------------------------------------------

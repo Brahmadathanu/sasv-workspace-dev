@@ -493,9 +493,9 @@ export async function resolveSourceIssue({
   );
 }
 
-/** Ingredient names with the scientific name, parts used and units recorded for them. Read only. */
-export async function fetchIngredientCatalog() {
-  return asArray(await callRpc("rpc_eaushadhi_ingredient_catalog_v1"));
+/** Item master lookup: every item with its names and recorded parts, and each part's portal name. Read only. */
+export async function fetchIngredientLookup() {
+  return callRpc("rpc_eaushadhi_ingredient_lookup_v1");
 }
 
 /** The product's reference record (Manage References): book, page and chapter, with the book's publication details. */

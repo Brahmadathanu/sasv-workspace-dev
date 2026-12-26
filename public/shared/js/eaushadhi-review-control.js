@@ -185,11 +185,10 @@ import {
   fetchProductClassificationOptions,
   fetchProductPortalText,
   addCompositionLine,
-  fetchIngredientCatalog,
+  fetchIngredientLookup,
   fetchProductReferenceRecords,
   fetchInventoryUnitCodes,
   fetchLineReferenceData,
-  searchIngredientIdentities,
   removeCompositionLine,
   correctWorkingSourceLine,
   fetchSourceIssueContext,
@@ -2393,16 +2392,6 @@ function sourceReferenceToolbarHtml() {
   </div>`;
 }
 
-// the wording most lines of this product already carry; the database accepts no other on a new line
-function usualSourceReference() {
-  const counts = new Map();
-  for (const line of state.lines) {
-    const wording = safeText(line.raw_reference_text);
-    if (wording) counts.set(wording, (counts.get(wording) || 0) + 1);
-  }
-  return [...counts].sort((x, y) => y[1] - x[1])[0]?.[0] || "";
-}
-
 function renderCompositionToolbarActions() {
   const host = $("compositionToolbarActions");
   if (host) host.innerHTML = sourceReferenceToolbarHtml();
@@ -3058,15 +3047,15 @@ function enhanceSourceCorrectForm(draft) {
   const unit = $("srcCorrectUnit");
   const name = $("srcCorrectIngredient");
   if (!part || !unit || !name) return;
-  const portalParts = (state.catalogs.portalOptions.PART_USED || []).map((o) => safeText(o.label || o.option_label)).filter(Boolean);
-  let byName = new Map();
+  let catalog = emptyLookup();
+  let chosen = null;
   const names = [];
   const withCurrent = (values, current) => (current && !values.includes(current) ? [current, ...values] : values);
   const fillLists = () => {
-    const item = byName.get(nameKey(name.value));
+    const { item } = resolveIngredient(catalog.entries, name.value, chosen);
     const currentPart = safeText(state.sourceCorrect.draft?.raw_part_used);
     const currentUnit = safeText(state.sourceCorrect.draft?.raw_unit_text);
-    fillLineSelect(part, withCurrent(item?.parts?.length ? item.parts : portalParts, currentPart), currentPart, "Choose");
+    fillLineSelect(part, withCurrent(item?.parts.length ? item.parts : catalog.parts, currentPart), currentPart, "Choose");
     const same = UNIT_CHOICES.find((code) => code.toLowerCase() === currentUnit.toLowerCase());
     fillLineSelect(unit, same ? UNIT_CHOICES : withCurrent(UNIT_CHOICES, currentUnit), same || currentUnit, "Choose");
   };
@@ -3074,14 +3063,14 @@ function enhanceSourceCorrectForm(draft) {
   searchableSelect(part);
   searchableSelect(unit);
   void loadUnitChoices().then(() => { if (unit.isConnected) fillLists(); });
-  void loadIngredientCatalog().then((catalog) => {
+  void loadIngredientLookup().then((loaded) => {
     if (!name.isConnected) return;
-    byName = catalog.byName;
-    names.push(...[...byName.values()].map((item) => item.name).sort((a, b) => a.localeCompare(b)));
+    catalog = loaded;
+    names.push(...catalog.entries);
     fillLists();
   });
   name.addEventListener("input", () => {
-    const item = byName.get(nameKey(name.value));
+    const { item } = resolveIngredient(catalog.entries, name.value, chosen);
     if (item?.scientific_name) {
       $("srcCorrectScientific").value = item.scientific_name;
       patchSourceCorrectDraft("raw_scientific_name", item.scientific_name);
@@ -3089,7 +3078,9 @@ function enhanceSourceCorrectForm(draft) {
     fillLists();
   });
   // added after the dialog has taken focus, so it opens without a list showing
-  requestAnimationFrame(() => requestAnimationFrame(() => { if (name.isConnected) suggestInput(name, names); }));
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (name.isConnected) suggestInput(name, names, (entry) => { chosen = entry; });
+  }));
 }
 
 /** Small form dialog used to add or remove a composition line. Server refusals are shown inside it. */
@@ -3168,32 +3159,68 @@ async function loadUnitChoices() {
     console.warn("[eaushadhi] unit master unavailable", err);
   }
 }
-let ingredientCatalog = null;
+let ingredientLookup = null;
 
-const nameKey = (value) => safeText(value).toLowerCase();
+const nameKey = (value) => safeText(value).normalize("NFC").toLowerCase();
 
-/** Ingredient suggestions: the database catalogue when available, else this product's lines plus identity search. */
-async function loadIngredientCatalog() {
-  if (ingredientCatalog) return { byName: ingredientCatalog, full: true };
-  const byName = new Map();
-  try {
-    for (const item of await fetchIngredientCatalog()) {
-      if (item?.name) byName.set(nameKey(item.name), item);
+const emptyLookup = () => ({ entries: [], parts: [], portal: new Map() });
+
+/** One suggestion per Sanskrit name of an item (else its master name); its other names only help the search. */
+function lookupEntries(items) {
+  const entries = [];
+  for (const item of items) {
+    const all = (item.names || []).map((n) => safeText(n.value)).filter(Boolean);
+    const sanskrit = (item.names || []).filter((n) => n.type === "SANSKRIT").map((n) => safeText(n.value)).filter(Boolean);
+    const master = safeText(item.canonical_name);
+    const scientific = safeText(item.scientific_name);
+    const labels = new Map((sanskrit.length ? sanskrit : [master]).filter(Boolean).map((label) => [nameKey(label), label]));
+    for (const label of labels.values()) {
+      entries.push({
+        label,
+        hint: scientific === label ? "" : scientific,
+        search: [...all, master, scientific].join(" | "),
+        item: { id: item.ingredient_identity_id, scientific_name: scientific, parts: item.parts || [] },
+      });
     }
-    ingredientCatalog = byName;
-    return { byName, full: true };
+  }
+  return entries.sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/** The item a typed or picked name stands for. A name shared by several items needs a pick from the list. */
+function resolveIngredient(entries, typed, chosen) {
+  const key = nameKey(typed);
+  const matches = key ? entries.filter((entry) => nameKey(entry.label) === key) : [];
+  const picked = chosen && nameKey(chosen.label) === key ? chosen : null;
+  const entry = picked || (matches.length === 1 ? matches[0] : null);
+  return { item: entry?.item || null, listed: matches.length > 0, shared: !entry && matches.length > 1 };
+}
+
+/** Ingredient suggestions from the item master, else from this product's lines. */
+async function loadIngredientLookup() {
+  if (ingredientLookup) return ingredientLookup;
+  try {
+    const found = await fetchIngredientLookup();
+    ingredientLookup = {
+      entries: lookupEntries(found?.items || []),
+      parts: (found?.parts || []).map((p) => p.name),
+      portal: new Map((found?.parts || []).map((p) => [p.name, p.portal])),
+    };
+    return ingredientLookup;
   } catch (err) {
-    console.warn("[eaushadhi] ingredient catalogue unavailable; using this product's lines", err);
+    console.warn("[eaushadhi] item master lookup unavailable; using this product's lines", err);
+    const byName = new Map();
+    const parts = new Set();
     for (const line of state.lines) {
       const name = safeText(line.raw_ingredient_name);
+      const part = safeText(line.raw_part_used);
+      if (part) parts.add(part);
       if (!name) continue;
-      const item = byName.get(nameKey(name)) || { name, scientific_name: safeText(line.raw_scientific_name), parts: [], units: [] };
-      for (const [list, value] of [[item.parts, safeText(line.raw_part_used)], [item.units, safeText(line.raw_unit_text).toLowerCase()]]) {
-        if (value && !list.includes(value)) list.push(value);
-      }
-      byName.set(nameKey(name), item);
+      const entry = byName.get(nameKey(name))
+        || { label: name, item: { scientific_name: safeText(line.raw_scientific_name), parts: [] } };
+      if (part && !entry.item.parts.includes(part)) entry.item.parts.push(part);
+      byName.set(nameKey(name), entry);
     }
-    return { byName, full: false };
+    return { entries: [...byName.values()], parts: [...parts].sort(), portal: new Map() };
   }
 }
 
@@ -3210,27 +3237,30 @@ function openAddLine(trigger) {
   if (!state.selectedProductId || $("lineEditBackdrop")) return;
   const text = (id, name, label, extra = "", attrs = "") =>
     `<div class="form-field ${extra}"><label for="${id}">${label}</label><input id="${id}" name="${name}" class="sasv-control" type="text" autocomplete="off" ${attrs} /></div>`;
-  const select = (id, name, label) =>
-    `<div class="form-field"><label for="${id}">${label}</label><select id="${id}" name="${name}" class="sasv-control"></select></div>`;
-  const portalParts = (state.catalogs.portalOptions.PART_USED || []).map((o) => safeText(o.label || o.option_label)).filter(Boolean);
+  const select = (id, name, label, note = "", extra = "") =>
+    `<div class="form-field ${extra}"><label for="${id}">${label}</label><select id="${id}" name="${name}" class="sasv-control"></select>${note}</div>`;
   let confirmDistinct = false;
   let confirmUnlisted = "";
-  let byName = new Map();
+  let catalog = emptyLookup();
+  let chosen = null;
   openLineDialog({
     title: "Add composition line",
     okLabel: "Add line",
     trigger,
-    bodyHtml: `<div class="ea-line-form">${text("addIngredient", "ingredientName", 'Ingredient name <span class="ea-req" aria-hidden="true">*</span>', "ea-span-2")}${text("addScientific", "scientificName", "Scientific name", "ea-span-2")}${select("addPart", "partUsed", "Part used")}${text("addReference", "referenceText", "Source reference")}${text("addQuantity", "quantityValue", "Quantity", "", 'inputmode="decimal"')}${select("addUom", "unitText", "UoM")}</div>`,
+    bodyHtml: `<div class="ea-line-form">${text("addIngredient", "ingredientName", 'Ingredient name <span class="ea-req" aria-hidden="true">*</span>', "ea-span-2")}${text("addScientific", "scientificName", "Scientific name", "ea-span-2")}${select("addPart", "partUsed", "Part used", '<p id="addPartNote" class="ea-field-note" aria-live="polite" hidden></p>', "ea-span-2")}${text("addQuantity", "quantityValue", "Quantity", "", 'inputmode="decimal"')}${select("addUom", "unitText", "UoM")}</div>`,
     onSubmit: async ({ form, close, showError }) => {
       const read = (name) => safeText(form.elements[name].value) || null;
       const values = Object.fromEntries(
-        ["ingredientName", "scientificName", "partUsed", "referenceText", "unitText"].map((name) => [name, read(name)]),
+        ["ingredientName", "scientificName", "partUsed", "unitText"].map((name) => [name, read(name)]),
       );
+      values.referenceText = null; // set afterwards with "Set source reference"
       values.quantityText = read("quantityValue");
       values.quantityValue = parseOptionalNumericQuantity(values.quantityText || "");
       if (!values.ingredientName) return showError("Choose the ingredient name.");
       if (values.quantityText && values.quantityValue == null) return showError("Quantity must be a number.");
-      if (!byName.has(nameKey(values.ingredientName)) && confirmUnlisted !== nameKey(values.ingredientName)) {
+      const match = resolveIngredient(catalog.entries, values.ingredientName, chosen);
+      if (match.shared) return showError("This name belongs to more than one item. Pick the right one from the list.");
+      if (!match.listed && confirmUnlisted !== nameKey(values.ingredientName)) {
         confirmUnlisted = nameKey(values.ingredientName);
         return showError("This name is not in the ingredient list. Press Add line again to add it as typed.");
       }
@@ -3249,7 +3279,7 @@ function openAddLine(trigger) {
         return showError("Another line already has this ingredient and part with different details. If this is a genuinely separate entry, press the button again.");
       }
       close();
-      ingredientCatalog = null;
+      ingredientLookup = null;
       showToast("Line added. It is Pending until saved for review.", "success");
       await reloadSelected({ preserveDrafts: true, restoreComposition: true });
       if (result?.line_id != null) openCompositionLineModal(String(result.line_id), $("btnAddCompositionLine"));
@@ -3261,55 +3291,51 @@ function openAddLine(trigger) {
   const part = $("addPart");
   const uom = $("addUom");
   const quantity = $("addQuantity");
-  const reference = $("addReference");
-  reference.value = usualSourceReference();
-  reference.readOnly = true; // references are chosen by Ref. yoga under "Set source reference"
   const names = [];
+  const note = $("addPartNote");
+  let shownFor = null;
+  const showPartNote = () => {
+    const match = resolveIngredient(catalog.entries, nameInput.value, chosen);
+    const portal = catalog.portal.get(part.value);
+    note.textContent = match.shared ? "This name belongs to more than one item. Pick it from the list."
+      : match.item && !match.item.parts.length ? "No part recorded for this item yet."
+        : portal ? `e-Aushadhi: ${portal}` : "";
+    note.hidden = !note.textContent;
+  };
   const applyIngredient = () => {
-    const item = byName.get(nameKey(nameInput.value));
+    const { item, shared } = resolveIngredient(catalog.entries, nameInput.value, chosen);
     scientific.value = item ? safeText(item.scientific_name) : "";
     scientific.readOnly = Boolean(item && scientific.value);
-    const parts = item?.parts?.length ? item.parts : portalParts;
-    fillLineSelect(part, parts, item?.parts?.[0] || "", "Choose");
-    const usual = UNIT_CHOICES.find((unit) => unit.toLowerCase() === safeText(item?.units?.[0]).toLowerCase());
-    fillLineSelect(uom, UNIT_CHOICES, usual || "", "Choose");
+    const parts = item ? item.parts : shared ? [] : catalog.parts;
+    // a part chosen for the same item stays; a single recorded part fills itself
+    const keep = shownFor === item ? part.value : "";
+    fillLineSelect(part, parts, keep || (item?.parts.length === 1 ? item.parts[0] : ""), "Choose");
+    shownFor = item;
+    showPartNote();
   };
+  const fillUnits = () => fillLineSelect(uom, UNIT_CHOICES, uom.value, "Choose");
   applyIngredient();
-  void loadUnitChoices().then(() => { if (uom.isConnected && !uom.value) applyIngredient(); });
+  fillUnits();
+  void loadUnitChoices().then(() => { if (uom.isConnected) fillUnits(); });
   searchableSelect(part);
   searchableSelect(uom);
-  suggestInput(nameInput, names);
+  const nameList = suggestInput(nameInput, names, (entry) => { chosen = entry; });
   nameInput.placeholder = "Type to search";
   nameInput.addEventListener("input", applyIngredient);
+  part.addEventListener("change", showPartNote);
   quantity.addEventListener("input", () => {
     quantity.value = quantity.value.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1");
   });
+  // the cursor waits in the name box; the list opens only when the person types or clicks
   nameInput.focus();
+  nameList?.close();
 
-  let full = true;
-  void loadIngredientCatalog().then((catalog) => {
-    byName = catalog.byName;
-    full = catalog.full;
-    names.push(...[...byName.values()].map((item) => item.name).sort((a, b) => a.localeCompare(b)));
-    if (document.activeElement === nameInput) nameInput.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  let searchTimer = 0;
-  nameInput.addEventListener("input", () => {
-    clearTimeout(searchTimer);
-    const query = safeText(nameInput.value);
-    if (full || query.length < 2 || byName.has(nameKey(query))) return;
-    searchTimer = setTimeout(async () => {
-      const found = await searchIngredientIdentities(query).catch(() => []);
-      let added = false;
-      for (const item of found) {
-        const name = safeText(item.canonical_name);
-        if (!name || byName.has(nameKey(name))) continue;
-        byName.set(nameKey(name), { name, scientific_name: item.scientific_name, parts: [], units: [] });
-        names.push(name);
-        added = true;
-      }
-      if (added && nameInput.isConnected && document.activeElement === nameInput) nameInput.dispatchEvent(new Event("input", { bubbles: true }));
-    }, 250);
+  void loadIngredientLookup().then((loaded) => {
+    catalog = loaded;
+    names.push(...catalog.entries);
+    if (!nameInput.isConnected) return;
+    applyIngredient();
+    if (nameInput.value && document.activeElement === nameInput) nameInput.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
 
