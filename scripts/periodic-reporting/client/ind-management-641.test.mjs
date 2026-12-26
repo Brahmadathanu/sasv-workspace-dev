@@ -5,6 +5,7 @@ import { managementView, materialsView, rowFormat } from "../../../public/shared
 import { createReportApi } from "../../../public/shared/js/periodic-reporting-api.js";
 import { createMock } from "./mock-server.mjs";
 import { withSupply, SUPPLY_ROWS } from "./fixtures.mjs";
+import { splitRecords } from "../../../public/shared/js/periodic-reporting-evidence.js";
 import { buildReportPdf } from "../../../public/shared/js/periodic-reporting-report.js";
 import { briefingHtml } from "../../../public/shared/js/periodic-reporting-brief.js";
 import { fileStem } from "../../../public/shared/js/periodic-reporting-export.js";
@@ -93,4 +94,22 @@ test("a reader without procurement access gets no indent quantity or value in an
     const pdf = [...Buffer.from(buildReportPdf({ doc: d })).toString("latin1").matchAll(/\(((?:[^()\\]|\\.)*)\) Tj/g)].map((m) => m[1]).join(" ");
     for (const [name, x] of [["pdf", pdf], ["infographic", briefingHtml(d)]]) assert.doesNotMatch(x, /Outstanding indent|Not covered|Short by|Further indents|covered by approved/i, `${kind} ${name}`);
   }
+});
+
+test("a long shortage queue keeps the report within 3, 4 and 5 pages, and Annexure A carries every short material", async () => {
+  const rows = Array.from({ length: 206 }, (_, i) => [i % 3 ? "RM" : "PM", `Queue material ${String(i + 1).padStart(3, "0")}`, "Kg", 60 - (i % 50), 0, 500 + i, i % 4 === 0 ? 0 : 900, i % 4 === 0 ? "NONE" : "FULL"]);
+  for (const [kind, max] of [["daily", 3], ["weekly", 4], ["monthly", 5]]) {
+    const b = buildReportPdf({ doc: withSupply(await get(kind), { rows }) }), t = Buffer.from(b).toString("latin1");
+    assert.ok(b.meta.mainPages <= max, `${kind}: ${b.meta.mainPages} main pages`);
+    for (const r of rows) assert.ok(t.includes(r[1]), `${kind}: ${r[1]} is listed`);
+    assert.match(t, /Short, but fully covered by approved indents/);
+  }
+});
+
+test("the raw-material record check never calls a shortage or shared demand a defective record, and repeats nothing already listed", () => {
+  const records = [["Short oil", "COMPETING_DEMAND"], ["Short root", "RECORDED_STOCK_DEFICIT"], ["Other herb", "COMPETING_DEMAND"], ["Unlinked herb", "MISSING_STOCK_RECORD"], ["Twice recorded", "DUPLICATE_STOCK_RECORD"]].map(([name, klass]) => ({ name, klass }));
+  const m = { state: "ASSESSED", rows: [{ kind: "RM", name: "Short oil" }, { kind: "RM", name: "Short root" }], notAssessed: [{ code: "STOCK_ITEM_NOT_LINKED", materials: [{ kind: "RM", name: "Unlinked herb" }] }] };
+  const r = splitRecords(records, m);
+  assert.deepEqual([r.defects.map((x) => x.name), r.other.map((x) => x.name), r.repeated], [["Twice recorded"], ["Other herb"], 3]);
+  assert.deepEqual([splitRecords(records).defects.length, splitRecords(records).other.length], [2, 3], "without an assessed supply position nothing is left out");
 });

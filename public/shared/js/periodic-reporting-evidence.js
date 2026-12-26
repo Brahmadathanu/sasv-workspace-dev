@@ -3,9 +3,9 @@
 // the CURRENT active batches: it never states a physical shortage, a work stoppage, a ready batch or a readiness percentage. physical_shortage_count,
 // work_stoppage_count and ready_batch_count are deliberately null on the server and are never shown as zero. A missing, withheld, old or conflicting
 // contract fails closed: the report says the evidence is not available and prints no readiness reading from legacy flags.
-import { hasPayload, num, fmtInt, fmtQty, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261226-pr35";
-import { sec, pipelineVm, PIPELINE_ORDER, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261226-pr35";
-import { readinessOf, readinessNote } from "./periodic-reporting-readiness.js?v=20261226-pr35";
+import { hasPayload, num, fmtInt, fmtQty, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261226-pr36";
+import { sec, pipelineVm, PIPELINE_ORDER, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261226-pr36";
+import { readinessOf, readinessNote } from "./periodic-reporting-readiness.js?v=20261226-pr36";
 
 const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -401,6 +401,24 @@ export function quantitySection(doc) {
 export const EXCEPTIONS_CONTRACT = "REQUIREMENT_EXCEPTIONS_V1";
 export const PRIORITY_CLASS = Object.freeze({ RECORDED_STOCK_DEFICIT: "Recorded stock deficit", COMPETING_DEMAND: "Competing demand", RECEIVING_BACKED: "Receiving backed", ISSUE_PENDING_STOCK_AVAILABLE: "Issue pending, stock available", EVIDENCE_REVIEW: "Evidence review" });
 export const RECORD_CLASS = Object.freeze({ NEGATIVE_STOCK_RECORD: "Negative stock record", MISSING_STOCK_RECORD: "No stock record", DUPLICATE_STOCK_RECORD: "More than one stock record", MISSING_STOCK_QUANTITY: "Stock record has no quantity", ISSUE_DISCREPANCY: "Issue or unit discrepancy", RECORDED_STOCK_DEFICIT: "Recorded stock below requirement", COMPETING_DEMAND: "Competing demand", INTERNAL_SEMI_ROUTE: "Made in-house (semi-process route)", EVIDENCE_REVIEW: "Evidence review" });
+// The readiness check behind `records` covers only raw-material batches not yet started, and its classes are not all record defects (issue #641).
+// defects = a record needs correcting; other = a shortage, shared demand or another reading that is not a defect.  When the supply position is assessed (`m`),
+// a material it already lists as short or as not assessed for the same reason is not repeated: `repeated` counts those, so nothing is silently dropped.
+const RECORD_DEFECTS = new Set(["NEGATIVE_STOCK_RECORD", "MISSING_STOCK_RECORD", "DUPLICATE_STOCK_RECORD", "MISSING_STOCK_QUANTITY", "ISSUE_DISCREPANCY"]);
+const SHORTAGE_CLASSES = new Set(["RECORDED_STOCK_DEFICIT", "COMPETING_DEMAND"]);
+const SAME_CAUSE = { NEGATIVE_STOCK_RECORD: ["NEGATIVE_STOCK"], MISSING_STOCK_RECORD: ["STOCK_ITEM_NOT_LINKED", "STOCK_ITEM_NOT_IN_LOAD"] };
+export function splitRecords(records, m = null) {
+  const assessed = m?.state === "ASSESSED";
+  const short = new Set(assessed ? (m.rows || []).filter((r) => r.kind === "RM").map((r) => r.name) : []);
+  const unassessed = new Map();
+  if (assessed) for (const g of m.notAssessed || []) for (const x of g.materials) if (x.kind === "RM") unassessed.set(x.name, g.code);
+  const out = { defects: [], other: [], repeated: 0 };
+  for (const r of records || []) {
+    if (SHORTAGE_CLASSES.has(r.klass) ? short.has(r.name) || unassessed.has(r.name) : SAME_CAUSE[r.klass]?.includes(unassessed.get(r.name))) out.repeated += 1;
+    else (RECORD_DEFECTS.has(r.klass) ? out.defects : out.other).push(r);
+  }
+  return out;
+}
 export const PM_CATEGORY = Object.freeze({ MISSING_PACKING_REQUIREMENT: "No packing requirement recorded", MISSING_PACKING_ROUTE: "No packing route recorded", RESIDUAL_BULK_DISPOSITION: "Residual bulk below the smallest pack: disposition decision", IMMEDIATE_PACKING_COMMITMENT_REQUIRED: "Packing commitment required now", RESIDUAL_BULK_PACK_COMMITMENT_REQUIRED: "Residual bulk: pack commitment required", LATER_STAGE_PACKING: "Packing is a later stage", OTHER_EVIDENCE_EXCEPTION: "Other evidence exception" });
 export const RM_CATEGORY = Object.freeze({ RECORDED_STOCK_DEFICIT: "Recorded stock deficit", COMPETING_DEMAND: "Competing demand", STOCK_RECORD_EXCEPTION: "Stock-record exception", ISSUE_DISCREPANCY: "Issue or unit discrepancy", INTERNAL_SEMI_ROUTE: "Made in-house (semi-process route)", MISSING_STOCK_LINE_EVIDENCE: "No stock line evidence", NO_DEFICIT_OBSERVED: "No deficit observed", PRIOR_STAGE_EVIDENCE_REQUIRED: "Prior-stage evidence required", HISTORICAL_RM_NOT_APPLICABLE_TO_CURRENT_STAGE: "Raw material no longer applies at this stage", CURRENT_OPERATION_RM_NOT_ESTABLISHED: "Current operation: raw material not established", ROUTINE_STORAGE_RM_NOT_ESTABLISHED: "Routine storage: raw material not established", OTHER_EVIDENCE_EXCEPTION: "Other evidence exception" });
 const label = (map, code) => map[code] || String(code || "Not stated").replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());

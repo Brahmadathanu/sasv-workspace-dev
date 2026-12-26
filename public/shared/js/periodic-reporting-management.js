@@ -1,9 +1,9 @@
 // Periodic Management Reporting — the one management reading of a report (issue #641). The screen, the infographic and the PDF all render this model, so a
 // measure cannot differ between them. Pure and DOM-free. It only arranges and words what the server supplied: it never calculates a shortage, a coverage
 // class, an uncovered quantity or a rank. Absent or unusable material evidence gives "not assessed", never a zero and never the old table.
-import { num, fmtInt, fmtQty, fmtPct, fmtDate, fmtDateShort } from "./periodic-reporting-contract.js?v=20261226-pr35";
-import * as M from "./periodic-reporting-model.js?v=20261226-pr35";
-import { sourceFreshness, freshnessNotes, interimStatus, priorityView } from "./periodic-reporting-evidence.js?v=20261226-pr35";
+import { num, fmtInt, fmtQty, fmtPct, fmtDate, fmtDateShort } from "./periodic-reporting-contract.js?v=20261226-pr36";
+import * as M from "./periodic-reporting-model.js?v=20261226-pr36";
+import { sourceFreshness, freshnessNotes, interimStatus, priorityView } from "./periodic-reporting-evidence.js?v=20261226-pr36";
 
 const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
 const arr = (v) => (Array.isArray(v) ? v : []);

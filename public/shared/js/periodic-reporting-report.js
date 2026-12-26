@@ -2,13 +2,13 @@
 // A concise, designed management report built entirely as vector graphics and text: headline tiles, charts, short narratives and selected schedules.
 // It is not an extract: exhaustive evidence stays in the on-screen report. The only arithmetic here is adding or counting rows already in the document,
 // used for an internal reconciliation that is reported as a short note (and any difference), never as pages of assertions.
-import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261226-pr35";
-import * as M from "./periodic-reporting-model.js?v=20261226-pr35";
-import * as E from "./periodic-reporting-evidence.js?v=20261226-pr35";
-import { managementView, COVERAGE_LABEL } from "./periodic-reporting-management.js?v=20261226-pr35";
-import { footerText } from "./periodic-reporting-footer.js?v=20261226-pr35";
-import { KINDS, fmtDate, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261226-pr35";
-import { briefingDate, ORG_NAME, inrWords, criticalLine } from "./periodic-reporting-brief.js?v=20261226-pr35";
+import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261226-pr36";
+import * as M from "./periodic-reporting-model.js?v=20261226-pr36";
+import * as E from "./periodic-reporting-evidence.js?v=20261226-pr36";
+import { managementView, COVERAGE_LABEL } from "./periodic-reporting-management.js?v=20261226-pr36";
+import { footerText } from "./periodic-reporting-footer.js?v=20261226-pr36";
+import { KINDS, fmtDate, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261226-pr36";
+import { briefingDate, ORG_NAME, inrWords, criticalLine } from "./periodic-reporting-brief.js?v=20261226-pr36";
 
 const PW = 595.28, PH = 841.89, ML = 36, W = PW - 2 * ML, TOP = 62, BOT = PH - 48;
 const INK = "#1b2428", MUTE = "#5d6b70", RULE = "#b9c4c7", HAIR = "#dde4e6", HEAD = "#eceff0", ZEBRA = "#f6f8f8", ACC = "#0f5f54";
@@ -236,7 +236,7 @@ const checkResult = (c) => (c.skip ? c.skip : c.rounding ? `Agrees (display roun
 
 const TOPN = { daily: 6, weekly: 8, monthly: 10 };
 
-// The management PDF (issue #641): a summary page, one page per area, then three annexures. Every figure comes from the management view or the same model the
+// The management PDF (issue #641): a summary page, the areas flowing one after another, then three annexures. Every figure comes from the management view or the same model the
 // screen reads, so a measure cannot differ between formats. Page plan: daily 3 main pages, weekly 4, monthly 5.
 const covColor = { FULL: "#8fafbb", PART: "#df9f2f", NONE: "#c04030", NOT_ASSESSED: "#8a989c" };
 const matClass = (x) => (x.kind === "PM" ? "Packing" : "Raw");
@@ -269,16 +269,17 @@ export function buildReportPdf({ doc, annexures = [], onStep, exportedAt = null 
   f.h1("1", "Sales Performance", { page: true });
   salesSection(f, doc, v, n);
   // ---- production ---------------------------------------------------------------------------------------------------------------------------
-  if (doc.kind === "daily") f.gap(10);
-  f.h1("2", doc.kind === "daily" ? "Production Performance" : "Production and plan", { page: doc.kind !== "daily" });
+  f.gap(10);
+  f.h1("2", doc.kind === "daily" ? "Production Performance" : "Production and plan", { min: 190 });
   productionSection(f, doc, v, pnoun);
   // ---- materials ----------------------------------------------------------------------------------------------------------------------------
-  f.h1("3", full ? "Materials and procurement" : "Materials", { page: true });
+  f.gap(10);
+  f.h1("3", full ? "Materials and procurement" : "Materials", { min: doc.kind === "daily" ? 90 : 190 });
   materialsSection(f, doc, m, doc.kind !== "monthly");
   if (doc.kind === "monthly") procurementSection(f, doc);
   // ---- finished goods and finance -----------------------------------------------------------------------------------------------------------
-  if (doc.kind !== "monthly") f.gap(10);
-  f.h1("4", "Finished Goods", { page: doc.kind === "monthly" });
+  f.gap(10);
+  f.h1("4", "Finished Goods", { min: 160 });
   finishedSection(f, doc, v);
   f.gap(10);
   f.h1("5", "Finance");
@@ -467,7 +468,8 @@ function financeSection(f, doc, fin) {
 function annexureA(f, m) {
   if (m.state === "D") return;
   const list = m.access === "FULL" ? m.rows.filter((r) => r.coverage !== "FULL") : m.rows;
-  if (!list.length && !m.notAssessedCount) return;
+  const covered = m.access === "FULL" ? m.rows.filter((r) => r.coverage === "FULL") : [];
+  if (!list.length && !covered.length && !m.notAssessedCount) return;
   f.h1("A", m.access === "FULL" ? "Annexure A — Shortages not fully covered by approved indents" : "Annexure A — Materials short for batches in the queue", { page: true });
   if (m.access === "FULL" && list.length) {
     f.note("Batches short are split into those whose own need exceeds the recorded stock and those where other batches claim the same stock.");
@@ -476,6 +478,10 @@ function annexureA(f, m) {
   } else if (list.length) {
     if (!m.listComplete) f.note("The list holds the materials with the most batches short.");
     f.table({ cols: [{ h: "Material" }, { h: "Class" }, { h: "Batches short", n: 1 }, { h: "Already in process", n: 1 }], rows: list.map((r) => [r.name, matClass(r), fmtInt(r.batches), fmtInt(r.inProcess)]), widths: [260, 70, 80, 90], size: 7.6 });
+  }
+  if (covered.length) {
+    f.h2("Short, but fully covered by approved indents", { keep: 70 });
+    f.table({ cols: [{ h: "Material" }, { h: "Class" }, { h: "Batches", n: 1 }, { h: "Short by", n: 1 }, { h: "Indents", n: 1 }], rows: covered.map((r) => [r.name, matClass(r), fmtInt(r.batches), r.short, r.indent]), widths: [210, 60, 50, 90, 90], size: 7.6 });
   }
   if (m.notAssessedCount) {
     f.h2("Not assessed: no usable stock record", { keep: 70 });
@@ -488,7 +494,8 @@ function annexureB(f, doc, noun) {
   const n = TOPN[doc.kind] || 8;
   const sched = [["sales_territory", "territories", "Territory"], ["sales_products", "products", "Product"], ["sales_skus", "SKUs", "SKU"]].filter(([key]) => M.dataOf(doc, key));
   if (!sched.length) return;
-  f.h1("B", "Annexure B — Leading territories, products and SKUs", { page: true });
+  f.gap(10);
+  f.h1("B", "Annexure B — Leading territories, products and SKUs", { min: 160 });
   for (const [key, label, head] of sched) {
     const r = M.rankRows(doc, key), listRows = key === "sales_territory" ? r.rows.filter((x) => !M.isUnmapped(x)) : r.rows;
     if (!listRows.length) continue;
@@ -516,18 +523,20 @@ function annexureB(f, doc, noun) {
 // ---- Annexure C: records to correct, grouped by cause and action, with the batch numbers under each group ------------------------------------------
 function annexureC(f, doc, m) {
   const ev = E.independentEvidence(doc), ex = ev.status === "OK" ? E.requirementExceptions(ev, doc) || [] : [];
-  const groups = m.notAssessed || [], records = E.priorityView(doc, 1)?.records || [];
-  if (!ex.length && !groups.length && !records.length) return;
-  f.h1("C", "Annexure C — Records to correct", { page: true });
-  if (records.length) {
-    f.h2("Stock records to correct before the material can be judged", { keep: 60 });
-    f.table({ cols: [{ h: "Raw material" }, { h: "Unit" }, { h: "Batches", n: 1 }, { h: "Stock-record issue" }], rows: records.map((r) => [r.name, r.uom || "—", r.batches === null ? "—" : fmtInt(r.batches), r.label]), widths: [200, 40, 50, 210], size: 7.6, maxLines: 3 });
-  }
+  const groups = m.notAssessed || [], rec = E.splitRecords(E.priorityView(doc, 1)?.records, m);
+  if (!ex.length && !groups.length && !rec.defects.length && !rec.other.length && !rec.repeated) return;
+  f.gap(10);
+  f.h1("C", "Annexure C — Records to correct and other checks", { min: 160 });
+  const recordTable = (rows, last) => f.table({ cols: [{ h: "Raw material" }, { h: "Unit" }, { h: "Batches not yet started", n: 1 }, { h: last }], rows: rows.map((r) => [r.name, r.uom || "—", r.batches === null ? "—" : fmtInt(r.batches), r.label]), widths: [190, 40, 90, 180], size: 7.6, maxLines: 3 });
   for (const g of groups) {
     f.h2(`${g.cause} — ${g.action}`, { keep: 60 });
     f.table({ cols: [{ h: "Material" }, { h: "Class" }, { h: "Batches affected", n: 1 }], rows: g.materials.map((x) => [x.name, matClass(x), fmtInt(x.batches)]), widths: [300, 100, 100], size: 7.6 });
   }
+  if (rec.defects.length) { f.h2("Further raw-material stock records to correct (batches not yet started)", { keep: 60 }); recordTable(rec.defects, "Stock-record issue"); }
+  if (rec.other.length) { f.h2("Other raw-material checks, not record defects (batches not yet started)", { keep: 60 }); recordTable(rec.other, "Reading"); }
+  if (rec.repeated) f.note(`${fmtInt(rec.repeated)} raw-material ${rec.repeated === 1 ? "entry" : "entries"} of the batches-not-yet-started check ${rec.repeated === 1 ? "is" : "are"} not repeated here: the same materials appear above or in section 3 and Annexure A, which count the whole batch queue.`);
   if (ex.length) {
+    f.h2("Material requirement exceptions (all active batches)", { keep: 60 });
     f.p(`${E.exceptionSummary(ex)} These are record exceptions, not shortages, and not-applicable is never assumed.`, { size: 8, color: INK });
     const by = new Map();
     for (const r of ex) { const k = `${r.reason}\u0000${r.action}`; by.set(k, [...(by.get(k) || []), r]); }

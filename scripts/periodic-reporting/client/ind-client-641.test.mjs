@@ -175,5 +175,5 @@ test("module tokens: every periodic-reporting import carries the one release tok
   const files = fs.readdirSync(new URL("public/shared/js/", root)).filter((f) => /^periodic-reporting.*\.js$/.test(f));
   const toks = new Set();
   for (const f of files) for (const m of read(`public/shared/js/${f}`).matchAll(/\?v=(\d{8}-pr\d+)/g)) toks.add(m[1]);
-  assert.deepEqual([...toks], ["20261226-pr35"]);
+  assert.deepEqual([...toks], ["20261226-pr36"]);
 });

@@ -629,7 +629,8 @@ test("critical stock item: a small positive stock never reads as zero cover; a t
 
 // ---- concise management PDF (package 3): structure, lengths, wording, populations, source dates ------------------------------------------------------
 const pageCount = (doc) => (Buffer.from(buildReportPdf({ doc, annexures: buildAnnexures(doc) })).toString("latin1").match(/\/Type \/Page\b/g) || []).length;
-const PDF_PAGES = { daily: [3, 3], weekly: [4, 4], monthly: [5, 5] };
+// The page targets are ceilings (issue #641): sections flow into the space left, so a lighter month needs fewer pages and is never padded to a count.
+const PDF_PAGES = { daily: [2, 3], weekly: [3, 4], monthly: [4, 5] };
 for (const kind of KINDS) {
   test(`${kind}: the PDF is a concise, paginated management report with the five sections, no annexure, alerts chapter or technical id`, async () => {
     const doc = await getWith({ namedSku: "ranked", categoryEvidence: true, gates: "live" }, kind), t = pdfText(doc), raw = buildReportPdf({ doc, annexures: buildAnnexures(doc) });

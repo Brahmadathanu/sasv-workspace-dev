@@ -1,12 +1,12 @@
 // Periodic Management Reporting — the "More detail" overlay of each on-screen card.
 // Compact ERP tables and plain figures only (no charts, no tiles). Every number is a server figure; nothing is derived beyond shares the server returned.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, periodLabel } from "./periodic-reporting-contract.js?v=20261226-pr35";
-import { esc } from "./periodic-reporting-charts.js?v=20261226-pr35";
-import * as M from "./periodic-reporting-model.js?v=20261226-pr35";
-import * as E from "./periodic-reporting-evidence.js?v=20261226-pr35";
-import { matrixModel, numericCol } from "./periodic-reporting-matrix.js?v=20261226-pr35";
-import { materialsView } from "./periodic-reporting-management.js?v=20261226-pr35";
-import { inrWords, longDate, pipelineTable, coverStatus, materialsMatrix, priorityMaterialLine } from "./periodic-reporting-brief.js?v=20261226-pr35";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, periodLabel } from "./periodic-reporting-contract.js?v=20261226-pr36";
+import { esc } from "./periodic-reporting-charts.js?v=20261226-pr36";
+import * as M from "./periodic-reporting-model.js?v=20261226-pr36";
+import * as E from "./periodic-reporting-evidence.js?v=20261226-pr36";
+import { matrixModel, numericCol } from "./periodic-reporting-matrix.js?v=20261226-pr36";
+import { materialsView } from "./periodic-reporting-management.js?v=20261226-pr36";
+import { inrWords, longDate, pipelineTable, coverStatus, materialsMatrix, priorityMaterialLine } from "./periodic-reporting-brief.js?v=20261226-pr36";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation, STATUS_TEXT } from "./ei-alerts-model.js?ei-r8=24";
 
@@ -138,7 +138,9 @@ function materials(doc) {
       }
       if (pv.kinds.length) out.push(note(`${pv.wording} A batch short of several materials is counted once in the batch totals and appears under each material.`));
       if (pv.indView) out.push(note(`${pv.indView.headline}${pv.indView.note ? ` ${pv.indView.note}` : ""}`));
-      if (pv.records.length) out.push(table(["Raw material", "Unit", { h: "Batches", n: 1 }, "Stock-record issue"], pv.records.slice(0, 12).map((r) => [esc(r.name), esc(r.uom || "—"), esc(r.batches === null ? "—" : fmtInt(r.batches)), esc(r.label)]), "Stock records to correct before the material can be judged"));
+      const rec = E.splitRecords(pv.records), recTable = (rows, last, title) => table(["Raw material", "Unit", { h: "Batches", n: 1 }, last], rows.slice(0, 12).map((r) => [esc(r.name), esc(r.uom || "—"), esc(r.batches === null ? "—" : fmtInt(r.batches)), esc(r.label)]), title);
+      if (rec.defects.length) out.push(recTable(rec.defects, "Stock-record issue", "Stock records to correct (raw materials, batches not yet started)"));
+      if (rec.other.length) out.push(recTable(rec.other, "Reading", "Other raw-material checks, not record defects (batches not yet started)"));
       if (pv.ind) out.push(note(`Indirect materials: ${pv.indHead}. ${pv.ind}`));
       if (pv.exc) {
         out.push(kv([["Active batches assessed", esc(fmtInt(pv.exc.evidence))], ["No recorded recipe", esc(fmtInt(pv.exc.recipe))], ["No packing-material basis", esc(fmtInt(pv.exc.pack))], ["Both", esc(fmtInt(pv.exc.both))]], "Requirement exceptions (distinct batches)"));
