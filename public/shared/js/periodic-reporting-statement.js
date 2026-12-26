@@ -8,10 +8,10 @@
 //   BANK_MANUFACTURING_CLOSE_V1                    the existing server close (qualified; every figure present). Its bank-issue fields are the server's own safeguard and stay there.
 //   DEPARTMENTAL_MANUFACTURING_STATEMENT_V1        the departmental statement requested under server PR #638 (see PERIODIC_REPORTING_DEPARTMENTAL_STATEMENT_CONTRACT_20261218.md):
 //                                                  historical-cutoff rows, figures may be null with a reason, no bank total and no bank-issue right.
-import { tokenOf, fmtToken, fmtDate, fmtInstant, periodLabel } from "./periodic-reporting-contract.js?v=20261225-pr33";
-import { esc } from "./periodic-reporting-charts.js?v=20261225-pr33";
-import { PdfDoc, textWidth } from "./periodic-reporting-pdf.js?v=20261225-pr33";
-import { footerText } from "./periodic-reporting-footer.js?v=20261225-pr33";
+import { tokenOf, fmtToken, fmtDate, fmtInstant, periodLabel } from "./periodic-reporting-contract.js?v=20261226-pr34";
+import { esc } from "./periodic-reporting-charts.js?v=20261226-pr34";
+import { PdfDoc, textWidth } from "./periodic-reporting-pdf.js?v=20261226-pr34";
+import { footerText } from "./periodic-reporting-footer.js?v=20261226-pr34";
 
 export const BANK_CONTRACT = "BANK_MANUFACTURING_CLOSE_V1";
 export const DEPT_CONTRACT = "DEPARTMENTAL_MANUFACTURING_STATEMENT_V1";
@@ -354,7 +354,7 @@ export const noticeLines = (st) => {
 };
 
 const rowClass = (l) => (l.t === "line" ? "" : `pw-sub pw-${l.t}`);
-export function statementHtml(doc, requested, { exporter } = {}) {
+export function statementHtml(doc, requested, { exportedAt } = {}) {
   const st = statementOf(doc, requested);
   if (st.state !== "OK") return unavailableHtml(st);
   const d = st.data, lines = statementLines(st);
@@ -366,7 +366,7 @@ export function statementHtml(doc, requested, { exporter } = {}) {
   const table = `<section class="pw-stage"><div class="pw-tablewrap"><table class="pw-tbl pw-stmt" data-statement="1"><thead><tr>${COLUMNS.map((h, i) => `<th${cls(i)}>${esc(h)}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div></section>`;
   const notes = [...noticeLines(st), ...footerNotes(st), ROUNDING_NOTE];
   const counts = classLine(st) ? `<p class="pr-note" role="status" data-valuation-classes="1">Valuation: ${esc(classLine(st))}.</p>` : "";
-  return `<article class="pw-doc" data-report="${esc(doc.report_id || "")}" data-statement-root="1">${head}${table}<div class="pw-notes">${counts}${notes.map((t) => `<p class="pr-note" role="status" data-stage-notice="1">${esc(t)}</p>`).join("")}</div>${exporter ? `<footer class="pw-foot"><p data-export-footer="1">${esc(footerText(exporter))}</p></footer>` : ""}</article>`;
+  return `<article class="pw-doc" data-report="${esc(doc.report_id || "")}" data-statement-root="1">${head}${table}<div class="pw-notes">${counts}${notes.map((t) => `<p class="pr-note" role="status" data-stage-notice="1">${esc(t)}</p>`).join("")}</div>${exportedAt ? `<footer class="pw-foot"><p data-export-footer="1">${esc(footerText(exportedAt))}</p></footer>` : ""}</article>`;
 }
 export function unavailableHtml(st, { denied = false } = {}) {
   const why = denied ? "Your permissions do not include the manufacturing statement." : st?.why || "The statement is not available.";
@@ -386,12 +386,12 @@ const csvText = (v) => { if (v === null || v === undefined || v === "") return "
 export function csvRows(st) {
   return statementLines(st).map((l) => [l.t === "line" ? String(l.no) : "", l.t === "line" ? l.stage : ["sub", "prov", "isub"].includes(l.t) ? stageLabel(l.token) : "", l.product, l.batch, l.status, l.raw.qty, l.uom, l.raw.rate, l.raw.value, l.remarks]);
 }
-export function statementCsv(doc, requested, { exporter } = {}) {
+export function statementCsv(doc, requested, { exportedAt } = {}) {
   const st = statementOf(doc, requested);
   if (st.state !== "OK") throw new Error("The statement is not available; no CSV is produced.");
   const numeric = new Set([5, 7, 8]);
   const lines = [CSV_HEADER.map(csvText).join(","), ...csvRows(st).map((row) => row.map((c, i) => (numeric.has(i) && /^-?\d+(\.\d+)?$/.test(String(c)) ? String(c) : csvText(c))).join(","))];
-  const notes = [basisLine(st), observationLine(st), ...noticeLines(st), ...footerNotes(st), ...(exporter ? [footerText(exporter)] : [])].filter(Boolean);
+  const notes = [basisLine(st), observationLine(st), ...noticeLines(st), ...footerNotes(st), ...(exportedAt ? [footerText(exportedAt)] : [])].filter(Boolean);
   if (notes.length) lines.push("", ...notes.map((n) => [csvText("Note"), csvText(n)].join(",")));
   const body = `\uFEFF${lines.join("\r\n")}\r\n`;
   return new TextEncoder().encode(body);
@@ -401,7 +401,7 @@ export const fileStem = (doc, requested) => { const st = statementOf(doc, reques
 // ---- PDF (A4 landscape, vector text, one integrated table, repeating header, continuous page numbers) --------------------------------------------
 const wrap = (str, size, maxW, bold = false) => { const out = []; let cur = ""; for (let w of String(str).split(/\s+/).filter(Boolean)) { while (textWidth(w, size, bold) > maxW) { let k = w.length; while (k > 1 && textWidth(w.slice(0, k), size, bold) > maxW) k--; if (cur) { out.push(cur); cur = ""; } out.push(w.slice(0, k)); w = w.slice(k); } const t = cur ? `${cur} ${w}` : w; if (cur && textWidth(t, size, bold) > maxW) { out.push(cur); cur = w; } else cur = t; } if (cur) out.push(cur); return out.length ? out : [""]; };
 const SUBS = new Set(["sub", "prov", "isub", "grand", "avail"]);
-export function statementPdf(doc, requested, { exporter } = {}) {
+export function statementPdf(doc, requested, { exportedAt } = {}) {
   const st = statementOf(doc, requested);
   if (st.state !== "OK") throw new Error("The statement is not available; no PDF is produced.");
   const d = st.data, all = statementLines(st), c = st.classes || {}, n = (k) => Number(c[k] || 0);
@@ -434,7 +434,7 @@ export function statementPdf(doc, requested, { exporter } = {}) {
     pg.rect(M, top - 13, W, 14, { fill: ink });
     COLUMNS.forEach((h, i) => pg.text(rightCols.includes(i) ? x0(i) + cw[i] - 3.5 : x0(i) + 3.5, top - 3.4, h, { size: 7, bold: true, color: "#ffffff", align: rightCols.includes(i) ? "right" : "left" }));
     pg.line(M, PH - 34, PW - M, PH - 34, { color: "#b9b2a3", lw: 0.4 });
-    pg.text(M, PH - 22, footerText(exporter), { size: 7, color: muted, maxW: W - 90 });
+    pg.text(M, PH - 22, footerText(exportedAt), { size: 7, color: muted, maxW: W - 90 });
     pg.text(PW - M, PH - 22, `Page ${nn} of ${total}`, { size: 7.5, align: "right", color: ink });
   };
   pages.forEach((slice, pi) => {

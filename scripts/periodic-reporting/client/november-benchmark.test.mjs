@@ -12,7 +12,7 @@ const pdfOf = (bytes) => [...Buffer.from(bytes).toString("latin1").matchAll(/\((
 const pages = (bytes) => (Buffer.from(bytes).toString("latin1").match(/\/Type\s*\/Page\b/g) || []).length;
 const csvOf = (doc, sel = ALL, o) => Buffer.from(ST.statementCsv(doc, sel, o)).toString("utf8").replace(/^\uFEFF/, "").split("\r\n");
 const tk = (v) => String(v?.token ?? v), num = (v) => Number(tk(v)), cents = (s) => BigInt(tk(s).replace(/[^\d]/g, "")); // exact-decimal helpers (2 dp amounts)
-const exporter = { name: "Test Exporter", at: new Date("2026-12-21T09:05:00Z") };
+const exportedAt = new Date("2026-12-21T09:05:00Z");
 
 test("November benchmark: every count and amount reconciles", () => {
   const doc = novemberDoc(), st = ST.statementOf(doc, ALL); assert.equal(st.state, "OK", st.why);
@@ -57,7 +57,7 @@ test("November benchmark: ten columns, continuous serials, inline WIP figures, s
 test("November benchmark: screen, CSV and PDF agree for all seven stage selections", () => {
   for (const sel of ST.stageCombinations()) {
     const doc = novemberDoc(sel), st = ST.statementOf(doc, sel); assert.equal(st.state, "OK", `${sel}: ${st.why}`);
-    const detail = ST.statementLines(st).filter((l) => l.t === "line"), html = ST.statementHtml(doc, sel), csv = csvOf(doc, sel, { exporter }), pdf = ST.statementPdf(doc, sel, { exporter }), p = pdfOf(pdf);
+    const detail = ST.statementLines(st).filter((l) => l.t === "line"), html = ST.statementHtml(doc, sel), csv = csvOf(doc, sel, { exportedAt }), pdf = ST.statementPdf(doc, sel, { exportedAt }), p = pdfOf(pdf);
     assert.equal((html.match(/<tr class="">/g) || []).length, detail.length, `${sel}: screen rows`);
     const body = csv.slice(1, csv.indexOf("")).map((l) => l.split(",")); assert.equal(body.filter((c) => /^\d+$/.test(c[0])).length, detail.length, `${sel}: CSV rows`);
     // identical identities and decimals everywhere
@@ -67,12 +67,12 @@ test("November benchmark: screen, CSV and PDF agree for all seven stage selectio
   }
 });
 
-test("November benchmark: A4 landscape, several pages, header repeated, continuous page numbers, exporter footer, nothing truncated", () => {
-  const doc = novemberDoc(), pdf = ST.statementPdf(doc, ALL, { exporter }), raw = Buffer.from(pdf).toString("latin1"), p = pdfOf(pdf), n = pages(pdf);
+test("November benchmark: A4 landscape, several pages, header repeated, continuous page numbers, export-time footer, nothing truncated", () => {
+  const doc = novemberDoc(), pdf = ST.statementPdf(doc, ALL, { exportedAt }), raw = Buffer.from(pdf).toString("latin1"), p = pdfOf(pdf), n = pages(pdf);
   assert.match(raw, /\/MediaBox\s*\[\s*0\s+0\s+841\.89\s+595\.28\s*\]/); assert.ok(n >= 6 && n <= 10, `a 149-row statement is ${n} pages`);
   assert.equal((p.match(/No\. Stage Product Batch No\./g) || p.match(/Batch No\./g) || []).length >= n, true, "the column header repeats on every page");
   for (let i = 1; i <= n; i++) assert.ok(p.includes(`Page ${i} of ${n}`));
-  assert.equal((p.match(/Exported by: Test Exporter \| 21 Dec 2026, 02:35 PM IST/g) || []).length, n, "the exporter and export time (IST) on every page");
+  assert.equal((p.match(/Exported on 21 Dec 2026, 02:35 PM IST/g) || []).length, n, "the export time (IST) on every page");
   assert.doesNotMatch(p, /Cutoff|source revision|generated 2|Departmental statement prepared/i);
   for (const r of ST.statementOf(doc, ALL).rows) assert.ok(p.includes(r.batch_number), `${r.batch_number} present`);
 });

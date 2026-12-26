@@ -1,16 +1,16 @@
 // Periodic Management Reporting — management report composition (daily, weekly, monthly).
 // Builds HTML strings from a document of sections (the complete on-demand report or the restricted preview). One composition feeds three outputs:
 // the screen/A4 report, the portrait share cards and the annexures. It displays server figures; it derives none.
-import { KINDS, SECTION_LABELS, CHAPTERS, hasPayload, statusInfo, reasonLabel, scopeLabel, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtInrFull, fmtDec, periodLabel, num, NO_PAYLOAD, fiscalLabel } from "./periodic-reporting-contract.js?v=20261225-pr33";
-import { esc, dumbbell, flow, chip, compare3, rankBars, stackBar, ring, columns, bullet, heat, TONES, MOTIF } from "./periodic-reporting-charts.js?v=20261225-pr33";
-import { briefingHtml, briefingCards, dashboardHtml, ORG_NAME, briefingDate } from "./periodic-reporting-brief.js?v=20261225-pr33";
-import { story, planCountsHtml, exceptionPair } from "./periodic-reporting-story.js?v=20261225-pr33";
-import * as M from "./periodic-reporting-model.js?v=20261225-pr33";
-import * as E from "./periodic-reporting-evidence.js?v=20261225-pr33";
+import { KINDS, SECTION_LABELS, CHAPTERS, hasPayload, statusInfo, reasonLabel, scopeLabel, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtInrFull, fmtDec, periodLabel, num, NO_PAYLOAD, fiscalLabel } from "./periodic-reporting-contract.js?v=20261226-pr34";
+import { esc, dumbbell, flow, chip, compare3, rankBars, stackBar, ring, columns, bullet, heat, TONES, MOTIF } from "./periodic-reporting-charts.js?v=20261226-pr34";
+import { briefingHtml, briefingCards, dashboardHtml, ORG_NAME, briefingDate } from "./periodic-reporting-brief.js?v=20261226-pr34";
+import { story, planCountsHtml, exceptionPair } from "./periodic-reporting-story.js?v=20261226-pr34";
+import * as M from "./periodic-reporting-model.js?v=20261226-pr34";
+import * as E from "./periodic-reporting-evidence.js?v=20261226-pr34";
 import { yieldText, pipelineTotals, exceptionReason, humanise, pipelineStateLabel, evidenceLabel, measureLabel } from "./ei-production-model.js?ei-r8=24";
-import { diagnosticsModel, diagnosticsButton } from "./periodic-reporting-diagnostics.js?v=20261225-pr33";
-import { readinessHtml } from "./periodic-reporting-readiness.js?v=20261225-pr33";
-import { detailHtml } from "./periodic-reporting-detail.js?v=20261225-pr33";
+import { diagnosticsModel, diagnosticsButton } from "./periodic-reporting-diagnostics.js?v=20261226-pr34";
+import { readinessHtml } from "./periodic-reporting-readiness.js?v=20261226-pr34";
+import { detailHtml } from "./periodic-reporting-detail.js?v=20261226-pr34";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation, STATUS_TEXT } from "./ei-alerts-model.js?ei-r8=24";
 
@@ -482,7 +482,7 @@ function igLeaders(doc) {
 }
 export function infographicCard(doc, ctx = {}) {
   const k = KINDS[doc.kind];
-  return { id: "infographic", title: `${k.title} infographic`, html: briefingHtml(doc, { exporter: ctx.exporter || null }) };
+  return { id: "infographic", title: `${k.title} infographic`, html: briefingHtml(doc, { exportedAt: ctx.exportedAt || null }) };
 }
 
 // The PDF dossier: the executive briefing first, then narrative analytical sections, then the annexures.

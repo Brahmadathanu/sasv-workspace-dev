@@ -1,9 +1,9 @@
 // Periodic Management Reporting: "Records to complete" (on screen only).
 // Renders the server's own diagnostic groups (EI_EXCEPTION_DIAGNOSTICS_V1) in plain words. The server decides which groups exist, their titles, remedies and counts;
 // this module only validates the shape and presents it. It derives no figure, calls nothing and is never part of a document, a PDF or a share image.
-import { esc } from "./periodic-reporting-charts.js?v=20261225-pr33";
-import { hasPayload, num, fmtInt, fmtDate } from "./periodic-reporting-contract.js?v=20261225-pr33";
-import { RM_PRIORITY_CAUSE } from "./periodic-reporting-evidence.js?v=20261225-pr33";
+import { esc } from "./periodic-reporting-charts.js?v=20261226-pr34";
+import { hasPayload, num, fmtInt, fmtDate } from "./periodic-reporting-contract.js?v=20261226-pr34";
+import { RM_PRIORITY_CAUSE } from "./periodic-reporting-evidence.js?v=20261226-pr34";
 
 export const DIAGNOSTICS_SECTION = "exception_diagnostics";
 export const DIAGNOSTICS_CONTRACT = "EI_EXCEPTION_DIAGNOSTICS_V1";
@@ -138,6 +138,6 @@ export function diagnosticsButton(diag, model) {
 
 /** The accessible in-page dialog (a full-screen sheet on narrow devices). Closed by the cross, Escape or the backdrop (the controller wires them). */
 export function diagnosticsDialogHtml(model, opts = {}) {
-  const body = diagnosticsHtml(model || { state: "unavailable", groups: [] }, { loading: opts.loading, error: opts.error, residual: opts.residual || [] });
+  const body = diagnosticsHtml(model || { state: "unavailable", groups: [] }, { loading: opts.loading, error: opts.error, residual: opts.residual || [] }) + (opts.unassessed || "");
   return `<div class="ps-ov ps-ov-full" data-act="ov-close" data-ov="diag"><section class="ps-dlg ps-dlg-diag" role="dialog" aria-modal="true" aria-labelledby="prDiagTitle" tabindex="-1"><header class="ps-dh"><div><h2 id="prDiagTitle">Records to complete</h2><p>Materials · as the system holds them today</p></div><button type="button" class="pr-btn pr-ic" data-act="ov-close" data-ov-x="1" aria-label="Close" title="Close"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg><span class="pr-bl">Close</span></button></header><div class="ps-db">${body}</div></section></div>`;
 }

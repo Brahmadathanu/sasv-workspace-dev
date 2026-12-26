@@ -81,8 +81,8 @@ for (const kind of ["daily", "weekly", "monthly"]) {
     assert.deepEqual(briefingCards(doc).map((c) => c.id).sort(), ["fg", "finance", "materials", "production", "sales"], "a card for each relevant lens");
     assert.doesNotMatch(text, /sasv:|report_id|Alert|attention|TRANSFERRED_ONLY|NOT_INITIATED|FG_BULK|WORK_IN_PROCESS/i);
     assert.doesNotMatch(html, /pr-mast-kick|pr-badge|pr-chip/);
-    assert.match(text, /Recorded sales value for the (day|week|month)/);
-    assert.match(text, /(lakh|crore)/);
+    assert.match(text, /Sales ₹[\d.,]+ (lakh|cr)/);
+    assert.match(text, /(lakh|cr)/);
     assert.ok(html.length < 12000, "compact");
   });
 }
@@ -135,7 +135,7 @@ test("the PDF is a vector report with proof, the pipeline matrix and no overdue 
   const txt = Buffer.from(bytes).toString("latin1");
   assert.ok(!/\/Subtype \/Image/.test(txt), "no raster images in the PDF");
   assert.ok(/Reporting basis/.test(txt) && /Internal reconciliation: \d+ of \d+ reported figures/.test(txt));
-  assert.ok(!/Proof of reported figures|Annexure [B-Z]|Management Alerts/.test(txt), "no proof chapter, annexure or alerts chapter in the PDF");
+  assert.ok(!/Proof of reported figures|Management Alerts/.test(txt), "no proof chapter or alerts chapter in the PDF");
   assert.ok(/Page 1 of \d+/.test(txt));
   assert.ok(!/past due|past-due|overdue/i.test(txt), "no overdue wording anywhere in the PDF");
 });

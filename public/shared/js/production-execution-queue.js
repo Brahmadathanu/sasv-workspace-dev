@@ -1,7 +1,7 @@
 /* production-execution-queue.js */
 import { supabase } from "./supabaseClient.js";
 import { installHomeNavigation } from "./sasv-home-nav.js";
-import { isPmOk, isPmBlocked, isRmClearForExecution, isFastConversion, rmGateState, pmGateState, rmDisplay, pmDisplay, laneLabel, laneClass, recommendedAction, executionLogic, laneCounts, lensMatches, lineClassLabel, EVIDENCE_REVIEW_TEXT, EVIDENCE_REVIEW_HINT, applyEvidenceContract } from "./peq-gate-state.js?v=20261225-pr33";
+import { isPmOk, isPmBlocked, isRmClearForExecution, isFastConversion, rmGateState, pmGateState, rmDisplay, pmDisplay, laneLabel, laneClass, recommendedAction, executionLogic, laneCounts, lensMatches, lineClassLabel, EVIDENCE_REVIEW_TEXT, EVIDENCE_REVIEW_HINT, applyEvidenceContract } from "./peq-gate-state.js?v=20261226-pr34";
 
 const MODULE_ID = "production-execution-queue";
 let PERM_CAN_VIEW = false;
@@ -116,13 +116,13 @@ function applyRmReturnFocusContext() {
 
   if (!RETURN_FROM_RM_CONTEXT.syncOk) {
     showToast(
-      "Allocation saved, but background sync reported a warning. Queue is reloading latest snapshot.",
+      "Allocation saved. Blocker lists are not updated yet and will catch up later.",
       "info",
       5200,
     );
   } else {
     showToast(
-      "Allocation saved and synced. Returned to Execution Queue.",
+      "Allocation saved. Blocker lists will update shortly. Returned to Execution Queue.",
       "success",
     );
   }

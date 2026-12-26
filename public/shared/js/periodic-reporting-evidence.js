@@ -3,9 +3,9 @@
 // the CURRENT active batches: it never states a physical shortage, a work stoppage, a ready batch or a readiness percentage. physical_shortage_count,
 // work_stoppage_count and ready_batch_count are deliberately null on the server and are never shown as zero. A missing, withheld, old or conflicting
 // contract fails closed: the report says the evidence is not available and prints no readiness reading from legacy flags.
-import { hasPayload, num, fmtInt, fmtQty, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261225-pr33";
-import { sec, pipelineVm, PIPELINE_ORDER, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261225-pr33";
-import { readinessOf, readinessNote } from "./periodic-reporting-readiness.js?v=20261225-pr33";
+import { hasPayload, num, fmtInt, fmtQty, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261226-pr34";
+import { sec, pipelineVm, PIPELINE_ORDER, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261226-pr34";
+import { readinessOf, readinessNote } from "./periodic-reporting-readiness.js?v=20261226-pr34";
 
 const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -481,8 +481,8 @@ export function indRequirementPriority(doc) {
   const items = [];
   for (const x of p.items) {
     const rank = obj(x) ? int(x.rank) : null, net = obj(x) ? num(x.net_requirement_qty) : null;
-    if (!obj(x) || rank === null || !x.name || !["ESTABLISHED", "PROVISIONAL"].includes(x.evidence_state) || net === null) return bad("had a malformed item");
-    items.push({ rank, name: String(x.name), uom: x.uom ? String(x.uom) : "", provisional: x.evidence_state === "PROVISIONAL", net, gross: num(x.demand_qty), stock: num(x.stock_qty), open: num(x.outstanding_indent_qty), stockAsOf: ymd(x.stock_as_of), basis: x.basis_text ? String(x.basis_text) : "" });
+    if (!obj(x) || rank === null || !x.name || !["ESTABLISHED", "PROVISIONAL"].includes(x.evidence_state) || (net === null && x.procurement_restricted !== true)) return bad("had a malformed item");
+    items.push({ restricted: x.procurement_restricted === true, rank, name: String(x.name), uom: x.uom ? String(x.uom) : "", provisional: x.evidence_state === "PROVISIONAL", net, gross: num(x.demand_qty), stock: num(x.stock_qty), open: num(x.outstanding_indent_qty), stockAsOf: ymd(x.stock_as_of), basis: x.basis_text ? String(x.basis_text) : "" });
   }
   if (items.filter((i) => i.provisional).length > provRanked) return bad("did not reconcile");
   return { invalid: null, established: true, state: p.state, assessed, ranked, provisional: prov, partial: p.partial_coverage === true, items };
@@ -495,8 +495,8 @@ export function indView(ip, nItems) {
   const early = ip.provisional === 0 ? "" : ip.provisional === ip.assessed ? "These readings rest on fewer than 12 months of recorded use, so they are early indications, not purchase recommendations."
     : `${n(ip.provisional, "reading rests", "readings rest")} on fewer than 12 months of recorded use and ${ip.provisional === 1 ? "is an early indication" : "are early indications"}, not purchase recommendations.`;
   const partial = ip.partial ? "Some items are not ranked because their records need review." : "";
-  const items = ip.items.slice(0, nItems).map((i) => ({ rank: i.rank, name: i.name, uom: i.uom, provisional: i.provisional, net: i.net, gross: i.gross, stock: i.stock, open: i.open, stockAsOf: i.stockAsOf, basis: i.basis,
-    line: `${fmtQty(i.net)}${i.uom ? ` ${i.uom}` : ""} still needed · ${i.stock === null ? "stock not recorded" : `${fmtQty(i.stock)} in stock`}${i.open ? ` · ${fmtQty(i.open)} on open indents` : ""}${i.basis ? ` · ${i.basis.replace(/^Based on/, "based on")}` : ""}${i.provisional ? " · early indication" : ""}` }));
+  const items = ip.items.slice(0, nItems).map((i) => ({ rank: i.rank, name: i.name, uom: i.uom, restricted: i.restricted, provisional: i.provisional, net: i.net, gross: i.gross, stock: i.stock, open: i.open, stockAsOf: i.stockAsOf, basis: i.basis,
+    line: `${i.restricted ? "" : `${fmtQty(i.net)}${i.uom ? ` ${i.uom}` : ""} still needed · `}${i.stock === null ? "stock not recorded" : `${fmtQty(i.stock)} in stock`}${i.open ? ` · ${fmtQty(i.open)} on open indents` : ""}${i.basis ? ` · ${i.basis.replace(/^Based on/, "based on")}` : ""}${i.provisional ? " · early indication" : ""}` }));
   return { state: ip.state, headline, early, partial, assessed: ip.assessed, ranked: ip.ranked, provisional: ip.provisional, items, shown: items.length, complete: ip.items.length <= nItems && ip.items.length === ip.ranked, note: [early, partial].filter(Boolean).join(" ") };
 }
 export const PM_ACTION = Object.freeze({ MISSING_PACKING_REQUIREMENT: "Record the packing requirement", MISSING_PACKING_ROUTE: "Record the packing route", RESIDUAL_BULK_DISPOSITION: "Decide whether to pack, blend or dispose of the residual bulk", IMMEDIATE_PACKING_COMMITMENT_REQUIRED: "Commit packing material for packing now", RESIDUAL_BULK_PACK_COMMITMENT_REQUIRED: "Commit a pack size for the residual bulk", LATER_STAGE_PACKING: "No action yet: packing comes at a later stage", OTHER_EVIDENCE_EXCEPTION: "Review the batch evidence" });

@@ -26,7 +26,7 @@ for (const [w, h] of [[320, 640], [390, 844], [768, 1024], [1280, 900]]) {
     if (w <= 700) assert.ok(info.full, "full-screen sheet on a narrow device");
     assert.match(info.diag, /Records to complete/); assert.match(info.diag, /Not imported: Dec 2025/); assert.match(info.diag, /Carbon Paper:?\s+8 months/);
     assert.doesNotMatch(info.diag, /UOM_MISMATCH|IND_[A-Z_]+|EI_EXCEPTION|MATERIAL_EVIDENCE/);
-    assert.match(info.text, /Items needing supply\s+15 of 27/);
+    assert.doesNotMatch(info.text, /Items needing supply/, "indirect-material requirements are in Details, not the main screen (issue 641 design, section 6.5)");
     assert.equal(app.mock.st.calls.filter((c) => c.args?.p_section === "exception_diagnostics").length, 1, "exactly one diagnostics read per report");
     // Tab stays inside; Escape closes and returns focus to the button
     for (let i = 0; i < 12; i++) await p.keyboard.press("Tab");
@@ -41,7 +41,7 @@ for (const [w, h] of [[320, 640], [390, 844], [768, 1024], [1280, 900]]) {
     assert.equal(app.mock.st.calls.filter((c) => c.args?.p_section === "exception_diagnostics").length, 1, "reopening does not read again");
     await p.click("[data-d=materials]"); await p.waitForSelector(".ps-dlg");
     const dlg = await p.evaluate(() => ({ overflow: document.documentElement.scrollWidth - innerWidth, text: document.querySelector(".ps-dlg").innerText }));
-    assert.equal(dlg.overflow, 0); assert.match(dlg.text, /Indirect materials \(consumables and fuel\): priority/); assert.match(dlg.text, /Box Strap White 12 MM - 5 KG/); assert.match(dlg.text, /Gross requirement/); assert.match(dlg.text, /On open indents/); assert.match(dlg.text, /early indications?, not purchase recommendations/i);
+    assert.equal(dlg.overflow, 0); assert.match(dlg.text, /Indirect materials \(consumables and fuel\): priority/); assert.match(dlg.text, /15 of 27/); assert.match(dlg.text, /Box Strap White 12 MM - 5 KG/); assert.match(dlg.text, /Gross requirement/); assert.match(dlg.text, /On open indents/); assert.match(dlg.text, /early indications?, not purchase recommendations/i);
     if (SHOTS) await p.screenshot({ path: `${SHOTS}/ind-detail-${w}.png`, fullPage: false });
     await p.keyboard.press("Escape");
     await app.close();

@@ -130,7 +130,7 @@ try {
     check(await page.locator('.ux6-classification-grid').evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length) === (width <= 760 ? 1 : 3), `${label}: Classification responsive column count`);
     check(await page.locator('.ux6-details-pair').evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length) === (width <= 760 ? 1 : 2), `${label}: Details pair responsive column count`);
     check(await page.locator('#fldClassNotes').evaluate((el) => !el.closest('.ux6-classification-grid')), `${label}: Classification notes remain below grid`);
-    for (const id of ['btnVerifyClassification', 'btnVerifyPortalDiseases', 'btnSavePortalDiseases', 'btnVerifyDetails']) {
+    for (const id of ['btnVerifyClassification', 'btnVerifyPortalDiseases', 'btnVerifyDetails']) {
       const button = page.locator(`#${id}`);
       await button.scrollIntoViewIfNeeded();
       check(await button.evaluate((el) => {
@@ -145,8 +145,10 @@ try {
     check(await page.locator('#portalClassificationCard .status-chip').evaluate((el) => Boolean(el.closest('.ux6-section-head'))), `${label}: stage badge stays in action heading`);
     // Compare DOM focus sequence with actual visual positions, then exercise Tab.
     const ids = await page.locator('#tab-details').evaluate((host) => {
-      const els = [...host.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])')];
-      const visual = [...els].sort((a, b) => { const x = a.getBoundingClientRect(), y = b.getBoundingClientRect(); return Math.abs(x.top - y.top) < 2 ? x.left - y.left : x.top - y.top; });
+      const els = [...host.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])')].filter((e) => e.getClientRects().length); // a hidden box cannot be focused
+      // cards sit side by side, so the order is read card by card, then by position within a card
+      const cards = [...host.querySelectorAll('.section-card')];
+      const visual = [...els].sort((a, b) => { const c = cards.indexOf(a.closest('.section-card')) - cards.indexOf(b.closest('.section-card')); if (c) return c; const x = a.getBoundingClientRect(), y = b.getBoundingClientRect(); return Math.abs(x.top - y.top) < 2 ? x.left - y.left : x.top - y.top; });
       return { dom: els.map((e) => e.id), visual: visual.map((e) => e.id) };
     });
     check(JSON.stringify(ids.dom) === JSON.stringify(ids.visual), `${label}: DOM focus order follows visual order`);

@@ -344,9 +344,8 @@ test("Download PDF is a concise vector A4 management report: summary, sections, 
   const bytes = fs.readFileSync(await dl.path());
   const f = pdfFacts(bytes);
   assert.equal(f.images, 0, "no raster image anywhere in the PDF");
-  assert.ok(!f.annexText, "no annexure is printed");
   const raw = Buffer.from(bytes).toString("latin1");
-  for (const h of ["Headline figures", "Sales Performance", "Production Performance", "Finished Goods", "Materials Inventory", "Finance", "Reporting basis"]) assert.ok(raw.includes(h), h);
+  for (const h of ["What needs attention", "Sales Performance", "Production", "Finished Goods", "Materials", "Finance", "Reporting basis"]) assert.ok(raw.includes(h), h);
   assert.ok(!/Proof of reported figures|Management Alerts|sasv:daily/.test(raw), "no proof chapter, alerts chapter or technical report id");
   const tmp = path.join(os.tmpdir(), `pr-${process.pid}.pdf`); fs.writeFileSync(tmp, bytes);
   const pageTxt = execFileSync("pdftotext", ["-layout", tmp, "-"], { encoding: "utf8" }).split("\f");
@@ -476,9 +475,8 @@ test("screen: no title block; prepared time by the Generate button; key figures 
   const t = await p.locator(".pr-reportview").innerText();
   assert.doesNotMatch(t, /Santhigiri|Daily Management Brief|Source notes|data status|sasv:/i);
   assert.match(await p.locator(".pr-tl .pr-prep").innerText(), /^Prepared /);
-  assert.ok(await p.locator(".ps-sum .ps-cell").count() >= 5);
-  assert.ok(await p.locator(".ps-card .ps-more").count() >= 4, "supporting detail sits inside the cards");
-  assert.equal(await p.locator(".ps-more[open]").count(), 0, "details start closed");
+  assert.equal(await p.locator(".mg-band > *").count(), 5, "five headline figures");
+  assert.ok(await p.locator('.ps-card [data-act="detail"]').count() >= 4, "each card opens its supporting detail");
   assert.equal(await p.locator(".ps-fold").count(), 0);
   await p.click('[data-act="view"][data-v="notes"]');
   assert.match(await p.locator(".pr-notesview").innerText(), /Not part of the report or its exports/);

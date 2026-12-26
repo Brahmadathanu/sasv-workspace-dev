@@ -21,13 +21,13 @@ const read = (p) => fs.readFileSync(new URL(p, root), "utf8").replace(/\r\n/g, "
 const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ");
 const pdfOf = (b) => [...Buffer.from(b).toString("latin1").matchAll(/\(((?:[^()\\]|\\.)*)\) Tj/g)].map((m) => m[1].replace(/\\([()\\])/g, "$1")).join(" ");
 const plain = (doc) => JSON.parse(JSON.stringify(doc, (k, v) => (v && v.token !== undefined ? v.token : v)));
-const exporter = { name: "Verified Person", at: new Date("2026-12-24T09:05:00Z") };
+const exportedAt = new Date("2026-12-24T09:05:00Z");
 async function get(kind = "monthly") {
   const m = createMock({ final: true, ind: true }); const api = createReportApi({ getToken: async () => "t", transport: m.transport });
   const end = kind === "daily" ? "2026-12-23" : kind === "weekly" ? "2026-12-20" : "2026-11-30";
   return plain((await api.document(kind, end)).doc);
 }
-const surfaces = (doc) => ({ screen: text(`${story(doc, {}, {}).areas.join(" ")} ${detailHtml(doc, "materials")}`), info: text(briefingHtml(doc, { exporter })), pdf: pdfOf(buildReportPdf({ doc, annexures: buildAnnexures(doc), exporter })) });
+const surfaces = (doc) => ({ screen: text(`${story(doc, {}, {}).areas.join(" ")} ${detailHtml(doc, "materials")}`), info: text(briefingHtml(doc, { exportedAt })), pdf: pdfOf(buildReportPdf({ doc, annexures: buildAnnexures(doc), exportedAt })) });
 const Q = (o = {}) => ({ contract: "MATERIAL_REQUIREMENT_QUANTITIES_V1", gross_required_qty: 120, stock_qty: 45, outstanding_indent_qty: 30, net_requirement_qty: 45, stock_as_of: "2026-12-14", planning_month: "2026-12-01", ...o });
 const withQty = (doc, fn) => { const d = plain(doc); for (const k of d.sections.material_shortages.data.material_priority_v1?.kinds || d.sections.material_shortages.data.material_priority_v1?.categories || []) void k; fn(d); return d; };
 
@@ -83,7 +83,7 @@ test("priority matrix: IND shows gross, stock, open indents and net as supplied;
   const d = plain(doc); const it = d.sections.material_shortages.data.ind_requirement_priority.items[0]; delete it.demand_qty; it.stock_qty = null; it.outstanding_indent_qty = null;
   const r0 = matrixModel(E.priorityView(d, 8)).kinds.find((k) => k.kind === "IND").rows[0];
   assert.equal(r0.cells[3], "—"); assert.equal(r0.cells[4], "—"); assert.equal(r0.cells[5], "—", "unavailable evidence is a dash, never 0");
-  for (const kind of ["daily", "monthly"]) { const s = surfaces(await get(kind)); assert.match(s.screen, /Gross requirement/); assert.match(s.pdf, /Gross requirement/); assert.match(s.pdf, /On open indents/); assert.match(s.info, /to procure|needed/); }
+  for (const kind of ["daily", "monthly"]) { const s = surfaces(await get(kind)); assert.match(s.screen, /Gross requirement/); assert.doesNotMatch(s.pdf, /Gross requirement|still to procure/i); assert.doesNotMatch(s.info, /Gross requirement|still to procure/i); }
 });
 const QS = (items, o = {}) => ({ section: "material_quantities", status: "PARTIAL", reason: "PLANNING_EVIDENCE_NOT_PHYSICAL_SHORTAGE", data: { contract: "MATERIAL_REQUIREMENT_QUANTITIES_V1", state: "PARTIAL", planning_month: "2026-12-01", stock_as_of: "2026-12-25", scope: "NORMAL_PROCUREMENT_PLAN", method: "plan", basis: "x", counts: {}, items, ...o } });
 test("priority matrix: RM and PM carry quantities only from the on-demand requirement quantities section, each with its explicit state", async () => {
@@ -119,8 +119,8 @@ test("interim report: exports say so when the material evidence is not current, 
   assert.equal(E.interimStatus(cur).interim, false);
   const ev = stale.sections.material_shortages.data.independent_material_evidence; ev.state = "STALE_SOURCE_CHANGED"; ev.freshness = { freshness_state: "STALE_SOURCE_CHANGED", evidence_current: false, calculated_at: "2026-12-24T01:00:00+05:30", source_changed_at: "2026-12-24T09:00:00+05:30", source_changed_detail: { changed_inputs: ["snapshots.public.tally_rm_stock_snapshot"] }, next_eligible_attempt_at: "2026-12-24T09:10:00+05:30" };
   const im = E.interimStatus(stale); assert.equal(im.interim, true); assert.match(im.label, /^Interim material position/); assert.match(im.reason, /not current/);
-  assert.match(text(briefingHtml(stale, { exporter })), /Interim material position: material evidence not current/); assert.doesNotMatch(text(briefingHtml(cur, { exporter })), /Interim material position/);
-  assert.match(pdfOf(buildReportPdf({ doc: stale, annexures: buildAnnexures(stale), exporter })), /INTERIM MATERIAL POSITION: MATERIAL EVIDENCE NOT CURRENT/); assert.doesNotMatch(pdfOf(buildReportPdf({ doc: cur, annexures: buildAnnexures(cur), exporter })), /INTERIM MATERIALRT/);
+  assert.match(text(briefingHtml(stale, { exportedAt })), /Interim material position: material evidence not current/); assert.doesNotMatch(text(briefingHtml(cur, { exportedAt })), /Interim material position/);
+  assert.match(pdfOf(buildReportPdf({ doc: stale, annexures: buildAnnexures(stale), exportedAt })), /INTERIM MATERIAL POSITION: MATERIAL EVIDENCE NOT CURRENT/); assert.doesNotMatch(pdfOf(buildReportPdf({ doc: cur, annexures: buildAnnexures(cur), exportedAt })), /INTERIM MATERIALRT/);
   const r = readinessOf(ev.freshness); assert.match(r.detail, /Changed: raw-material stock\./); assert.match(r.detail, /The next refresh can start at/);
 });
 test("server request outcomes are reported as the server states them", () => {
@@ -143,12 +143,10 @@ test("compacted rows (DEFAULTS_V1) are restored exactly where the response is re
   assert.throws(() => expandSectionData({ rows: [{}], rows_encoding: "SOMETHING_ELSE" }), /unknown compact form/);
   assert.throws(() => expandSectionData({ rows: "x", row_defaults: {}, rows_encoding: "DEFAULTS_V1" }), /unknown compact form/);
 });
-test("infographic keeps the leading three per category; screen and PDF carry the detailed matrix", async () => {
+test("the matrix stays in Details; the infographic and PDF no longer carry it (issue 641 design, sections 6.5 and 7)", async () => {
   const doc = await get();
   const mm = matrixModel(E.priorityView(doc, 3)); for (const k of mm.kinds) assert.ok(k.rows.length <= 3);
-  const info = briefingHtml(doc, { exporter }); assert.match(info, /class="pb-mtx"/);
-  assert.ok(((info.match(/class="pb-mtx-k"/g) || []).length) >= 2);
-  const screen = story(doc, {}, {}).areas.join(" ") + detailHtml(doc, "materials"); assert.match(screen, /data-matrix="IND"/);
+  assert.doesNotMatch(briefingHtml(doc, { exportedAt }), /class="pb-mtx/);
   assert.match(text(detailHtml(doc, "materials")), /Indirect materials \(consumables and fuel\): priority/);
 });
 test("the client holds no arithmetic on the quantities and calls only the deployed readiness RPCs", () => {

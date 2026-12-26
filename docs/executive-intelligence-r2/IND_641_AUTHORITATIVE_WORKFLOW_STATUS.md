@@ -1,10 +1,32 @@
-# Issue #641, IND workflow: authoritative status (2026-12-25)
+# Issue #641, IND workflow: authoritative status (2026-12-26)
 
 This is the **single active status document** for the IND (Indirect Materials and Utilities plus Fuel) workflow of issue #641.
 All other `IND_*` documents in this folder are **historical evidence** and carry no active instructions. Where one of them disagrees with this page, this page wins.
 Issue #641 remains **open**.
 
-## NEXT SESSION STARTS HERE: design approved, implementation preparation (25 December 2026)
+## CURRENT POSITION (26 December 2026)
+
+| Item | State |
+|---|---|
+| P1 (content-aware material readiness) | **Operationally accepted by the owner.** Recorded limitation: one scheduler tick at 08:00 IST on 26 December exceeded the 4 s content-check threshold while three other jobs ran; the fingerprint's own time inside that tick cannot be recovered. It measures well under the threshold on its own. No repeat acceptance unless a regression appears. |
+| P5 (one ordered material refresh) | **Applied to production 26 December and passed post-application checks** (first run and an allocation-requested run published; gates OK; permissions closed; other scheduled jobs unchanged). Still to be seen: a run triggered by a real stock change and the 03:30 and 11:30 IST runs. |
+| P4 (material population and supply position) | Prepared and tested locally, **not applied**. Includes a setting on the report document function so that it always plans for the actual values (it avoids a slowdown seen from the sixth report on one database connection, which happens without P4). The priority block no longer reads indent balances it does not show. Apply and undo scripts and a light deployment check are ready. The production timing of this final version has not been measured; it is checked once at deployment. |
+| Message correction | PR #697 merged and confirmed live on 26 December. No Electron release. |
+| Allocation save integrity | Separate priority issue #699: validation, conflict protection and permission at the point of writing. Not part of #641 or P5. |
+| Screen, infographic, PDF | Prepared on this branch, not published. |
+| Forecast failure of 26 December | Separate issue #698. Not part of #641. |
+
+### Allocation console
+- A saved allocation shows at once; only the derived blocker lists follow a few minutes later. Matters about the save itself are tracked separately in #699.
+
+### P5 deployment
+- Scripts: `scripts/ind-canonical-641/p5-apply-editor-build.py` (apply and undo), one transaction each.
+- Undo of P4 then P5 rehearsed in production inside a rolled-back transaction on 26 December: restored.
+- No timing tests or repeated report runs on the production database. P4 verification there is a single bounded check.
+- Window: 12:00 to 18:00 IST, with no upload or processing job queued or running (the script checks both).
+- Readiness records the last run of the disabled jobs for information only; those entries stop advancing after P5.
+
+## Design approval and implementation preparation (25 December 2026, historical: see the section above)
 
 **Status: the management design is APPROVED by the owner after ChatGPT's review. The Opus planning phase is closed. The next stage is implementation preparation by Sonnet 5.6.**
 

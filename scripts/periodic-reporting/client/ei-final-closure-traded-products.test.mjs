@@ -24,10 +24,10 @@ const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&
 const pdfOf = (b) => [...Buffer.from(b).toString("latin1").matchAll(/\(((?:[^()\\]|\\.)*)\) Tj/g)].map((m) => m[1].replace(/\\([()\\])/g, "$1")).join(" ");
 const get = async (kind, opts = { final: true }) => { const m = createMock(opts); const api = createReportApi({ getToken: async () => "t", transport: m.transport }); return (await api.document(kind, C.defaultEnd(kind))).doc; };
 const plain = (doc) => JSON.parse(JSON.stringify(doc, (k, v) => (v && v.token !== undefined ? v.token : v)));
-const exporter = { name: "Verified Person", at: new Date("2026-12-22T09:05:00Z") };
+const exportedAt = new Date("2026-12-22T09:05:00Z");
 const surfaces = (doc) => {
   const s = story(doc, {}, {});
-  return { screen: text(`${s.headlines || ""} ${s.areas.join(" ")} ${detailHtml(doc, "finished_goods")} ${detailHtml(doc, "materials")}`), info: text(briefingHtml(doc, { exporter })), pdf: pdfOf(buildReportPdf({ doc, annexures: buildAnnexures(doc), exporter })) };
+  return { screen: text(`${s.headlines || ""} ${s.areas.join(" ")} ${detailHtml(doc, "finished_goods")} ${detailHtml(doc, "materials")}`), info: text(briefingHtml(doc, { exportedAt })), pdf: pdfOf(buildReportPdf({ doc, annexures: buildAnnexures(doc), exportedAt })) };
 };
 const withOrigin = (doc, scopePatch) => { const d = plain(doc); Object.assign(d.sections.finished_goods.data.scope, scopePatch); return d; };
 
@@ -46,6 +46,7 @@ for (const kind of ["daily", "weekly", "monthly"]) {
     const doc = withOrigin(await get(kind), { skus_traded: 10, stock_value_by_origin: { manufactured: 75741841.2, traded: 458158.8 } });
     const v = surfaces(doc);
     for (const [name, t] of Object.entries(v)) {
+      if (name === "info") { assert.doesNotMatch(t, /traded stock/i, "the infographic omits traded stock (issue 641 design, section 7)"); continue; }
       assert.match(t, /Held traded stock/, `${name}: labelled`);
       assert.match(t, /4\.58 lakh|4,58,158|₹4\.6 lakh|4\.58/i, `${name}: traded value`);
     }
@@ -67,7 +68,7 @@ test("Indirect materials: a stale or missing consumables source reads 'Consumabl
   assert.equal(v.indHead, "Priority data unavailable");
   assert.ok(v.ind, "the server's reason is kept beside the heading");
   const t = surfaces(cur);
-  for (const [name, x] of Object.entries(t)) assert.match(x, /Indirect materials[^.]*Priority data unavailable/i, name);
+  for (const [name, x] of Object.entries(t)) if (name !== "info") assert.match(x, /Indirect materials[^.]*Priority data unavailable/i, name); // the infographic omits indirect-material priority (issue 641 design, section 6.5)
 });
 
 test("readiness wording: updating vs unavailable vs not yet assessed, each with its cause and never a reading", async () => {

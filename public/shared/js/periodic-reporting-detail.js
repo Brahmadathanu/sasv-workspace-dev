@@ -1,11 +1,12 @@
 // Periodic Management Reporting — the "More detail" overlay of each on-screen card.
 // Compact ERP tables and plain figures only (no charts, no tiles). Every number is a server figure; nothing is derived beyond shares the server returned.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, periodLabel } from "./periodic-reporting-contract.js?v=20261225-pr33";
-import { esc } from "./periodic-reporting-charts.js?v=20261225-pr33";
-import * as M from "./periodic-reporting-model.js?v=20261225-pr33";
-import * as E from "./periodic-reporting-evidence.js?v=20261225-pr33";
-import { matrixModel, numericCol } from "./periodic-reporting-matrix.js?v=20261225-pr33";
-import { inrWords, STAGE_LABEL, longDate, pipelineTable, gateNote, coverStatus, materialsMatrix, priorityMaterialLine } from "./periodic-reporting-brief.js?v=20261225-pr33";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, periodLabel } from "./periodic-reporting-contract.js?v=20261226-pr34";
+import { esc } from "./periodic-reporting-charts.js?v=20261226-pr34";
+import * as M from "./periodic-reporting-model.js?v=20261226-pr34";
+import * as E from "./periodic-reporting-evidence.js?v=20261226-pr34";
+import { matrixModel, numericCol } from "./periodic-reporting-matrix.js?v=20261226-pr34";
+import { materialsView } from "./periodic-reporting-management.js?v=20261226-pr34";
+import { inrWords, STAGE_LABEL, longDate, pipelineTable, gateNote, coverStatus, materialsMatrix, priorityMaterialLine } from "./periodic-reporting-brief.js?v=20261226-pr34";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation, STATUS_TEXT } from "./ei-alerts-model.js?ei-r8=24";
 
@@ -205,8 +206,24 @@ function alerts(doc) {
 
 const BUILD = { sales, production, fg, materials, finance, alerts };
 export const DETAIL_IDS = Object.keys(BUILD);
+// ---- shortages and their cover by approved indents (issue #641): the full list behind the Materials card, and the materials that could not be assessed. -----
+export function unassessedHtml(groups) {
+  return groups.length ? `<h3>Not assessed: no usable stock record</h3>${groups.map((g) => `<p class="ps-fn"><b>${esc(g.cause)}.</b> ${esc(g.action)}</p>${table(["Material", "Class", { h: "Batches", n: 1 }], g.materials.map((m) => [esc(m.name), esc(m.kind === "PM" ? "Packing" : "Raw"), esc(fmtInt(m.batches))]))}`).join("")}` : "";
+}
+function supplyDetail(doc) {
+  const m = materialsView(doc);
+  if (m.state === "D") return note([m.headline, m.lastAssessed, m.why].filter(Boolean).join(" "));
+  const head = `${m.interimText ? note(m.interimText) : ""}${m.note ? note(m.note) : ""}<h3>${esc(m.headline)}</h3>`, cls = (r) => (r.kind === "PM" ? "Packing" : "Raw");
+  if (m.access !== "FULL") return head + (m.rows.length ? table(["Material", "Class", { h: "Batches short", n: 1 }, { h: "In process", n: 1 }], m.rows.map((r) => [esc(r.name), cls(r), esc(fmtInt(r.batches)), esc(fmtInt(r.inProcess))])) : "") + unassessedHtml(m.notAssessed);
+  return head + note("Indent approval does not confirm ordering or receipt. Batches short are split into those whose own need exceeds the recorded stock and those claimed by other batches too.")
+    + (m.rows.length ? table(["Material", "Class", { h: "Batches", n: 1 }, { h: "In process", n: 1 }, { h: "Own need / shared", n: 1 }, { h: "Short by", n: 1 }, { h: "In stock", n: 1 }, { h: "Outstanding indents", n: 1 }, { h: "Not covered", n: 1 }, "Cover"],
+        m.rows.map((r) => [esc(r.name), cls(r), esc(fmtInt(r.batches)), esc(fmtInt(r.inProcess)), esc(`${fmtInt(r.ownNeed)} / ${fmtInt(r.competing)}`), esc(r.short), esc(r.stock), esc(r.indent), esc(r.uncovered), esc(r.reason ? `${r.coverageLabel}: ${r.reason}` : r.coverageLabel)])) : "")
+    + (m.further?.available && m.further.items.length ? table(["Material", "Class", { h: "Further indent", n: 1 }, "Basis"], m.further.items.map((x) => [esc(x.name), cls(x), esc(x.qty), x.provisional ? "Provisional" : "Established"]), `Further indents needed for ${m.further.month}: whole month’s plan`) : "")
+    + unassessedHtml(m.notAssessed);
+}
 export function detailHtml(doc, id) {
   const b = BUILD[id]?.(doc);
   if (!b || !b.body) return "";
+  if (id === "materials" && (doc.kind !== "wip")) b.body = supplyDetail(doc) + b.body;
   return `<div class="ps-ov" data-act="ov-close"><section class="ps-dlg" role="dialog" aria-modal="true" aria-label="${esc(b.title)} detail" tabindex="-1"><header class="ps-dh"><div><h2>${esc(b.title)}</h2><p>${esc(KINDS[doc.kind]?.short || "")} · ${esc(periodLabel(doc.kind, doc.to))}${b.sub ? ` · ${esc(b.sub)}` : ""}</p></div><button type="button" class="pr-btn pr-ic" data-act="ov-close" data-ov-x="1" aria-label="Close" title="Close"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg><span class="pr-bl">Close</span></button></header><div class="ps-db">${b.body}${b.fine ? note(b.fine) : ""}</div></section></div>`;
 }

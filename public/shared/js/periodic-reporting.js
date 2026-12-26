@@ -5,18 +5,18 @@
 // (context and section reads) and no exports. Closing the lens, changing report or period, an access change or sign-out discards the document.
 import { supabase } from "./supabaseClient.js";
 import { normalizeCapabilities, capabilitiesFromResponse, capabilitySignature } from "./ei-capabilities.js?ei-r8=2";
-import * as C from "./periodic-reporting-contract.js?v=20261225-pr33";
-import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261225-pr33";
-import { detailHtml } from "./periodic-reporting-detail.js?v=20261225-pr33";
-import { independentEvidence, requirementExceptions, EXCEPTION_CATEGORY } from "./periodic-reporting-evidence.js?v=20261225-pr33";
-import { DIAGNOSTICS_SECTION, diagnosticsModel, diagnosticsDialogHtml } from "./periodic-reporting-diagnostics.js?v=20261225-pr33";
-import { readinessOf, requestOutcome } from "./periodic-reporting-readiness.js?v=20261225-pr33";
-import { screenHtml, dossierHtml, infographicCard, sourceNotesHtml } from "./periodic-reporting-view.js?v=20261225-pr33";
-import { buildAnnexures, annexSectionHtml, annexTableHtml, annexRowsHtml, annexGroup, annexIndexHtml } from "./periodic-reporting-annex.js?v=20261225-pr33";
-import * as ST from "./periodic-reporting-statement.js?v=20261225-pr33";
-import { esc, chip } from "./periodic-reporting-charts.js?v=20261225-pr33";
-import * as X from "./periodic-reporting-export.js?v=20261225-pr33";
-import { resolveExporter } from "./periodic-reporting-footer.js?v=20261225-pr33";
+import * as C from "./periodic-reporting-contract.js?v=20261226-pr34";
+import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261226-pr34";
+import { detailHtml, unassessedHtml } from "./periodic-reporting-detail.js?v=20261226-pr34";
+import { materialsView } from "./periodic-reporting-management.js?v=20261226-pr34";
+import { independentEvidence, requirementExceptions, EXCEPTION_CATEGORY } from "./periodic-reporting-evidence.js?v=20261226-pr34";
+import { DIAGNOSTICS_SECTION, diagnosticsModel, diagnosticsDialogHtml } from "./periodic-reporting-diagnostics.js?v=20261226-pr34";
+import { readinessOf, requestOutcome } from "./periodic-reporting-readiness.js?v=20261226-pr34";
+import { screenHtml, dossierHtml, infographicCard, sourceNotesHtml } from "./periodic-reporting-view.js?v=20261226-pr34";
+import { buildAnnexures, annexSectionHtml, annexTableHtml, annexRowsHtml, annexGroup, annexIndexHtml } from "./periodic-reporting-annex.js?v=20261226-pr34";
+import * as ST from "./periodic-reporting-statement.js?v=20261226-pr34";
+import { esc, chip } from "./periodic-reporting-charts.js?v=20261226-pr34";
+import * as X from "./periodic-reporting-export.js?v=20261226-pr34";
 
 
 let host = null, root = null, maskEl = null; // the Periodic Reporting lens, mounted into the EI details card by mountPeriodicLens()
@@ -203,7 +203,7 @@ function diagDialogHtml() {
   const d = S.diag || { state: "idle" };
   const model = d.state === "done" ? diagnosticsModel(d.section) : null;
   const ev = S.doc ? independentEvidence(S.doc) : null, residual = ev?.status === "OK" ? (requirementExceptions(ev, S.doc) || []).filter((r) => r.category === EXCEPTION_CATEGORY.RESIDUAL) : [];
-  return diagnosticsDialogHtml(model, { loading: d.state === "loading" || d.state === "idle", error: d.state === "error" ? d.message : null, residual });
+  return diagnosticsDialogHtml(model, { loading: d.state === "loading" || d.state === "idle", error: d.state === "error" ? d.message : null, residual, unassessed: S.doc ? unassessedHtml(materialsView(S.doc).notAssessed || []) : "" });
 }
 function refreshDiagDialog() {
   if (!S.diagOpen) return;
@@ -409,8 +409,8 @@ async function withExport(title, fn) {
 // Share infographic: one portrait image. The share sheet needs a fresh tap on iPhone, so the finished image is shown with Share and Save buttons.
 async function shareInfographic() {
   const d = exportDoc(); if (!d) return;
-  const exporter = await resolveExporter(supabase, S.userId); // the verified signed-in exporter and the export time, read at the moment of export
-  const card = infographicCard(d, { exporter });
+  const exportedAt = new Date();
+  const card = infographicCard(d, { exportedAt });
   let fallback = null, shown = null;
   await withExport("Creating the infographic", async (step) => {
     step("Checking this browser can create images");
@@ -445,10 +445,10 @@ function openInfographicDialog(im, file) {
 async function downloadPdf() {
   const d = exportDoc(); if (!d) return;
   if (S.kind === "wip") return wipDownload();
-  const exporter = await resolveExporter(supabase, S.userId);
+  const exportedAt = new Date();
   await withExport("Building the A4 PDF", async (step) => {
     const ann = buildAnnexures(d);
-    const bytes = await X.managementPdf({ doc: d, annexures: ann, onStep: step, exporter });
+    const bytes = await X.managementPdf({ doc: d, annexures: ann, onStep: step, exportedAt });
     X.download(bytes, `${X.fileStem(d)}.pdf`, "application/pdf");
     S.notice = { tone: "ok", text: "PDF created: the concise management report, with selected schedules." };
   });
@@ -456,13 +456,13 @@ async function downloadPdf() {
 }
 async function wipDownload() {
   const d = exportDoc(); if (!d) return;
-  const exporter = await resolveExporter(supabase, S.userId);
-  try { X.download(ST.statementPdf(d, S.docStages, { exporter }), `${ST.fileStem(d, S.docStages)}.pdf`, "application/pdf"); S.notice = { tone: "ok", text: "PDF created: the manufacturing inventory statement." }; render(); } catch (e) { showError(e); }
+  const exportedAt = new Date();
+  try { X.download(ST.statementPdf(d, S.docStages, { exportedAt }), `${ST.fileStem(d, S.docStages)}.pdf`, "application/pdf"); S.notice = { tone: "ok", text: "PDF created: the manufacturing inventory statement." }; render(); } catch (e) { showError(e); }
 }
 async function wipCsv() {
   const d = exportDoc(); if (!d) return;
-  const exporter = await resolveExporter(supabase, S.userId);
-  try { X.download(ST.statementCsv(d, S.docStages, { exporter }), `${ST.fileStem(d, S.docStages)}.csv`, "text/csv;charset=utf-8"); S.notice = { tone: "ok", text: "CSV created: the same table, with the source figures unrounded." }; render(); } catch (e) { showError(e); }
+  const exportedAt = new Date();
+  try { X.download(ST.statementCsv(d, S.docStages, { exportedAt }), `${ST.fileStem(d, S.docStages)}.csv`, "text/csv;charset=utf-8"); S.notice = { tone: "ok", text: "CSV created: the same table, with the source figures unrounded." }; render(); } catch (e) { showError(e); }
 }
 
 const MONTHLY = (k) => k === "monthly" || k === "wip";

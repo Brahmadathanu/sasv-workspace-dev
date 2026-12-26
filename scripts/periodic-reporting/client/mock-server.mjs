@@ -1,7 +1,7 @@
 // In-memory model of the six ei_periodic_*_v1 RPCs (semantics of migration 20261215174138). Used only by client tests and
 // the fixture preview. It returns raw HTTP-shaped { status, text } so the client's real transport, error mapping and lossless
 // parsing are exercised. It is a SIMULATION: it does not prove production behaviour.
-import { buildSections, wipDoc, bankDoc, deptDoc, ctxFor, capsPreset } from "./fixtures.mjs";
+import { buildSections, wipDoc, bankDoc, deptDoc, ctxFor, capsPreset, withSupply } from "./fixtures.mjs";
 const STAGE_OK = (a) => Array.isArray(a) && a.length > 0 && a.every((x) => ["WIP", "FG_BULK", "BOTTLED"].includes(x)) && new Set(a).size === a.length;
 
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -21,7 +21,7 @@ export function createMock(opts = {}) {
     if (kind === "monthly" || kind === "wip") return new Date(d.getTime() + 86400000).getUTCDate() === 1;
     return true;
   };
-  const sectionsFor = (kind, end, stages) => (kind === "wip" && st.wipState === "bank" ? bankDoc(end, stages || ["WIP", "FG_BULK", "BOTTLED"]) : kind === "wip" && st.wipState.startsWith("dept") ? deptDoc(end, stages || ["WIP", "FG_BULK", "BOTTLED"], st.wipState === "dept" ? "full" : st.wipState.slice(5)) : kind === "wip" ? wipDoc(end, st.wipState === "certified" ? "certified" : st.wipState === "partial" ? "partial" : "none") : buildSections(kind, end, { withheld: st.withheld, withoutCosting: st.withoutCosting, gates: opts.gates || "full", categoryEvidence: !!opts.categoryEvidence, namedSku: opts.namedSku || false, blockers: opts.blockers === undefined ? "full" : opts.blockers, contract: opts.contract || "new", evidence: opts.evidence === undefined ? "full" : opts.evidence, queue: opts.queue !== false, final: !!opts.final, ind: !!opts.ind, activity: opts.activity || null }));
+  const sectionsFor = (kind, end, stages) => (kind === "wip" && st.wipState === "bank" ? bankDoc(end, stages || ["WIP", "FG_BULK", "BOTTLED"]) : kind === "wip" && st.wipState.startsWith("dept") ? deptDoc(end, stages || ["WIP", "FG_BULK", "BOTTLED"], st.wipState === "dept" ? "full" : st.wipState.slice(5)) : kind === "wip" ? wipDoc(end, st.wipState === "certified" ? "certified" : st.wipState === "partial" ? "partial" : "none") : buildSections(kind, end, { withheld: st.withheld, withoutCosting: st.withoutCosting, gates: opts.gates || "full", categoryEvidence: !!opts.categoryEvidence, namedSku: opts.namedSku || false, unassigned: !!opts.unassigned, blockers: opts.blockers === undefined ? "full" : opts.blockers, contract: opts.contract || "new", evidence: opts.evidence === undefined ? "full" : opts.evidence, queue: opts.queue !== false, final: !!opts.final, ind: !!opts.ind, activity: opts.activity || null }));
   const slice = (sec, limit, offset) => {
     if (!Array.isArray(sec?.data?.rows)) return { ...sec, limit, offset };
     const rows = sec.data.rows;
@@ -94,6 +94,17 @@ export function createMock(opts = {}) {
     }
     return err(404, "42883", "unknown function");
   }
-  const transport = async ({ name, args }) => handle(name, args);
-  return { st, handle, transport };
+  // opts.supply (issue #641): serve the P4 material contract on the document, and its procurement breakdown on the on-demand quantities section.
+  const served = async (name, args = {}) => {
+    if (opts.supply && name === "ei_periodic_report_section_v1" && args.p_section === "material_quantities") {
+      st.calls.push({ name, args, at: Date.now() });
+      return ok(withSupply({ sections: { material_shortages: { data: {} } } }, opts.supply).sections.material_quantities);
+    }
+    const r = await handle(name, args);
+    if (!opts.supply || r.status !== 200 || name !== "ei_periodic_report_document_v1") return r;
+    const d = JSON.parse(r.text);
+    return d.sections?.material_shortages?.data ? ok(withSupply(d, { ...opts.supply, access: "none" })) : r;
+  };
+  const transport = async ({ name, args }) => served(name, args);
+  return { st, handle: served, transport };
 }

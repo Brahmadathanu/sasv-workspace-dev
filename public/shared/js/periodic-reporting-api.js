@@ -2,7 +2,7 @@
 // Only deployed ei_periodic_* read RPCs (context, section, on-demand document), ei_capabilities and the two deployed material-readiness RPCs
 // (ei_material_readiness_status_v1: a 2.7 KB read; ei_material_readiness_request_refresh_v1: only when the reader asks for it) are called, always with the signed-in user's session.
 // No service credential exists here. Nothing is created, stored or published on the server.
-import { GENERATION_CLIENT_TIMEOUT_MS as DOCUMENT_CLIENT_TIMEOUT_MS, READ_TIMEOUT_MS, classifyError, parseLossless, DecimalToken } from "./periodic-reporting-contract.js?v=20261225-pr33";
+import { GENERATION_CLIENT_TIMEOUT_MS as DOCUMENT_CLIENT_TIMEOUT_MS, READ_TIMEOUT_MS, classifyError, parseLossless, DecimalToken } from "./periodic-reporting-contract.js?v=20261226-pr34";
 
 // R3 payload compaction (DEFAULTS_V1): the server sends each repeated row value once as a default and only the differing values per row. This restores the exact original rows,
 // once, where the response is received, so every consumer (screen, detail, briefing, PDF, infographic, exports) reads ordinary rows. Nothing is dropped; a block that is not in the

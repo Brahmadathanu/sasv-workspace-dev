@@ -1141,3 +1141,53 @@ details.ps-mat-col[open] > summary i { display: none; } details.ps-mat-col:not([
 .ig-notes { margin: 0; font-size: 11px; line-height: 1.4; color: var(--muted); }
 .pb-ig .pb-mtx { gap: 4px; margin: 2px 0 0; } .pb-ig .pb-mtx-k { border-top: 0; padding-top: 0; } .pb-ig .ig-tb { margin-top: 0; }
 .ig-pairs dd small { display: block; font-size: 10.5px; font-weight: 400; color: var(--muted); }
+
+/* ---- issue #641: management screen. Covered shortages are still shortages, so the coverage bar uses no green. ---- */
+.mg-band { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); background: #0f5a50; border-radius: 10px; color: #fff; margin-bottom: 6px; }
+.mg-h { padding: 10px 14px; display: grid; gap: 2px; align-content: start; min-width: 0; border-left: 1px solid rgba(255, 255, 255, .16); }
+.mg-h:first-child { border-left: 0; } .mg-h span { font-size: 12px; color: #c4e3db; } .mg-h b { font-size: 20px; line-height: 1.2; font-weight: 700; overflow-wrap: anywhere; } .mg-h small { font-size: 12px; color: #e3f1ee; }
+.ps-cards.mg-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; align-items: stretch; }
+.ps-cards.mg-cards .ps-card { grid-column: auto; } .ps-cards.mg-cards .ps-c-materials, .ps-cards.mg-cards > :nth-child(n+6) { grid-column: 1 / -1; }
+.mg-asof { margin-left: auto; font-size: 12px; color: var(--muted); } .mg-asof + .ps-more { margin-left: 10px; }
+.mg-rows { margin: 0; display: grid; gap: 2px; font-size: 12.5px; } .mg-rows > div { display: flex; justify-content: space-between; gap: 10px; } .mg-rows dt { color: var(--ink2); }
+.mg-rows dd { margin: 0; text-align: right; overflow-wrap: anywhere; min-width: 0; } .mg-warn dd { color: var(--amber, #b45309); }
+.mg-bars { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 4px; font-size: 12.5px; }
+.mg-bars li { display: grid; grid-template-columns: minmax(0, 8em) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.mg-bars i { display: block; } .mg-bars u { display: block; height: 10px; border-radius: 3px; background: #157a6e; } .mg-bars u.mg-past { background: #b7cac8; }
+.mg-line, .mg-big { margin: 0 0 4px; font-size: 13px; } .mg-big { font-size: 20px; font-weight: 700; }
+.mg-seg { display: flex; gap: 2px; height: 12px; border-radius: 4px; overflow: hidden; } .mg-seg i { display: block; min-width: 2px; }
+.mg-legend { list-style: none; margin: 5px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 12px; } .mg-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+.mg-age i { background: #7dbcb0; } .mg-age i.mg-old { background: #df9f2f; }
+.mg-fin { display: grid; gap: 3px; margin-bottom: 8px; } .mg-fin p { margin: 0; display: flex; justify-content: space-between; gap: 8px; font-size: 13px; } .mg-fin small { font-size: 12px; color: var(--muted); }
+.mg-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 3fr); gap: 18px; } .mg-left, .mg-right, .mg-wide { min-width: 0; display: grid; gap: 5px; align-content: start; }
+.mg-right { border-left: 1px solid var(--line); padding-left: 16px; gap: 10px; }
+.mg-q, .mg-block h3 { margin: 0; font-size: 13.5px; font-weight: 600; } .mg-fine { margin: 0; font-size: 12px; color: var(--muted); }
+.mg-interim { margin: 0; font-size: 13px; font-weight: 600; color: var(--amber, #b45309); }
+.mg-cov i.mg-full, .mg-legend i.mg-full { background: #8fafbb; } .mg-cov i.mg-part, .mg-legend i.mg-part { background: #df9f2f; } .mg-cov i.mg-none, .mg-legend i.mg-none { background: #c04030; }
+.mg-cov i.mg-na, .mg-legend i.mg-na { background: repeating-linear-gradient(45deg, #8a989c 0 3px, #dfe5e7 3px 6px); }
+.mg-tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; } .mg-tbl th, .mg-tbl td { padding: 4px 6px 4px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.mg-tbl thead th { font-weight: 500; font-size: 11.5px; color: var(--muted); } .mg-tbl .n { text-align: right; white-space: nowrap; } .mg-tbl tbody th { font-weight: 500; overflow-wrap: anywhere; }
+.mg-sub { display: none; font-weight: 400; color: var(--muted); }
+.mg-links { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; font-size: 12px; } .mg-links .ps-more { margin: 0; }
+@media (max-width: 1100px) { .mg-band { grid-template-columns: repeat(3, minmax(0, 1fr)); } .ps-cards.mg-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .mg-grid { grid-template-columns: minmax(0, 1fr); } .mg-right { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 8px; } }
+@media (max-width: 600px) { .mg-band, .ps-cards.mg-cards { grid-template-columns: minmax(0, 1fr); } .mg-h { border-left: 0; border-top: 1px solid rgba(255, 255, 255, .16); } .mg-h:first-child { border-top: 0; }
+  .mg-tbl thead { display: none; } .mg-tbl td { display: none; } .mg-sub { display: block; } .mg-links .ps-more { min-height: 40px; } }
+.ps-cards.mg-cards .ps-ch { flex-wrap: nowrap; gap: 6px; } .ps-cards.mg-cards .ps-ch h2 { min-width: 0; } .mg-asof { white-space: nowrap; }
+
+/* ---- issue #641: the infographic. 540 css px canvas (exported at 2x): report text 13px or more, footer 12.5px. ---- */
+.pr-brief.pb-ig.ig641 { display: grid; gap: 8px; padding: 0 10px 10px; background: #eef4f3; font-size: 13.5px; }
+.ig641 .ig-head { margin: 0 -10px; padding: 14px 18px; background: #0f5a50; color: #fff; display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 0 10px; }
+.ig641 .ig-head span { grid-column: 1 / -1; font-size: 13.5px; color: #c4e3db; } .ig641 .ig-head h1 { margin: 0; font-size: 23px; color: #fff; } .ig641 .ig-head p { margin: 0; font-size: 18px; font-weight: 600; }
+.ig641 .ig-head-weekly h1, .ig641 .ig-head-weekly p { grid-column: 1 / -1; } /* the week range is too long to sit beside the title */
+.ig641 .ig-box { background: #fff; border-radius: 9px; padding: 10px 13px; display: grid; gap: 4px; align-content: start; min-width: 0; }
+.ig641 .ig-box header { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; } .ig641 .ig-box h2 { margin: 0; font-size: 15px; color: #157a6e; } .ig641 .ig-box header span { font-size: 13px; color: var(--muted); }
+.ig641 .ig-big { margin: 0; font-size: 27px; font-weight: 700; line-height: 1.15; } .ig641 .ig-t { margin: 0; font-size: 13.5px; color: var(--ink2); } .ig641 .ig-h { margin: 0; font-size: 17px; font-weight: 700; }
+.ig641 .ig-down { color: #b3261e; } .ig641 .ig-up { color: var(--ink); }
+.ig641 .ig-split { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; align-items: center; } .ig641 .mg-bars { font-size: 13px; margin: 0; } .ig641 .mg-bars li { grid-template-columns: minmax(0, 6.5em) minmax(0, 1fr) auto; gap: 6px; }
+.ig641 .ig-r { margin: 0; display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; } .ig641 .ig-r b { text-align: right; } .ig641 .ig-warn b { color: var(--amber, #b45309); }
+.ig641 .ig-stages { margin: 0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; font-size: 13.5px; }
+.ig641 .ig-count { display: flex; gap: 10px; align-items: center; } .ig641 .ig-count b { font-size: 33px; line-height: 1; } .ig641 .ig-count p { margin: 0; font-size: 14px; }
+.ig641 .mg-seg { height: 15px; } .ig641 .ig-legend { font-size: 13.5px; justify-content: space-between; margin: 2px 0; }
+.ig641 .ig-tbl { font-size: 14px; } .ig641 .ig-tbl thead th { font-size: 13px; } .ig641 .ig-tbl td, .ig641 .ig-tbl .mg-sub { display: table-cell; } .ig641 .ig-tbl .mg-sub { display: none; } .ig641 .ig-tbl thead { display: table-header-group; }
+.ig641 .ig-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .ig641 .ig-fin + .ig-fin { border-top: 1px solid var(--line); padding-top: 4px; }
+.ig641 .ig-note, .ig641 .pb-foot { margin: 0; padding: 0 8px; font-size: 12.5px; color: var(--muted); border: 0; }

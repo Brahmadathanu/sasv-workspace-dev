@@ -42,14 +42,13 @@ for (const [w, h] of [[320, 640], [390, 844], [768, 1024]]) {
     await p.evaluate(() => document.querySelectorAll(".pr-lens details").forEach((d) => { d.open = true; })); // phones open each category on request
     const info = await p.evaluate(() => ({ overflow: document.documentElement.scrollWidth - innerWidth, text: document.querySelector(".pr-lens .pr-doc").innerText }));
     assert.equal(info.overflow, 0);
-    assert.match(info.text, /RM · Raw materials[\s\S]*?Batches needing attention\s+248 of 295/); assert.match(info.text, /PM · Packing materials[\s\S]*?Batches needing attention\s+265 of 350/);
-    assert.match(info.text, /RM · Raw materials[\s\S]*?Cow ghee/); assert.match(info.text, /IND · Indirect materials and utilities[\s\S]*?Consumables stock update pending/);
-    assert.match(info.text, /Consumables stock is stale/); assert.match(info.text, /none recorded; source current/); assert.match(info.text, /not a verified physical shortage/i);
+    // Issue 641: the main screen shows shortages only from the supply contract (absent here); the queue-based readings and indirect materials are in Details.
+    assert.match(info.text, /Material shortages could not be assessed/); assert.doesNotMatch(info.text, /Batches needing attention/);
+    assert.match(info.text, /Consumables stock is stale/);
     await p.click("[data-d=materials]"); await p.waitForSelector(".ps-dlg");
     const dlg = await p.evaluate(() => ({ overflow: document.documentElement.scrollWidth - innerWidth, text: document.querySelector(".ps-dlg").innerText }));
-    assert.equal(dlg.overflow, 0); assert.match(dlg.text, /Requirement exceptions/); assert.match(dlg.text, /Commit packing material for packing now/); assert.match(dlg.text, /Stock records to correct/);
+    assert.equal(dlg.overflow, 0); assert.match(dlg.text, /248/); assert.match(dlg.text, /Cow ghee/); assert.match(dlg.text, /Consumables stock update pending/); assert.match(dlg.text, /Requirement exceptions/); assert.match(dlg.text, /Commit packing material for packing now/); assert.match(dlg.text, /Stock records to correct/);
     await p.keyboard.press("Escape");
-    assert.match(info.text, /Sales not mapped to a product/);
     await p.click("[data-d=sales]"); await p.waitForSelector(".ps-dlg");
     assert.match(await p.locator(".ps-dlg").innerText(), /Sales not mapped[\s\S]*312 of 5,400/);
     if (SHOTS) await p.screenshot({ path: `${SHOTS}/final-monthly-${w}.png`, fullPage: false });

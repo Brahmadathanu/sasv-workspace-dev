@@ -1951,14 +1951,17 @@ async function saveChanges() {
     });
     if (error) {
       console.error("Bulk save RPC failed", error);
-      showToast("Save failed (server error)", { type: "error" });
+      showToast(
+        "Allocation not saved. Reload the screen and check before trying again.",
+        { type: "error", duration: 6000 },
+      );
       return;
     }
 
     const updatedCount = data?.updated_count ?? 0;
     const failed = data?.failed || [];
     if (failed.length) {
-      showToast(`Saved with ${failed.length} failures`, {
+      showToast(`${failed.length} line(s) could not be saved.`, {
         type: "warning",
         duration: 4200,
       });
@@ -1966,11 +1969,18 @@ async function saveChanges() {
     }
 
     if (updatedCount <= 0 && failed.length > 0) {
-      showToast("Failed to save allocation", { type: "error" });
+      showToast("Allocation not saved. Reload the screen and try again.", {
+        type: "error",
+        duration: 6000,
+      });
       return;
     }
 
-    showToast("Allocation saved. Syncing system...", {
+    const savedText = failed.length
+      ? `${updatedCount} line(s) saved, ${failed.length} NOT saved.`
+      : "Allocation saved.";
+
+    showToast(`${savedText} Updating the related lists...`, {
       type: "info",
       duration: 3000,
     });
@@ -1978,13 +1988,13 @@ async function saveChanges() {
     const syncOk = await refreshExecutionQueueAfterAllocation();
 
     if (syncOk) {
-      showToast("Allocation saved and system synced successfully", {
+      showToast(`${savedText} Blocker lists will update shortly.`, {
         type: "success",
         duration: 3500,
       });
     } else {
       showToast(
-        "Allocation saved, but system sync failed. Please refresh Production Execution Queue.",
+        `${savedText} Blocker lists are not updated yet and will catch up later.`,
         { type: "warning", duration: 6000 },
       );
     }
@@ -2009,7 +2019,10 @@ async function saveChanges() {
     }
   } catch (err) {
     console.error("[RM ISSUE] saveChanges failed:", err);
-    showToast("Error while saving allocation", { type: "error" });
+    showToast(
+      "Something went wrong. Reload and check what was saved before entering it again.",
+      { type: "error", duration: 6000 },
+    );
   } finally {
     hideLoading();
   }

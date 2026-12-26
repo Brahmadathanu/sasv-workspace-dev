@@ -2,13 +2,14 @@
 // A compact, plain-language one-page summary: one small card per Executive Intelligence lens (Sales Performance, Production Performance, Finished Goods,
 // Materials Inventory, Finance). Management Alerts are deliberately not part of it. Every figure carries its description and unit; nothing here is
 // derived beyond what the server returned. The same briefing is the WhatsApp infographic and the opening page of the PDF.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, fmtDateShort, num } from "./periodic-reporting-contract.js?v=20261225-pr33";
-import { esc } from "./periodic-reporting-charts.js?v=20261225-pr33";
-import * as M from "./periodic-reporting-model.js?v=20261225-pr33";
-import * as E from "./periodic-reporting-evidence.js?v=20261225-pr33";
-import { footerText } from "./periodic-reporting-footer.js?v=20261225-pr33";
-import { matrixModel } from "./periodic-reporting-matrix.js?v=20261225-pr33";
-import { readinessNote } from "./periodic-reporting-readiness.js?v=20261225-pr33";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, fmtDateShort, num } from "./periodic-reporting-contract.js?v=20261226-pr34";
+import { esc } from "./periodic-reporting-charts.js?v=20261226-pr34";
+import * as M from "./periodic-reporting-model.js?v=20261226-pr34";
+import * as E from "./periodic-reporting-evidence.js?v=20261226-pr34";
+import { footerText } from "./periodic-reporting-footer.js?v=20261226-pr34";
+import { matrixModel } from "./periodic-reporting-matrix.js?v=20261226-pr34";
+import { readinessNote } from "./periodic-reporting-readiness.js?v=20261226-pr34";
+import { managementView } from "./periodic-reporting-management.js?v=20261226-pr34";
 
 export const ORG_NAME = "Santhigiri Ayurveda Siddha Vaidyasala";
 const hasV = (v) => v !== null && v !== undefined && v !== "" && !Number.isNaN(Number(v));
@@ -354,146 +355,126 @@ export const cardHtml = (c) => {
   return `<section class="pb-card pb-${c.id}">${head}${lead2}${blocks}${extra}${c.note ? `<p class="pb-note">${esc(c.note)}</p>` : ""}${datesHtml(c, "pb-asof")}</section>`;
 };
 
-// The on-screen Materials card: stock value, one column per category (recorded deficits, competing demand, open indents and what is still to procure kept apart) and the records
-// needing correction. Batch counts overlap and are never added; every figure is the server's own. The full schedules are behind "Details".
-const materialsScreen = (doc, c, more, extra) => {
-  const mc = M.materialsByCategory(doc), pv = E.priorityView(doc, 3), m = M.dataOf(doc, "materials") ? M.inventoryVm(doc, "materials") : null, assess = E.assessmentLine(doc);
-  const qq = (v, u) => (v === null || v === undefined ? "—" : `${fmtQty(v)}${u ? ` ${u}` : ""}`), stat = (l, v, warn) => `<div${warn ? ' class="ps-mat-warn"' : ""}><dt>${esc(l)}</dt><dd>${esc(v)}</dd></div>`;
-  const prio = (items) => `<ol class="ps-mat-prio">${items.join("")}</ol>`;
-  const column = (col) => {
-    const k = pv?.kinds.find((x) => x.kind === col.code), ind = col.code === "IND" ? pv?.indView : null;
-    const counts = [col.inStock !== null ? `${fmtInt(col.inStock)} in stock` : "", col.zero !== null ? `${fmtInt(col.zero)} out of stock` : "", col.negative ? `${fmtInt(col.negative)} negative` : "", col.missing ? `${fmtInt(col.missing)} without quantity` : ""].filter(Boolean);
-    let body = "";
-    if (k) {
-      const q = k.items.some((i) => i.q && i.q.gross !== null);
-      body = `<dl class="ps-mat-stats">${stat("Batches needing attention", `${fmtInt(k.actionable)} of ${fmtInt(k.assessed)}`, k.actionable)}${stat("With a recorded deficit", fmtInt(k.deficit))}${stat("Competing for the same stock", fmtInt(k.competing))}</dl>`
-        + (k.items.length ? prio(k.items.map((i) => `<li><b>${esc(i.name)}</b><span>${esc(fmtInt(i.affected))} batch${i.affected === 1 ? "" : "es"} affected</span>${i.q && i.q.net !== null ? `<span>On open indents ${esc(qq(i.q.open, i.uom))} · <em class="${i.q.net > 0 ? "ps-mat-buy" : ""}">still to procure ${esc(qq(i.q.net, i.uom))}</em></span>` : ""}</li>`)) : "")
-        + (k.complete ? "" : `<p class="ps-mat-fine">Top ${k.shown} of ${esc(fmtInt(k.ranked))} priority materials</p>`)
-        + (q ? (k.toProcure.length ? `<div class="ps-mat-buybox"><h4>Additional procurement required: ${esc(fmtInt(k.toProcure.length))} priority material${k.toProcure.length === 1 ? "" : "s"}</h4><ul>${k.toProcure.slice(0, 3).map((i) => `<li><span>${esc(i.name)}</span><b>${esc(qq(i.net, i.uom))}</b></li>`).join("")}</ul></div>` : `<p class="ps-mat-fine">No priority material needs additional procurement; open indents are not yet received stock.</p>`) : `<p class="ps-mat-fine">${esc(pv.quantities?.note || "Requirement quantities are not available.")}</p>`);
-    } else if (ind) {
-      body = `<dl class="ps-mat-stats">${stat("Items needing supply", `${fmtInt(ind.ranked)} of ${fmtInt(ind.assessed)}`, ind.ranked)}</dl>`
-        + (ind.items.length ? prio(ind.items.map((i) => `<li><b>${esc(i.name)}</b><span>Still needed ${esc(qq(i.net, i.uom))} · in stock ${esc(qq(i.stock, i.uom))}${i.open ? ` · on open indents ${esc(qq(i.open, i.uom))}` : ""}</span></li>`)) : "")
-        + (ind.provisional ? `<p class="ps-mat-fine">Early indication: fewer than 12 months of recorded use. Not a purchase recommendation.</p>` : "");
-    } else if (col.code === "IND") body = `<p class="ps-mat-fine">${esc(pv?.indHead || "Priority data unavailable")}${pv?.ind ? `. ${esc(pv.ind)}` : ""}</p>`;
-    else if (col.priority) body = prio([`<li><b>${esc(col.priority.name)}</b><span>${esc(priorityMaterialLine(col.priority))}</span></li>`]);
-    const flag = k ? `${fmtInt(k.actionable)} batches need attention` : ind ? `${fmtInt(ind.ranked)} items need supply` : "";
-    return `<details class="ps-mat-col ps-mat-${col.code.toLowerCase()}"${typeof matchMedia === "function" && matchMedia("(max-width: 700px)").matches ? "" : " open"}><summary><span>${esc(col.short)} · ${esc(col.label)}</span><b>${esc(col.value === null ? "—" : inrWords(col.value))}</b>${flag ? `<i>${esc(flag)}</i>` : ""}</summary>${counts.length ? `<p class="ps-mat-fine">${esc(counts.join(" · "))}</p>` : ""}${body}</details>`;
-  };
-  // on a phone each category opens on request
-  const cols = mc ? mc.cols.filter((x) => x.code !== "UNCLASSIFIED").map(column).join("") : "";
-  const ev = E.independentEvidence(doc), rp = E.rmPriority(doc), rec = [];
-  if (ev.status === "OK") rec.push(["with a material requirement exception", ev.missingEither]);
-  if (pv?.exc) rec.push(["with no recorded recipe", pv.exc.recipe], ["with no packing-material basis", pv.exc.pack]);
-  if (ev.status === "OK") rec.push(["with a stock-record exception", rp?.established ? rp.exceptionBatches : null]);
-  const records = rec.length ? `<div class="ps-mat-records"><h3>Batches whose records need correction</h3><ul>${rec.map(([l, n]) => `<li><b>${esc(n === null ? "not established" : fmtInt(n))}</b><span>${esc(l)}</span></li>`).join("")}</ul></div>` : "";
-  const notes = [ev.status === "OK" ? "" : E.evidenceUnavailable(ev) || "", ...(pv?.invalid || [])].filter(Boolean);
-  return `<section class="ps-card ps-c-materials"><header class="ps-ch"><h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON.materials}</svg>${esc(c.title)}</h2>${markerHtml(c.marker, "ps-mk")}${more}</header><div class="ps-cb">`
-    + (c.lead ? `<p class="ps-mat-lead"><b>${esc(c.lead.value)}</b> <span>${esc(c.lead.label.toLowerCase())}${m?.scope?.rows != null ? ` · ${esc(fmtInt(m.scope.rows))} material lines` : ""}</span></p>` : "")
-    + (assess ? `<p class="ps-mat-assess">${esc(assess)}</p>` : "") + (cols ? `<div class="ps-mat-cols">${cols}</div>` : c.note ? `<p class="ps-note">${esc(c.note)}</p>` : "") + records
-    + notes.map((t) => `<p class="ps-note">${esc(t)}</p>`).join("") + `<p class="ps-mat-fine">A batch can be counted under more than one material and cause, so counts are not added. Recorded in book stock; not a verified physical shortage.</p>${datesHtml(c, "ps-asof")}${extra}</div></section>`;
-};
+// ---- The on-screen report (issue #641): a headline band, four area cards and the Materials card, all drawn from the one management view. --------------------
+const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const detailBtn = (id, label = "Details") => `<button type="button" class="ps-more" data-act="detail" data-d="${id}">${esc(label)}${svg(`<path d="M9 6l6 6-6 6"/>`)}</button>`;
+const mgPair = (label, value, warn = false) => (value === null || value === undefined || value === "" ? "" : `<div${warn ? ' class="mg-warn"' : ""}><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`);
+const mgList = (inner) => (inner ? `<dl class="mg-rows">${inner}</dl>` : "");
+const mgCard = (id, title, asOf, more, body) => `<section class="ps-card ps-c-${id}"><header class="ps-ch"><h2>${svg(ICON[id])}${esc(title)}</h2>${asOf ? `<span class="mg-asof">${esc(asOf)}</span>` : ""}${more}</header><div class="ps-cb">${body}</div></section>`;
+const mgNote = (t) => (t ? `<p class="ps-note">${esc(t)}</p>` : "");
+const pct = (x) => `${(Math.max(0, Math.min(1, x)) * 100).toFixed(2)}%`;
 
-// The on-screen dashboard: a compact key-figures strip (the executive-summary pattern of the Overview), then one filled card per lens holding its rows and,
-// folded inside the card, its supporting visuals (details[id] is that lens's pre-built markup).
+function mgSales(s, more) {
+  if (!s.available) return mgCard("sales", "Sales", "", more, mgNote(s.note));
+  const bars = `<ul class="mg-bars">${s.bars.map((b, i) => `<li><span>${esc(b.label)}</span><i><u${i ? ' class="mg-past"' : ""} style="width:${pct(b.share)}"></u></i><b>${esc(b.value)}</b></li>`).join("")}</ul>`;
+  return mgCard("sales", "Sales", "", more, bars + mgList(
+    mgPair(s.toDate?.label, s.toDate ? `${s.toDate.value}${s.toDate.change ? `, ${s.toDate.change.text}` : ""}` : "")
+    + mgPair(s.territory?.label, s.territory?.value)
+    + mgPair("No territory assigned", s.unassigned ? `${s.unassigned.value}${s.unassigned.share ? `, ${s.unassigned.share}` : ""}` : "", true)
+    + mgPair("Leading product", s.product ? `${s.product.label}, ${s.product.value}` : "")) + mgNote(s.evidence));
+}
+function mgProduction(p, more) {
+  if (!p.available) return mgCard("production", "Production", "", more, mgNote("Production figures are not available for this report."));
+  const a = p.active, tot = a?.stages.reduce((x, y) => x + y.n, 0) || 1;
+  const stages = a ? `<p class="mg-line">${esc(fmtInt(a.total))} active batches${a.read ? ` at ${esc(a.read)}` : ""}</p><div class="mg-seg" role="img" aria-label="Active batches by stage">${a.stages.map((x) => `<i class="pb-t-${M.PIPELINE_STYLE[x.state] || "stNot"}" style="width:${pct(x.n / tot)}"></i>`).join("")}</div>`
+    + `<ul class="mg-legend">${a.stages.map((x) => `<li><i class="pb-t-${M.PIPELINE_STYLE[x.state] || "stNot"}"></i>${esc(fmtInt(x.n))} ${esc(x.label.toLowerCase())}</li>`).join("")}</ul>` : mgNote("The active pipeline is not available.");
+  return mgCard("production", "Production", "", more, stages + mgList(mgPair("Packed", p.packed) + mgPair("To finished goods", p.transferred)));
+}
+function mgFg(g, more) {
+  if (!g.available) return mgCard("fg", "Finished goods", "", more, mgNote(g.note));
+  const n = (v) => (v === null ? "not available" : `${fmtInt(v)} SKUs`);
+  return mgCard("fg", "Finished goods", g.asOf, more, `<p class="mg-big">${esc(g.value)}</p>` + mgList(
+    mgPair("Out of stock", g.zero !== null && g.skus !== null ? `${fmtInt(g.zero)} of ${fmtInt(g.skus)} SKUs` : n(g.zero), g.zero > 0)
+    + mgPair("Under 1 month", n(g.below1), g.below1 > 0)
+    + mgPair("Negative stock", g.negative ? n(g.negative) : "", true)
+    + mgPair("Over 6 months", g.high ? `${fmtInt(g.high.skus)} SKUs${g.high.value ? `, ${g.high.value}` : ""}` : "")
+    + mgPair("Critical item", g.critical)));
+}
+function mgFinance(f, more) {
+  if (!f.available) return mgCard("finance", "Finance", "", more, mgNote(f.note));
+  const body = f.groups.map((g) => `<div class="mg-fin"><p><span>${esc(g.kind)}</span><b>${esc(g.total)}</b></p>${g.overShare !== null ? `<div class="mg-seg mg-age" role="img" aria-label="${esc(`${g.share} older than 90 days`)}"><i style="width:${pct(1 - g.overShare)}"></i><i class="mg-old" style="width:${pct(g.overShare)}"></i></div>` : ""}<small>${esc(g.over !== null ? `${g.over}${g.share ? ` (${g.share})` : ""} older than 90 days` : "Age of the balance is not available")}</small></div>`).join("");
+  return mgCard("finance", "Finance", f.asOf, more, body);
+}
+const mgTable = (caption, head, rows) => `<table class="mg-tbl"><thead><tr><th>${esc(caption)}</th>${head.map((h) => `<th class="n">${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
+function mgMaterials(m, more, extra) {
+  const head = (inner) => `<section class="ps-card ps-c-materials mg-mat"><header class="ps-ch"><h2>${svg(ICON.materials)}Materials</h2>${m.dateLabel ? `<span class="mg-asof">${esc(m.dateLabel)}</span>` : ""}${more}</header><div class="ps-cb">${inner}${extra}</div></section>`;
+  const value = m.stockValue ? `<div class="mg-block"><h3>Materials stock value: ${esc(m.stockValue.total)}</h3>${m.stockValue.classes.length ? `<p class="mg-fine">${esc(m.stockValue.classes.map((c) => `${c.label} ${c.value}`).join(" · "))}</p>` : ""}</div>` : `<div class="mg-block"><h3>Materials stock value: not available</h3></div>`;
+  if (m.state === "D") return head(`${m.interimText ? `<p class="mg-interim">${esc(m.interimText)}</p>` : ""}<h3 class="mg-q">${esc(m.headline)}</h3><p class="mg-fine">${esc([m.lastAssessed, m.why].filter(Boolean).join(" "))}</p>${m.stale.map((t) => `<p class="mg-fine">${esc(t)}</p>`).join("")}${value}`);
+  const interim = (m.notices.map((t) => `<p class="mg-fine">${esc(t)}</p>`).join("")) + (m.interimText ? `<p class="mg-interim" role="note">${esc(m.interimText)}</p>` : "") + m.stale.map((t) => `<p class="mg-fine mg-stale">${esc(t)}</p>`).join("");
+  const notAssessed = m.notAssessedCount ? `${fmtInt(m.notAssessedCount)} more not assessed: no usable stock record` : "";
+  if (m.access !== "FULL") {
+    const top = m.rows.slice(0, 6);
+    return head(`<div class="mg-wide">${interim}<h3 class="mg-q">${esc(m.headline)}${m.short.total ? `: ${esc(fmtInt(m.short.rm))} raw, ${esc(fmtInt(m.short.pm))} packing` : ""}</h3>`
+      + (top.length ? mgTable("Most batches short", ["Batches"], top.map((r) => `<tr><th>${esc(r.name)}<span class="mg-sub">${esc(fmtInt(r.batches))} batches</span></th><td class="n">${esc(fmtInt(r.batches))}</td></tr>`)) : "")
+      + `<p class="mg-links">${m.short.total ? detailBtn("materials", `All ${fmtInt(m.short.total)} short`) : ""}${notAssessed ? `<span>${esc(notAssessed)}</span>` : ""}</p>${mgNote(m.note)}${value}</div>`);
+  }
+  const total = m.short.total || 0, cls = { FULL: "mg-full", PART: "mg-part", NONE: "mg-none", NOT_ASSESSED: "mg-na" };
+  const bar = total ? `<div class="mg-seg mg-cov" role="img" aria-label="${esc(m.coverage.map((c) => `${c.n} ${c.label}`).join(", "))}">${m.coverage.filter((c) => c.n > 0).map((c) => `<i class="${cls[c.code]}" style="width:${pct(c.n / total)}"></i>`).join("")}</div><ul class="mg-legend">${m.coverage.map((c) => `<li><i class="${cls[c.code]}"></i>${esc(fmtInt(c.n))} ${esc(c.label)}</li>`).join("")}</ul>` : "";
+  const top = m.notFull.slice(0, 6);
+  const table = top.length ? mgTable("Not fully covered by approved indents", ["Batches", "Short by", "Outstanding indents", "Not covered"], top.map((r) => `<tr><th>${esc(r.name)}<span class="mg-sub">${esc(fmtInt(r.batches))} batches · ${esc(r.uncovered)} not covered</span></th><td class="n">${esc(fmtInt(r.batches))}</td><td class="n">${esc(r.short)}</td><td class="n">${esc(r.indent)}</td><td class="n"><b>${esc(r.uncovered)}</b></td></tr>`)) : mgNote(m.allCovered);
+  const left = `<div class="mg-left">${interim}<h3 class="mg-q">${esc(m.headline)}</h3>${total ? `<p class="mg-fine">Do approved indents cover the shortage? Approval does not confirm ordering or receipt.</p>` : ""}${bar}${table}<p class="mg-links">${m.notFull.length ? detailBtn("materials", `All ${fmtInt(m.notFull.length)} not fully covered`) : ""}${total ? detailBtn("materials", `All ${fmtInt(total)} short`) : ""}${notAssessed ? `<span>${esc(notAssessed)}</span>` : ""}</p></div>`;
+  const v = m.indentValue, fu = m.further;
+  const right = `<div class="mg-right">${v ? `<div class="mg-block"><h3>Outstanding indent value</h3><p class="mg-big">${esc(v.known)}</p><p class="mg-fine">Approved, not recorded as received.${v.olderValue ? ` ${esc(v.older)} was approved over 180 days ago.` : ""}${v.withoutValue ? ` ${esc(fmtInt(v.withoutValue))} of ${esc(fmtInt(v.lines))} lines have no value yet.` : ""}</p></div>` : ""}`
+    + (fu ? (fu.available ? `<div class="mg-block"><h3>Further indents needed for ${esc(fu.month)}</h3><p class="mg-fine">Whole month’s plan, separate from the queue above.${fu.provisional ? " Includes provisional requirements." : ""}</p>${mgList(mgPair("Packing materials", `${fmtInt(fu.pm)} items`) + mgPair("Raw materials", `${fmtInt(fu.rm)} items`) + mgPair(fu.leading ? `Most batches: ${fu.leading.name}` : "", fu.leading?.qty))}</div>` : `<div class="mg-block"><h3>Further indents</h3><p class="mg-fine">${esc(fu.note)}</p></div>`) : "") + value + `</div>`;
+  return head(`<div class="mg-grid">${left}${right}</div>`);
+}
 export function dashboardHtml(doc, details = {}, extra = "", matExtra = "") {
-  const cards = briefingCards(doc), by = Object.fromEntries(cards.map((c) => [c.id, c]));
-  const tiles = [];
-  const AREA = { sales: "Sales", production: "Production", fg: "Finished goods", materials: "Materials" };
-  for (const id of ["sales", "production", "fg", "materials"]) if (by[id]?.lead) tiles.push({ id, label: by[id].lead.label, value: by[id].lead.value, area: AREA[id] });
-  for (const r of by.finance?.rows || []) tiles.push({ id: "finance", label: r.label, value: r.value, area: "Finance" });
-  const cell = (t) => `<li class="ps-cell ps-t-${t.id}"><span class="ps-tag">${esc(t.area)}</span><span class="ps-tn">${esc(t.label)}</span><strong class="ps-tv">${esc(t.value)}</strong></li>`;
-  const sum = tiles.length ? `<section class="ps-sum" aria-label="Key figures"><h3 class="ps-sum-t">Key figures</h3><ul class="ps-cells">${tiles.map(cell).join("")}</ul></section>` : "";
-  const dropLead = (r) => /^Leading (territory|product)$/.test(r.label);
-  const card = (c) => {
-    if (!c) return "";
-    if (c.id === "materials" && c.groups) return materialsScreen(doc, c, details.materials ? `<button type="button" class="ps-more" data-act="detail" data-d="materials">Details<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>` : "", matExtra);
-    const more = details[c.id] ? `<button type="button" class="ps-more" data-act="detail" data-d="${c.id}">Details<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>` : "";
-    const body = c.groups ? groupsHtml(c, "ps") : c.rows?.length ? `<dl class="ps-rows">${c.rows.filter((r) => !dropLead(r)).map((r) => rowHtml(r, "ps")).join("")}</dl>` : "";
-    const lead = c.actionFirst && c.lead ? `<dl class="ps-rows ps-lead"><div><dt>${esc(c.lead.label)}</dt><dd>${esc(c.lead.value)}</dd></div></dl>` : "";
-    return `<section class="ps-card ps-c-${c.id}"><header class="ps-ch"><h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[c.id]}</svg>${esc(c.title)}</h2>${markerHtml(c.marker, "ps-mk")}${more}</header><div class="ps-cb">${c.id === "production" ? `${body.replace(/<p class="ps-hint">[^<]*<\/p>/g, "")}${c.note ? `<p class="ps-note">${esc(c.note)}</p>` : ""}${aboutHtml(`${(body.match(/<p class="ps-hint">[^<]*<\/p>/g) || []).join("")}${datesHtml(c, "ps-asof")}`)}` : `${c.actionFirst ? `${body}${lead}` : body}${c.note ? `<p class="ps-note">${esc(c.note)}</p>` : ""}${datesHtml(c, "ps-asof")}`}${c.id === "materials" ? matExtra : ""}</div></section>`;
-  };
-  const scopes = `<ul class="ps-scopes" aria-label="Dates of the figures">${E.reportScopes(doc).map(([l, v]) => `<li><span>${esc(l)}</span><b>${esc(v)}</b></li>`).join("")}</ul>`;
-  const col = (ids) => { const h = ids.map((id) => card(by[id])).join(""); return h ? `<div class="ps-col">${h}</div>` : ""; };
-  return `${sum}${scopes}<div class="ps-cards ps-v2">${col(["sales", "finance"])}${col(["production"])}${col(["fg"])}${card(by.materials)}${extra}</div>`;
+  const v = managementView(doc), more = (id) => (details[id] ? detailBtn(id) : "");
+  const band = `<section class="mg-band" aria-label="What needs attention">${v.headlines.map((h) => `<div class="mg-h mg-h-${h.id}"><span>${esc(h.label)}</span><b>${esc(h.value)}</b><small>${esc(h.sub)}</small></div>`).join("")}</section>`;
+  const scopes = `<ul class="ps-scopes" aria-label="Dates of the figures">${E.reportScopes(doc).map(([l, x]) => `<li><span>${esc(l)}</span><b>${esc(x)}</b></li>`).join("")}</ul>`;
+  return `${band}${scopes}<div class="ps-cards mg-cards">${mgSales(v.sales, more("sales"))}${mgProduction(v.production, more("production"))}${mgFg(v.fg, more("fg"))}${mgFinance(v.finance, more("finance"))}${mgMaterials(v.materials, more("materials"), matExtra)}${extra}</div>`;
 }
 
-// The shared image: a compact executive dashboard, not a copy of the detailed report. Every figure comes from the same cards and priority view as the screen and the PDF.
-const igCard = (id, title, lead, body) => `<section class="pb-card pb-${id}"><header class="pb-ch"><h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[id]}</svg>${esc(title)}</h2>${lead ? `<p class="pb-lead pb-lead-h"><span>${esc(lead.label)}</span><b>${esc(lead.value)}</b></p>` : ""}</header>${body}</section>`;
-const igPairs = (rows) => (rows.length ? `<dl class="ig-pairs">${rows.map((r) => `<div${r.tone ? ` class="ig-${r.tone}"` : ""}><dt>${esc(r.label)}</dt><dd>${esc(r.value)}${r.d ? `<small>${esc(r.d)}</small>` : ""}</dd></div>`).join("")}</dl>` : "");
-const blocksOf = (c, type) => (c?.blocks || []).filter((b) => b.type === type);
-function igSales(c) {
-  if (!c) return "";
-  return igCard("sales", c.title, c.lead, (blocksOf(c, "cells").slice(0, 1).map(blockHtml).join("")) + igPairs(blocksOf(c, "rows").flatMap((b) => b.rows)) + igPairs(blocksOf(c, "cells").slice(1).flatMap((b) => b.items).map((x) => ({ label: x.l, value: x.v, d: x.d }))) + (c.note ? `<p class="pb-note">${esc(c.note)}</p>` : ""));
+// The shared image (issue #641): the same management view as the screen, cut to what a phone reader needs. No stock tables by class, indent schedules or indent value.
+const igBox = (id, title, asOf, body) => `<section class="ig-box ig-${id}"><header><h2>${esc(title)}</h2>${asOf ? `<span>${esc(asOf)}</span>` : ""}</header>${body}</section>`;
+const igRow = (label, value, warn = false) => (value === null || value === undefined || value === "" ? "" : `<p class="ig-r${warn ? " ig-warn" : ""}"><span>${esc(label)}</span><b>${esc(value)}</b></p>`);
+const igText = (t) => (t ? `<p class="ig-t">${esc(t)}</p>` : "");
+const igChange = (c, against) => (c ? `<p class="ig-t"><b class="${c.p < 0 ? "ig-down" : "ig-up"}">${c.p < 0 ? "▼" : "▲"} ${esc(fmtPct(Math.abs(c.p)))}</b> on ${esc(against)}</p>` : "");
+function igSales(doc, s) {
+  if (!s.available) return igBox("sales", "Sales", "", igText(s.note));
+  const prev = { daily: "the previous day", weekly: "the previous week", monthly: "the previous month" }[doc.kind];
+  return igBox("sales", "Sales", "", `<div class="ig-split"><div><p class="ig-big">${esc(s.value)}</p>${igChange(s.previous, prev)}${igChange(s.lastYear, "last year")}</div>`
+    + `<ul class="mg-bars">${s.bars.map((b, i) => `<li><span>${esc(b.label)}</span><i><u${i ? ' class="mg-past"' : ""} style="width:${pct(b.share)}"></u></i><b>${esc(b.value)}</b></li>`).join("")}</ul></div>`
+    + igRow(s.toDate?.label, s.toDate ? `${s.toDate.value}${s.toDate.change ? `, ${s.toDate.change.text}` : ""}` : "")
+    + igRow("Not assigned to a territory", s.unassigned ? `${s.unassigned.value}${s.unassigned.share ? `, ${s.unassigned.share}` : ""}` : "", true)
+    + (doc.kind === "daily" && s.customers !== null ? igRow("Purchasing customers", fmtInt(s.customers)) : "") + igText(s.evidence));
 }
-function igProduction(doc, c) {
-  if (!c) return "";
-  const p = blocksOf(c, "pipeline")[0], pw = M.productionView(doc), a = pw.activity;
-  let body = "";
-  if (p) {
-    const tot = p.stages.reduce((x, y) => x + y.n, 0) || 1;
-    body += `<p class="ig-line"><span>Active batches${p.date ? ` at ${esc(p.date)}` : ""} <b>${esc(p.total)}</b></span><span${p.gap.warn ? ' class="ig-warn"' : ""}>Requirement exceptions <b>${esc(p.gap.t)}</b></span></p>`
-      + `<div class="pb-seg" role="img" aria-label="Active batches by stage">${p.stages.map((x) => `<i class="pb-t-${x.tone}" style="width:${Math.max(1.2, (x.n / tot) * 100).toFixed(2)}%"></i>`).join("")}</div>`
-      + `<ul class="ig-legend">${p.stages.map((x) => `<li><i class="pb-t-${x.tone}"></i><span>${esc(x.label)}</span><b>${esc(x.count)}</b></li>`).join("")}</ul>`;
-  }
-  if (a && a.state === "UNAVAILABLE" && !a.receipts.length && a.filled == null && a.transferred == null) body += `<p class="pb-note">${esc(`Activity during ${noun(doc.kind)} (bulk received, units packed, units to finished goods): ${M.notYet(a)}. This is not a confirmed zero.`)}</p>`;
-  else if (a) {
-    const items = [{ label: "Bulk received", value: a.receipts.length ? a.receipts.map((x) => `${fmtQty(x.qty)} ${uom(x.uom)}`).join(" · ") : a.state === "UNAVAILABLE" ? "not available yet" : M.noReceipts(a) },
-      { label: "Units packed", value: a.filled != null ? fmtInt(a.filled) : "not available yet" }, { label: "Units to finished goods", value: a.transferred != null ? fmtInt(a.transferred) : "not available yet" }].filter((x) => x.value !== "not available yet" || a.state === "UNAVAILABLE");
-    body += `<p class="pb-cap">During ${noun(doc.kind)}</p>${igPairs(items)}`;
-    if (a.state === "UNAVAILABLE") body += `<p class="pb-note">${esc(`Activity ${M.notYet(a)}; this is not a confirmed zero.`)}</p>`;
-  }
-  return igCard("production", c.title, null, body);
+function igProduction(doc, p) {
+  if (!p.available) return igBox("production", "Production", "", igText("Production figures are not available for this report."));
+  const a = p.active, tot = a?.stages.reduce((x, y) => x + y.n, 0) || 1;
+  const n = (state) => a?.stages.find((x) => x.state === state)?.n || 0, later = a ? a.total - n("NOT_INITIATED") - n("WIP") : 0;
+  const figures = [p.plan ? `<div><p class="ig-big">${esc(fmtInt(p.plan.commenced))} of ${esc(fmtInt(p.plan.applied))}</p><p class="ig-t">planned batches commenced${p.plan.cutoff ? ` by ${esc(p.plan.cutoff)}` : ""}</p></div>` : "",
+    p.transferred !== "not available" ? `<div><p class="ig-big">${esc(p.transferred.replace(/ packs$/, ""))}</p><p class="ig-t">packs to finished goods</p></div>` : `<div><p class="ig-t"><b>Packs to finished goods: not available.</b> This is not a confirmed zero.</p></div>`].join("");
+  return igBox("production", "Production", a?.read ? `batches ${a.read}` : "", `<div class="ig-split">${figures}</div>` + (a ? `<div class="mg-seg">${a.stages.map((x) => `<i class="pb-t-${M.PIPELINE_STYLE[x.state] || "stNot"}" style="width:${pct(x.n / tot)}"></i>`).join("")}</div>`
+    + `<p class="ig-stages"><span><b>${esc(fmtInt(a.total))}</b> active now:</span><span>${esc(fmtInt(n("NOT_INITIATED")))} not started</span><span>${esc(fmtInt(n("WIP")))} in process</span><span>${esc(fmtInt(later))} bulk or packed</span></p>` : igText("The active pipeline is not available.")));
 }
-function igFg(c) {
-  if (!c) return "";
-  if (c.note && !c.blocks?.length) return igCard("fg", c.title, null, `<p class="pb-note">${esc(c.note)}</p>`);
-  const items = blocksOf(c, "cells").flatMap((b) => b.items).map((x) => ({ label: x.l, value: x.v, tone: x.tone }));
-  const prio = blocksOf(c, "prio").flatMap((b) => b.items)[0], rows = blocksOf(c, "rows").flatMap((b) => b.rows);
-  return igCard("fg", c.title, c.lead, datesHtml(c, "pb-asof") + igPairs([...items, ...(c.extra ? [{ label: c.extra.label, value: c.extra.value }] : []), ...rows]) + (prio ? `<p class="ig-crit"><span>${esc(prio.label)}</span> <b>${esc(prio.name)}</b> ${esc(prio.line)}</p>` : ""));
+function igMaterials(doc, m) {
+  const value = igRow("Materials stock value", m.stockValue ? m.stockValue.total : "not available");
+  if (m.state === "D") return igBox("materials", "Materials", m.dateLabel, `${m.interimText ? `<p class="mg-interim">${esc(m.interimText)}</p>` : ""}<p class="ig-h">${esc(m.headline)}</p>${igText([m.lastAssessed, m.why].filter(Boolean).join(" "))}${value}${m.stale.map(igText).join("")}`);
+  const total = m.short.total, full = m.access === "FULL", cls = { FULL: "mg-full", PART: "mg-part", NONE: "mg-none", NOT_ASSESSED: "mg-na" }, short = { FULL: "fully", PART: "partly", NONE: "no approved indent", NOT_ASSESSED: "not assessed" };
+  const head = `${m.interimText ? `<p class="mg-interim">${esc(m.interimText)}</p>` : ""}<div class="ig-count"><b>${esc(fmtInt(total))}</b><p>${total === 1 ? "material" : "materials"} short for the batch queue${full ? "." : `: ${esc(fmtInt(m.short.rm))} raw, ${esc(fmtInt(m.short.pm))} packing`}${full && total ? "<br>Are they covered by approved indents?" : ""}</p></div>`;
+  const bar = full && total ? `<div class="mg-seg mg-cov">${m.coverage.filter((c) => c.n > 0).map((c) => `<i class="${cls[c.code]}" style="width:${pct(c.n / total)}"></i>`).join("")}</div><ul class="mg-legend ig-legend">${m.coverage.map((c) => `<li><i class="${cls[c.code]}"></i>${esc(fmtInt(c.n))} ${short[c.code]}</li>`).join("")}</ul>` : "";
+  const list = (full ? m.notFull : m.rows).slice(0, doc.kind === "daily" ? 3 : 5);
+  const table = list.length ? `<table class="mg-tbl ig-tbl"><thead><tr><th>${full ? "Not fully covered by indents" : "Most batches short"}</th><th class="n">Batches</th>${full ? '<th class="n">Not covered</th>' : ""}</tr></thead><tbody>${list.map((r) => `<tr><th>${esc(r.name)}</th><td class="n">${esc(fmtInt(r.batches))}</td>${full ? `<td class="n">${esc(r.uncovered)}</td>` : ""}</tr>`).join("")}</tbody></table>` : igText(m.allCovered);
+  return igBox("materials", "Materials", m.dateLabel, head + bar + table + (m.notAssessedCount ? igRow("Not assessed: no usable stock record", `${fmtInt(m.notAssessedCount)} ${m.notAssessedCount === 1 ? "material" : "materials"}`) : "") + value + m.stale.map(igText).join(""));
 }
-function igMaterials(doc, c) {
-  if (!c) return "";
-  if (c.note && !c.blocks?.length) return igCard("materials", c.title, null, `<p class="pb-note">${esc(c.note)}</p>`);
-  const mc = M.materialsByCategory(doc), pv = E.priorityView(doc, 3), ev = E.independentEvidence(doc);
-  const cols = mc ? mc.cols.filter((x) => x.code === "RM" || x.code === "PM" || x.code === "IND") : [];
-  const kind = (code) => pv?.kinds.find((k) => k.kind === code), v = (x) => (x === null || x === undefined ? "—" : fmtInt(x));
-  const matrix = cols.length ? `<table class="ig-mx"><thead><tr><th></th>${cols.map((x) => `<th class="n ig-cat-${x.code.toLowerCase()}">${esc(x.short)}</th>`).join("")}</tr></thead><tbody>`
-    + `<tr><th>Stock value</th>${cols.map((x) => `<td class="n">${esc(x.value === null ? "—" : inrWords(x.value))}</td>`).join("")}</tr>`
-    + (pv?.kinds.length || pv?.indView ? `<tr><th>Flagged batches (IND: items)</th>${cols.map((x) => `<td class="n w">${esc(x.code === "IND" ? v(pv?.indView?.ranked) : v(kind(x.code)?.actionable))}</td>`).join("")}</tr><tr><th>Recorded deficit</th>${cols.map((x) => `<td class="n">${esc(x.code === "IND" ? "" : v(kind(x.code)?.deficit))}</td>`).join("")}</tr><tr><th>Competing for stock</th>${cols.map((x) => `<td class="n">${esc(x.code === "IND" ? "" : v(kind(x.code)?.competing))}</td>`).join("")}</tr>` : "")
-    + [["In stock", "inStock"], ["Out of stock", "zero"], ["Negative stock", "negative"]].filter(([, f]) => cols.some((x) => x[f])).map(([l, f]) => `<tr><th>${l}</th>${cols.map((x) => `<td class="n${f !== "inStock" && x[f] ? " w" : ""}">${esc(v(x[f]))}</td>`).join("")}</tr>`).join("")
-    + `</tbody></table>` : "";
-  const q = (x, u) => (x === null || x === undefined ? "—" : `${fmtQty(x)}${u ? ` ${u}` : ""}`);
-  const schedule = (title, head, rows, more) => (rows.length ? `<div class="pb-mtx-k"><table class="ig-tb"><thead><tr><th>${esc(title)}</th>${head.map((h) => `<th class="n">${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr><th>${esc(r[0])}</th>${r.slice(1).map((x, i) => `<td class="n${i === r.length - 2 && /^[1-9]/.test(x) ? " w" : ""}">${esc(x)}</td>`).join("")}</tr>`).join("")}</tbody></table>${more ? `<p class="ig-more">${esc(more)}</p>` : ""}</div>` : "");
-  let lists = "";
-  for (const k of pv?.kinds || []) {
-    const has = k.items.some((i) => i.q && i.q.gross !== null);
-    lists += schedule(k.name, has ? ["Batches", "On open indents", "To procure"] : ["Batches", "Deficit", "Competing"], k.items.map((i) => (has ? [`${i.name}${i.q?.state === "PROVISIONAL" ? " (provisional)" : ""}`, fmtInt(i.affected), q(i.q?.open, i.uom), q(i.q?.net, i.uom)] : [i.name, fmtInt(i.affected), fmtInt(i.deficit), fmtInt(i.competing)])),
-      has && k.toProcure.length ? `Additional procurement: ${k.toProcure.slice(0, 2).map((i) => `${i.name} ${q(i.net, i.uom)}`).join("; ")}${k.toProcure.length > 2 ? ` and ${k.toProcure.length - 2} more` : ""}.` : "");
-  }
-  if (pv?.indView) lists += schedule("Indirect materials", ["Still needed", "In stock", "On open indents"], pv.indView.items.map((i) => [`${i.name}${i.provisional ? " (early)" : ""}`, q(i.net, i.uom), q(i.stock, i.uom), q(i.open, i.uom)]), "");
-  else { const ind = cols.find((x) => x.code === "IND"); if (pv?.ind || ind) lists += `<p class="ig-rec"><b>Indirect materials:</b> ${esc(ind?.priority ? `${ind.priority.name}. ${priorityMaterialLine(ind.priority)}` : pv?.indHead || "Evidence not available")}</p>`; }
-  const rec = [ev.status === "OK" ? `${fmtInt(ev.missingEither)} batches with a material requirement exception` : "", pv?.exc ? `${fmtInt(pv.exc.recipe)} with no recorded recipe` : "", pv?.exc ? `${fmtInt(pv.exc.pack)} with no packing-material basis` : ""].filter(Boolean);
-  return igCard("materials", c.title, c.lead, matrix + (lists ? `<div class="pb-mtx">${lists}</div>` : "") + (rec.length ? `<p class="ig-rec"><b>Records to correct:</b> ${esc(rec.join(" · "))}</p>` : ""));
+function igFg(g) {
+  if (!g.available) return igBox("fg", "Finished goods", "", igText(g.note));
+  const sk = (v) => (v === null ? "not available" : `${fmtInt(v)} SKUs`);
+  return igBox("fg", "Finished goods", g.asOf, `<p class="ig-big">${esc(g.value)}</p>` + igRow("Out of stock", sk(g.zero), g.zero > 0) + igRow("Under 1 month", sk(g.below1), g.below1 > 0) + igRow("Over 6 months", g.high ? g.high.value || sk(g.high.skus) : ""));
 }
-function igFinance(c) {
-  if (!c) return "";
-  return igCard("finance", c.title, null, igPairs(blocksOf(c, "cells").flatMap((b) => b.items).map((x) => ({ label: x.l, value: x.v, d: x.d }))) + (c.note ? `<p class="pb-note">${esc(c.note)}</p>` : "") + datesHtml(c, "pb-asof"));
+function igFinance(f) {
+  if (!f.available) return igBox("finance", "Finance", "", igText(f.note));
+  return igBox("finance", "Finance", f.asOf, f.groups.map((g) => `<div class="ig-fin">${igRow(g.kind, g.total)}${igRow("older than 90 days", g.share || "not available", !!g.share)}</div>`).join(""));
 }
-
 // The briefing as one self-contained block.
-export function briefingHtml(doc, { header = true, footer = true, cls = "", exporter = null } = {}) {
-  const cards = infographicCards(doc), by = Object.fromEntries(cards.map((c) => [c.id, c]));
-  const im = E.interimStatus(doc);
-  const scopes = `<p class="ig-scopes">${E.reportScopes(doc).map(([l, v]) => `<span>${esc(l)}: <b>${esc(v)}</b></span>`).join("")}</p>`;
-  const head = header ? `<header class="pb-head"><span class="pb-org">${esc(ORG_NAME)}</span><h1>${esc(KINDS[doc.kind].title)}</h1><p>${esc(briefingDate(doc))}</p>${scopes}${im.interim ? `<p class="pb-interim" role="note"><b>${esc(im.label)}.</b> ${esc(im.reason)}</p>` : ""}</header>` : "";
-  // The qualifications are stated once, together, under the figures.
-  const stale = E.freshnessNotes(E.sourceFreshness(doc)), sd = M.sourceDates(doc), asof = E.assessmentLine(doc);
-  const ev = E.independentEvidence(doc), basis = ev.status === "OK" ? `${E.evidenceDates(ev)} Batch evidence rests on recorded stock and the recorded requirement of each batch.` : "";
-  const notes = [asof, basis, "Material figures are recorded book stock, not a verified physical shortage; open indents are not stock received; batch counts overlap and are not added.", ...(by.materials?.dates || []).filter((t) => !stale.includes(t)), ...stale].filter(Boolean);
-  // An exported image carries the verified exporter and the export time; the on-screen briefing keeps the report's own preparation time.
-  const foot = footer ? `<footer class="pb-foot">${exporter ? esc(footerText(exporter)) : `Prepared ${esc(fmtInstant(doc.generated_at))}`}</footer>` : "";
-  const pair = [igFg(by.fg), igFinance(by.finance)].filter(Boolean);
-  return `<div class="pr-card pr-brief pb-ig ${cls}" data-card="infographic">${head}${igSales(by.sales)}${igProduction(doc, by.production)}${igMaterials(doc, by.materials)}${pair.length ? `<div class="ig-two">${pair.join("")}</div>` : ""}<p class="ig-notes">${esc(notes.join(" "))}</p>${foot}</div>`;
+export function briefingHtml(doc, { header = true, footer = true, cls = "", exportedAt = null } = {}) {
+  const v = managementView(doc);
+  const head = header ? `<header class="ig-head ig-head-${esc(doc.kind)}"><span>${esc(ORG_NAME)}</span><h1>${esc(KINDS[doc.kind].title)}</h1><p>${esc(briefingDate(doc))}</p></header>` : "";
+  // An exported image carries the export time only; the on-screen briefing keeps the report's own preparation time.
+  const foot = footer ? `<footer class="pb-foot">${exportedAt ? esc(footerText(exportedAt)) : `Prepared ${esc(fmtInstant(doc.generated_at))}`}</footer>` : "";
+  const note = v.materials.state === "ASSESSED" ? `<p class="ig-note">${v.materials.access === "FULL" ? "Indent approval does not confirm ordering or receipt." : "Shortages are by recorded stock, not a physical count."}</p>` : "";
+  return `<div class="pr-card pr-brief pb-ig ig641 ${cls}" data-card="infographic">${head}${igSales(doc, v.sales)}${igProduction(doc, v.production)}${igMaterials(doc, v.materials)}<div class="ig-two">${igFg(v.fg)}${igFinance(v.finance)}</div>${note}${foot}</div>`;
 }
 
 // ---- Narrative for the PDF dossier: plain sentences built only from the figures the server returned ------------------------------------

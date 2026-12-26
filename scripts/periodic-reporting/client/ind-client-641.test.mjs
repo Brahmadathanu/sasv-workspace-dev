@@ -22,7 +22,7 @@ const read = (p) => fs.readFileSync(new URL(p, root), "utf8").replace(/\r\n/g, "
 const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ");
 const pdfOf = (b) => [...Buffer.from(b).toString("latin1").matchAll(/\(((?:[^()\\]|\\.)*)\) Tj/g)].map((m) => m[1].replace(/\\([()\\])/g, "$1")).join(" ");
 const plain = (doc) => JSON.parse(JSON.stringify(doc, (k, v) => (v && v.token !== undefined ? v.token : v)));
-const exporter = { name: "Verified Person", at: new Date("2026-12-24T09:05:00Z") };
+const exportedAt = new Date("2026-12-24T09:05:00Z");
 async function get(kind = "monthly", opts = { final: true, ind: true }) {
   const m = createMock(opts); const api = createReportApi({ getToken: async () => "t", transport: m.transport });
   const end = kind === "daily" ? "2026-12-23" : kind === "weekly" ? "2026-12-20" : "2026-11-30";
@@ -31,7 +31,7 @@ async function get(kind = "monthly", opts = { final: true, ind: true }) {
 const withInd = (doc, patch) => { const d = plain(doc); const p = d.sections.material_shortages.data.ind_requirement_priority; if (typeof patch === "function") patch(p); else Object.assign(p, patch); return d; };
 const surfaces = async (doc) => {
   const s = story(doc, {}, {});
-  return { screen: text(`${s.areas.join(" ")} ${detailHtml(doc, "materials")}`), info: text(briefingHtml(doc, { exporter })), pdf: pdfOf(buildReportPdf({ doc, annexures: buildAnnexures(doc), exporter })) };
+  return { screen: text(`${s.areas.join(" ")} ${detailHtml(doc, "materials")}`), info: text(briefingHtml(doc, { exportedAt })), pdf: pdfOf(buildReportPdf({ doc, annexures: buildAnnexures(doc), exportedAt })) };
 };
 
 test("priority model: the live-shaped block is read as supplied (state, counts, basis) and refused whole when it does not reconcile", async () => {
@@ -67,8 +67,10 @@ test("one reading on every surface: screen, detail, infographic and PDF carry th
   for (const kind of ["daily", "monthly"]) {
     const doc = await get(kind), s = await surfaces(doc);
     for (const [name, t] of Object.entries(s)) {
+      // the infographic omits indirect-material requirements (issue 641 design, section 6.5); the screen Details and PDF materials page keep them
+      if (name === "info") { assert.doesNotMatch(t, /Box Strap|Indirect materials needing/, `${kind} ${name}`); continue; }
       assert.match(t, /Indirect materials/, `${kind} ${name}`);
-      if (name !== "info") assert.match(t, /Box Strap White 12 MM - 5 KG/, `${kind} ${name}`); // the infographic carries the count and the leading item in its own row
+      assert.match(t, /Box Strap White 12 MM - 5 KG/, `${kind} ${name}`);
     }
     assert.match(s.screen, /15 of 27 assessed items still need supply/); assert.match(s.screen, /Early indication/i); assert.match(s.screen, /not purchase recommendations/);
     const mat = briefingCards(doc).find((c) => c.id === "materials"), flat = mat.groups.flatMap((g) => g.rows);
@@ -173,5 +175,5 @@ test("module tokens: every periodic-reporting import carries the one release tok
   const files = fs.readdirSync(new URL("public/shared/js/", root)).filter((f) => /^periodic-reporting.*\.js$/.test(f));
   const toks = new Set();
   for (const f of files) for (const m of read(`public/shared/js/${f}`).matchAll(/\?v=(\d{8}-pr\d+)/g)) toks.add(m[1]);
-  assert.deepEqual([...toks], ["20261225-pr33"]);
+  assert.deepEqual([...toks], ["20261226-pr34"]);
 });

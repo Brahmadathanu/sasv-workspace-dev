@@ -2,8 +2,8 @@
 // It only arranges what the server supplied (priorityView): ranks, batch counts, cause distinctions and, where the server supplied them, requirement quantities
 // (gross requirement, stock, eligible open indents, net requirement). Nothing is calculated, estimated or defaulted here: a quantity the server did not supply is
 // a dash with a stated reason, never zero. Physical deficits and allocation conflicts (batch counts) are never presented as procurement requirements.
-import { fmtInt, fmtQty, fmtDate } from "./periodic-reporting-contract.js?v=20261225-pr33";
-import { QTY_STATES } from "./periodic-reporting-evidence.js?v=20261225-pr33";
+import { fmtInt, fmtQty, fmtDate } from "./periodic-reporting-contract.js?v=20261226-pr34";
+import { QTY_STATES } from "./periodic-reporting-evidence.js?v=20261226-pr34";
 
 const q = (v, uom) => (v === null || v === undefined ? "—" : `${fmtQty(v)}${uom ? ` ${uom}` : ""}`);
 export const BASIS = Object.freeze({
@@ -42,7 +42,7 @@ export function matrixModel(pv) {
     lead: iv.headline, cols: ["#", "Item", "Unit", "Gross requirement", "In stock", "On open indents", "Still needed", "Basis"],
     rows: iv.items.map((i) => ({ rank: i.rank, name: i.name, uom: i.uom || "", provisional: i.provisional,
       cells: [fmtInt(i.rank), i.provisional ? `${i.name} (early indication)` : i.name, i.uom || "—", q(i.gross), q(i.stock), q(i.open), q(i.net), i.basis ? i.basis.replace(/^Based on/, "Based on") : "—"],
-      compact: `${fmtQty(i.net)}${i.uom ? ` ${i.uom}` : ""} needed · ${i.stock === null ? "stock not recorded" : `${fmtQty(i.stock)} in stock`}${i.open ? ` · ${fmtQty(i.open)} on open indents` : ""}${i.provisional ? " · early indication" : ""}`,
+      compact: `${i.net === null ? "" : `${fmtQty(i.net)}${i.uom ? ` ${i.uom}` : ""} needed · `}${i.stock === null ? "stock not recorded" : `${fmtQty(i.stock)} in stock`}${i.open ? ` · ${fmtQty(i.open)} on open indents` : ""}${i.provisional ? " · early indication" : ""}`,
       qty: { gross: i.gross, stock: i.stock, open: i.open, net: i.net } })),
     note: iv.note || "" });
   return kinds.length ? { kinds } : null;

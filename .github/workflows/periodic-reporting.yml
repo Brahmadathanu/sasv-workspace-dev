@@ -12,6 +12,8 @@ on:
       - 'supabase/migrations/20261225100000_material_readiness_content_aware_641.sql'
       - 'supabase/migrations/20261225110000_material_requirement_quantities_641.sql'
       - 'supabase/migrations/20261225120000_periodic_report_payload_compaction_641.sql'
+      - 'supabase/migrations/20261228100000_material_refresh_sequence_641.sql'
+      - 'supabase/migrations/20261228110000_material_supply_position_641.sql'
       - 'scripts/ind-canonical-641/**'
       - 'docs/executive-intelligence-r2/IND_CANONICAL_CUTOVER_PACKAGE_20261223.md'
       - 'docs/executive-intelligence-r2/IND_FINAL_SERVER_CORRECTION_*'
@@ -22,6 +24,47 @@ on:
 permissions:
   contents: read
 jobs:
+  material-refresh:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        pg: [16, 17]
+    services:
+      postgres:
+        image: postgres:${{ matrix.pg }}
+        env:
+          POSTGRES_PASSWORD: fixture-only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Ordered material refresh and supply position acceptance with rollbacks (#641)
+        env:
+          PGHOST: localhost
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: postgres
+          PGPASSWORD: fixture-only
+        run: |
+          set -euo pipefail
+          for part in p5-refresh p4-supply; do
+            bash scripts/ind-canonical-641/${part}-641-run.sh | tee "$RUNNER_TEMP/${part}.out"
+          done
+          grep -q P5_ACCEPTANCE_PASS "$RUNNER_TEMP/p5-refresh.out"
+          grep -q P5_ROLLBACK_AND_REAPPLY_PASS "$RUNNER_TEMP/p5-refresh.out"
+          grep -q P4_ACCEPTANCE_PASS "$RUNNER_TEMP/p4-supply.out"
+          grep -q P4_ROLLBACK_AND_REAPPLY_PASS "$RUNNER_TEMP/p4-supply.out"
+          grep -q P4_DEPLOY_PACKAGE_PASS "$RUNNER_TEMP/p4-supply.out"
+
   isolated:
     runs-on: ubuntu-24.04
     timeout-minutes: 75

@@ -1,7 +1,7 @@
 // Periodic Management Reporting: readiness of the material evidence, in plain words, from the server's own status (MATERIAL_READINESS_SERVING_V1).
 // ONE reading of that status serves the headline, the detail view, the PDF, the infographic and the screen's "Check again", so the wording never differs between surfaces.
 // Nothing is estimated: the state, the times and the counts are exactly what the server supplied. The report is never blocked by this module; it only says what is true.
-import { fmtInstant } from "./periodic-reporting-contract.js?v=20261225-pr33";
+import { fmtInstant } from "./periodic-reporting-contract.js?v=20261226-pr34";
 
 const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
 const when = (v) => { try { return v ? fmtInstant(v) : ""; } catch { return ""; } };
