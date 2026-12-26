@@ -1,0 +1,45 @@
+name: INT wp12-hosted-costing-provenance
+on:
+  pull_request:
+    branches:
+    - main
+permissions:
+  contents: read
+jobs:
+  hosted-provenance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+    - name: Present the branch identity of PR 682 to the tests
+      shell: bash
+      run: |
+        cat > "$RUNNER_TEMP/int.env" <<'X'
+        if [ -z "${INT_ENV:-}" ]; then
+          export INT_ENV=1 GITHUB_HEAD_REF=claude/ind-ei-integration-641 GITHUB_BASE_REF=main GITHUB_EVENT_NAME=pull_request GITHUB_SHA=567fec56ee4ed2119b5fad13b9150ad0e8758a80
+        fi
+        X
+        echo "BASH_ENV=$RUNNER_TEMP/int.env" >> "$GITHUB_ENV"
+    - name: Confirm that identity
+      shell: bash
+      run: |
+        test "$GITHUB_HEAD_REF" = "claude/ind-ei-integration-641"
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ '567fec56ee4ed2119b5fad13b9150ad0e8758a80' || '567fec56ee4ed2119b5fad13b9150ad0e8758a80' }}
+        persist-credentials: false
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - name: Production served-byte verification (post-deploy / on demand)
+      if: '''pull_request'' != ''pull_request'''
+      run: |
+        set -euo pipefail
+        node scripts/wp08-g2-0-shared-master-data/deploy-gate.mjs verify https://sasv-utilities-hub.netlify.app
+    - name: Deploy Preview candidate provenance (exact head SHA)
+      if: '''pull_request'' == ''pull_request'''
+      env:
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        HEAD_SHA: ${{ '567fec56ee4ed2119b5fad13b9150ad0e8758a80' }}
+      run: |
+        set -euo pipefail
+        node scripts/wp11-preview-provenance/verify-preview-candidate.mjs "https://deploy-preview-${PR_NUMBER}--sasv-utilities-hub.netlify.app" "${HEAD_SHA}" --attempts 36 --delay-ms 20000

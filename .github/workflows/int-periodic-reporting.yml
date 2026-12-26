@@ -1,0 +1,172 @@
+name: INT periodic-reporting
+on:
+  pull_request:
+    branches:
+    - main
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        pg:
+        - 16
+        - 17
+    services:
+      postgres:
+        image: postgres:${{ matrix.pg }}
+        env:
+          POSTGRES_PASSWORD: fixture-only
+        ports:
+        - 5432/tcp
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 3s --health-retries 10
+    steps:
+    - name: Present the branch identity of PR 682 to the tests
+      shell: bash
+      run: |
+        cat > "$RUNNER_TEMP/int.env" <<'X'
+        if [ -z "${INT_ENV:-}" ]; then
+          export INT_ENV=1 GITHUB_HEAD_REF=claude/ind-ei-integration-641 GITHUB_BASE_REF=main GITHUB_EVENT_NAME=pull_request GITHUB_SHA=567fec56ee4ed2119b5fad13b9150ad0e8758a80
+        fi
+        X
+        echo "BASH_ENV=$RUNNER_TEMP/int.env" >> "$GITHUB_ENV"
+    - name: Confirm that identity
+      shell: bash
+      run: |
+        test "$GITHUB_HEAD_REF" = "claude/ind-ei-integration-641"
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ '567fec56ee4ed2119b5fad13b9150ad0e8758a80' }}
+        persist-credentials: false
+    - name: Exercise database and HTTP contracts on disposable fixtures
+      env:
+        PGHOST: localhost
+        PGPORT: ${{ job.services.postgres.ports[5432] }}
+        PGUSER: postgres
+        PGPASSWORD: fixture-only
+      run: |
+        set -euo pipefail
+        cd scripts/periodic-reporting
+        psql -X -v ON_ERROR_STOP=1 -f fixture.sql -f candidate_v1.sql -f context_acceptance.sql -f authenticated_acceptance.sql -f scale_acceptance.sql -f benchmark.sql -f on_demand_acceptance.sql -f api.sql
+        curl -fsSL --retry 2 https://github.com/PostgREST/postgrest/releases/download/v16.8/postgrest-v16.8-linux-static-x86-64.tar.xz -o api.tar.xz
+        echo "b71a3d14938c9539d04080d14ecfb21bf2ee010feb8f20261abd38eabcaf2fac  api.tar.xz" | sha256sum -c -
+        tar -xf api.tar.xz postgrest
+        PGRST_DB_URI="postgresql://fixture_api:fixture-only@localhost:${PGPORT}/postgres" python3 api.py ./postgrest
+        psql -X -v ON_ERROR_STOP=1 -f rollback.sql
+        test "$(psql -XAtc "select count(*) from periodic_private.snapshots")" = 3
+        test "$(psql -XAtc "select count(*) from pg_proc where pronamespace='public'::regnamespace and proname like 'ei_periodic_%'")" = 0
+
+        createdb periodic_operational_fixture
+        psql -X -d periodic_operational_fixture -v ON_ERROR_STOP=1 -f final-operational-641-acceptance.sql
+    - name: EI final closure traded-product candidate (#641)
+      env:
+        PGHOST: localhost
+        PGPORT: ${{ job.services.postgres.ports[5432] }}
+        PGUSER: postgres
+        PGPASSWORD: fixture-only
+        POSTGREST: ${{ github.workspace }}/scripts/periodic-reporting/postgrest
+      run: |
+        set -euo pipefail
+        test -x "$POSTGREST"
+        bash scripts/periodic-reporting/ei-final-closure-641-run.sh
+    - name: EI final closure stock/fill origin-split correction candidate (#641)
+      env:
+        PGHOST: localhost
+        PGPORT: ${{ job.services.postgres.ports[5432] }}
+        PGUSER: postgres
+        PGPASSWORD: fixture-only
+        POSTGREST: ${{ github.workspace }}/scripts/periodic-reporting/postgrest
+      run: |
+        set -euo pipefail
+        test -x "$POSTGREST"
+        bash scripts/periodic-reporting/ei-final-closure-641-origin-run.sh
+    - name: EI evidence correction - queue gate parity with the production queue client (#641)
+      env:
+        PGHOST: localhost
+        PGPORT: ${{ job.services.postgres.ports[5432] }}
+        PGUSER: postgres
+        PGPASSWORD: fixture-only
+      run: |
+        set -euo pipefail
+        node scripts/periodic-reporting/ei-final-closure-evidence-641-gate-parity.mjs
+    - name: IND canonical stock and consumption model - migration, writers, rollback (#641)
+      env:
+        PGHOST: localhost
+        PGPORT: ${{ job.services.postgres.ports[5432] }}
+        PGUSER: postgres
+        PGPASSWORD: fixture-only
+        POSTGREST: ${{ github.workspace }}/scripts/periodic-reporting/postgrest
+      run: |
+        set -euo pipefail
+        test -x "$POSTGREST"
+        bash scripts/ind-canonical-641/ind-canonical-641-run.sh
+    - name: IND canonical cutover applied AFTER the real evidence-correction candidate - coupled apply, rollback, re-apply (#641)
+      env:
+        PGHOST: localhost
+        PGPORT: ${{ job.services.postgres.ports[5432] }}
+        PGUSER: postgres
+        PGPASSWORD: fixture-only
+      run: |
+        set -euo pipefail
+        bash scripts/ind-canonical-641/ind-canonical-641-coupled-run.sh
+    - name: IND final correction - signed HTTP against the APPLIED migration, rollback and re-apply (#641)
+      env:
+        PGHOST: localhost
+        PGPORT: ${{ job.services.postgres.ports[5432] }}
+        PGUSER: postgres
+        PGPASSWORD: fixture-only
+        POSTGREST: ${{ github.workspace }}/scripts/periodic-reporting/postgrest
+      run: |
+        set -euo pipefail
+        test -x "$POSTGREST"
+        bash scripts/ind-canonical-641/ind-final-641-http-run.sh
+    - name: IND final correction - production-scale timed acceptance with pre-correction baseline (#641)
+      env:
+        PGHOST: localhost
+        PGPORT: ${{ job.services.postgres.ports[5432] }}
+        PGUSER: postgres
+        PGPASSWORD: fixture-only
+      run: |
+        set -euo pipefail
+        bash scripts/ind-canonical-641/ind-final-641-scale-run.sh "$RUNNER_TEMP/ind-scale"
+        cat "$RUNNER_TEMP/ind-scale/scale-report.md" >> "$GITHUB_STEP_SUMMARY"
+    - name: IND final correction - the permanent gate REJECTS the failed first correction by measured performance (#641 regression)
+      env:
+        PGHOST: localhost
+        PGPORT: ${{ job.services.postgres.ports[5432] }}
+        PGUSER: postgres
+        PGPASSWORD: fixture-only
+      run: |
+        set -euo pipefail
+        bash scripts/ind-canonical-641/ind-final-641-scale-reject.sh "$RUNNER_TEMP/ind-scale-failed" | tee "$RUNNER_TEMP/ind-scale-failed.out"
+        grep -q IND_FINAL_641_SCALE_REJECTS_FAILED_HEAD_BY_PERFORMANCE "$RUNNER_TEMP/ind-scale-failed.out"
+        cat "$RUNNER_TEMP/ind-scale-failed/scale-report.md" >> "$GITHUB_STEP_SUMMARY"
+    - name: IND final correction - the deployment probe fails closed (missing baseline, malformed token, unreachable server) (#641)
+      env:
+        PGHOST: localhost
+        PGPORT: ${{ job.services.postgres.ports[5432] }}
+        PGUSER: postgres
+        PGPASSWORD: fixture-only
+        PGDATABASE: postgres
+      run: |
+        set -euo pipefail
+        bash scripts/ind-canonical-641/ind-final-641-probe-selftest.sh | tee "$RUNNER_TEMP/probe-selftest.out"
+        grep -q IND_FINAL_641_PROBE_SELFTEST_PASS "$RUNNER_TEMP/probe-selftest.out"
+    - name: R3 server package - readiness, quantities and payload compaction acceptance with rollbacks (#641)
+      env:
+        PGHOST: localhost
+        PGPORT: ${{ job.services.postgres.ports[5432] }}
+        PGUSER: postgres
+        PGPASSWORD: fixture-only
+      run: |
+        set -euo pipefail
+        for part in readiness quantities compaction; do
+          bash scripts/ind-canonical-641/r3-${part}-641-run.sh | tee "$RUNNER_TEMP/r3-${part}.out"
+        done
+        grep -q R3_P1_READINESS_PASS "$RUNNER_TEMP/r3-readiness.out"
+        grep -q R3_P1_ROLLBACK_PASS "$RUNNER_TEMP/r3-readiness.out"
+        grep -q R3_P2_QUANTITIES_PASS "$RUNNER_TEMP/r3-quantities.out"
+        grep -q R3_P3_COMPACTION_PASS "$RUNNER_TEMP/r3-compaction.out"

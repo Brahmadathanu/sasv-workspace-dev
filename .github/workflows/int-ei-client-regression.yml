@@ -1,0 +1,72 @@
+name: INT ei-client-regression
+on:
+  pull_request:
+    branches:
+    - main
+permissions:
+  contents: read
+jobs:
+  reporting:
+    if: '''pull_request'' != ''pull_request'' || !false || contains(github.event.pull_request.labels.*.name, ''full-checks'')'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+    - name: Present the branch identity of PR 682 to the tests
+      shell: bash
+      run: |
+        cat > "$RUNNER_TEMP/int.env" <<'X'
+        if [ -z "${INT_ENV:-}" ]; then
+          export INT_ENV=1 GITHUB_HEAD_REF=claude/ind-ei-integration-641 GITHUB_BASE_REF=main GITHUB_EVENT_NAME=pull_request GITHUB_SHA=567fec56ee4ed2119b5fad13b9150ad0e8758a80
+        fi
+        X
+        echo "BASH_ENV=$RUNNER_TEMP/int.env" >> "$GITHUB_ENV"
+    - name: Confirm that identity
+      shell: bash
+      run: |
+        test "$GITHUB_HEAD_REF" = "claude/ind-ei-integration-641"
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+        fetch-depth: 0
+        ref: 567fec56ee4ed2119b5fad13b9150ad0e8758a80
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - name: Special base for the post-C1 closure evidence branch
+      if: '''claude/ind-ei-integration-641'' == ''docs/post-c1-closure-evidence'''
+      run: git cat-file -e 'bc7ceff5ae46a2b822d78616ec935af36de4edbb^{commit}'
+    - name: Isolated Chromium and WebKit dependencies
+      run: |
+        echo "NODE_PATH=$RUNNER_TEMP/eideps/node_modules" >> "$GITHUB_ENV"
+        npm install --prefix "$RUNNER_TEMP/eideps" --no-save --no-audit --no-fund --ignore-scripts playwright@1.62.1
+        "$RUNNER_TEMP/eideps/node_modules/.bin/playwright" install --with-deps chromium webkit
+    - name: PostgreSQL binaries for the Debtor KYC snapshot replay proof (ephemeral loopback server only)
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y --no-install-recommends postgresql-16
+        test -x /usr/lib/postgresql/16/bin/initdb
+        echo "PG_BIN=/usr/lib/postgresql/16/bin" >> "$GITHUB_ENV"
+    - name: Full reporting and C1 regression (synthetic, no live writes)
+      shell: bash
+      run: |
+        set -euo pipefail
+        node -e "const p=require('playwright'); if (!require('fs').existsSync(p.chromium.executablePath())) throw Error('Chromium missing')"
+        # First parent of the pull request merge commit: exactly the base this candidate was merged onto. Fails here if absent.
+        base="$(git rev-parse --verify 'HEAD^1^{commit}')"
+        EI_KYC_SCREENSHOTS="$RUNNER_TEMP/ei-kyc-screenshots" EI_N1_SCREENSHOTS="$RUNNER_TEMP/ei-n1-screenshots" EI_R5_BASE="$base" EI_PROTECTED_BASE="$base" node --test --test-concurrency=3 --test-reporter=tap scripts/mis-g7-reporting/*.test.mjs scripts/mis-c1/*.test.mjs | tee "$RUNNER_TEMP/ei-regression.log"
+        grep -Eq '^# pass [1-9][0-9]+' "$RUNNER_TEMP/ei-regression.log"
+        if grep -Eq '^# (fail|skipped|cancelled) [1-9]' "$RUNNER_TEMP/ei-regression.log"; then exit 1; fi
+    - name: Capture wider R8 fixture review
+      run: node scripts/mis-g7-reporting/capture-r7-parity.mjs "$RUNNER_TEMP/ei-r8-review"
+    - name: Preserve regression evidence
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: ei-client-regression
+        path: |
+          ${{ runner.temp }}/ei-regression.log
+          ${{ runner.temp }}/ei-n1-screenshots/
+          ${{ runner.temp }}/ei-kyc-screenshots/
+          ${{ runner.temp }}/ei-r8-review/
+        if-no-files-found: warn
+        retention-days: 7

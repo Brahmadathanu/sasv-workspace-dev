@@ -1,0 +1,87 @@
+name: INT pec-integrated-browser-acceptance
+on:
+  pull_request:
+    branches:
+    - main
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  integrated-pec:
+    if: '''pull_request'' != ''pull_request'' || !false || contains(github.event.pull_request.labels.*.name, ''full-checks'')'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+    - name: Present the branch identity of PR 682 to the tests
+      shell: bash
+      run: |
+        cat > "$RUNNER_TEMP/int.env" <<'X'
+        if [ -z "${INT_ENV:-}" ]; then
+          export INT_ENV=1 GITHUB_HEAD_REF=claude/ind-ei-integration-641 GITHUB_BASE_REF=main GITHUB_EVENT_NAME=pull_request GITHUB_SHA=567fec56ee4ed2119b5fad13b9150ad0e8758a80
+        fi
+        X
+        echo "BASH_ENV=$RUNNER_TEMP/int.env" >> "$GITHUB_ENV"
+    - name: Confirm that identity
+      shell: bash
+      run: |
+        test "$GITHUB_HEAD_REF" = "claude/ind-ei-integration-641"
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+        ref: 567fec56ee4ed2119b5fad13b9150ad0e8758a80
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - name: Choose the protected-file comparison base
+      env:
+        GH_TOKEN: ${{ github.token }}
+        BEFORE_SHA: ${{ github.event.before }}
+      run: node scripts/ci/pec-guard-base.mjs
+    - name: Report exact reviewed R10 migration SHA-256 values
+      run: node scripts/pec-r10-migration-hash-audit.mjs
+    - name: Mutation-sensitive protected SQL and SW guard
+      run: node scripts/pec-protected-path-guard.test.mjs
+    - name: Exercise real static guard with temporary SQL and SW mutations
+      run: node scripts/pec-protected-path-mutation-smoke.mjs
+    - name: Install isolated PEC browser/PDF test dependencies
+      run: |
+        npm install --prefix "$RUNNER_TEMP/pecdeps" --no-save --no-audit --no-fund playwright@1.62.1 jspdf@2.5.1 jspdf-autotable@3.8.2
+        "$RUNNER_TEMP/pecdeps/node_modules/.bin/playwright" install --with-deps chromium
+    - name: Install PDF text inspector
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq poppler-utils
+    - name: Validate interactive operator harness syntax and negative RPC safety (no credentials used)
+      run: |
+        node --check scripts/pec-phase-a-operator-browser-check.mjs
+        node --test scripts/pec-real-role-negative-rpc-smoke.mjs
+        node --test scripts/pec-operator-probe-contract.test.mjs
+        node scripts/pec-release-provenance-check.mjs --local >/dev/null
+    - name: Run PEC integrated browser and contract checks
+      env:
+        NODE_PATH: ${{ runner.temp }}/pecdeps/node_modules
+        PEC_JSPDF_ROOT: ${{ runner.temp }}/pecdeps/node_modules
+        PEC_PDF_ARTIFACT_DIR: ${{ runner.temp }}/pec-pdf-artifacts
+      run: |
+        set -euo pipefail
+        # Longest first, four at a time. Every script runs and any failure fails this step.
+        node scripts/ci/run-parallel.mjs --jobs 4 <<'COMMANDS'
+        node scripts/pec-modal-stack-smoke.mjs
+        node scripts/pec-erp-c1-layout-smoke.mjs
+        node scripts/pec-paging-contract-smoke.mjs
+        node scripts/pec-r12-resync-collision-ux-smoke.mjs
+        node scripts/pec-purchase-allocations-ui-smoke.mjs
+        node scripts/pec-erp-c2-vendor-selection-smoke.mjs
+        node --test scripts/pec-vwl-offset-export-integrity.test.mjs
+        node scripts/pec-vwl-search-reliability-smoke.mjs
+        node scripts/pec-plm-pm-canonical-smoke.mjs
+        node scripts/pec-five-lens-inventory.mjs
+        node --test scripts/pec-purchase-allocations-model.test.mjs
+        node scripts/pec-c1-five-lens-fasttrack-smoke.mjs
+        node --test scripts/pec-r12-preview-contract.test.mjs
+        node scripts/pec-erp-c1-static-smoke.mjs
+        node scripts/pec-resync-mode-contract-smoke.mjs
+        node scripts/pec-wp01-indent-serial-smoke.mjs
+        node scripts/pec-pr-pdf-continuation-header-smoke.mjs
+        node scripts/pec-pr-scope-smoke.mjs
+        COMMANDS

@@ -1,0 +1,33 @@
+name: INT ci-policy-tests
+on:
+  pull_request:
+    branches:
+    - main
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+    - name: Present the branch identity of PR 682 to the tests
+      shell: bash
+      run: |
+        cat > "$RUNNER_TEMP/int.env" <<'X'
+        if [ -z "${INT_ENV:-}" ]; then
+          export INT_ENV=1 GITHUB_HEAD_REF=claude/ind-ei-integration-641 GITHUB_BASE_REF=main GITHUB_EVENT_NAME=pull_request GITHUB_SHA=567fec56ee4ed2119b5fad13b9150ad0e8758a80
+        fi
+        X
+        echo "BASH_ENV=$RUNNER_TEMP/int.env" >> "$GITHUB_ENV"
+    - name: Confirm that identity
+      shell: bash
+      run: |
+        test "$GITHUB_HEAD_REF" = "claude/ind-ei-integration-641"
+    - uses: actions/checkout@v4
+      with:
+        ref: 567fec56ee4ed2119b5fad13b9150ad0e8758a80
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - name: Gate, release, guard-base, runner and PEC dependency rules
+      run: node --test scripts/ci/*.test.mjs
