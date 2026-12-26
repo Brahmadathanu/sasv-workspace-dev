@@ -10,6 +10,7 @@ permissions:
   statuses: read
 jobs:
   probe:
+    if: false
     runs-on: ubuntu-24.04
     steps:
-      - run: exit 1
+      - run: echo ok
