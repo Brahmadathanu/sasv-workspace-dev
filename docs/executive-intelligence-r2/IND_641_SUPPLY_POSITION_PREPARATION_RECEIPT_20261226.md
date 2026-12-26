@@ -1,6 +1,6 @@
 # IND #641 supply position: preparation receipt (26 December 2026)
 
-**Status: P5 and P4 are applied to production and checked. The new client is prepared and tested, and is not merged or published.** Current state and open items: `IND_641_AUTHORITATIVE_WORKFLOW_STATUS.md`.
+**Status: final. P5 and P4 are applied to production; the client is merged (#682) and published.** See the final closure section at the end and `IND_641_AUTHORITATIVE_WORKFLOW_STATUS.md`.
 
 Branch `claude/ind-ei-integration-641`, draft PR #682. Design: `IND_641_MANAGEMENT_DESIGN_PLAN_20261225.md`. Handover: `IND_641_SONNET_IMPLEMENTATION_HANDOVER_20261225.md`.
 
@@ -88,3 +88,13 @@ Not authorised by this receipt: ledger repair, merge, publication or release.
 ## Client cleanup after P4
 
 Unused client code and styles from the replaced presentation were removed (old screen layout included); screenshots before and after match apart from the clock. Release token `20261226-pr35`.
+
+## Final closure (26 December 2026)
+
+This section supersedes earlier statements in this receipt about publication, test counts and page counts.
+
+- Owner accepted the three production reports and infographics, then two client closures: annexure scopes made distinct, and PDF sections flowing without forced page breaks.
+- Approved head `9b8530f77e2c9240879df573e49d1eee7dcd38f8`; merge `e0a0bb3921a6fa2654a295f284eda71c542fb1c7`; release token `20261226-pr36`.
+- Client suite 307 of 307 and 57 local safeguard tests, also run against the trial merge with the then current `main`. All hosted checks passed on the approved head.
+- Main PDF pages on synthetic data: daily 3, weekly 4, monthly 4 (ceilings 3, 4 and 5).
+- Follow-up: #704, #705, #706.
