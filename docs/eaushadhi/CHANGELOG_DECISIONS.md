@@ -463,3 +463,14 @@ Owner approved the atomic psql cutover route (the CLI `db push` is blocked by 14
 - Owner confirmed all six v6.9.0 upgrade acceptance checks passed (authentication, settings preservation, E-Aushadhi, Executive Intelligence, Periodic Reporting, Fill Planner). Recorded in `ELECTRON_690_RELEASE_PREPARATION_20261222.md`.
 - PWA acceptance remains provisional. Server and client development remain closed; one consolidated fine-tuning branch (`claude/eaushadhi-live-finetune`) handles genuine client defects only. No server contract, RPC or architecture change.
 - `peq-pwa.test.mjs` Windows path defect corrected without weakening its assertion.
+
+## 2026-12-27 — Owner-guided UI fine-tuning: product window up to Composition
+Published: the Product Details and Composition tabs and the Overview cards (PRs #700 and #709), with server records in #701–#703 and the follow-up to #709.
+
+Owner decisions:
+- A composition line's source reference is chosen only by Ref. yoga under "Set source reference"; it is not typed, and Add line does not ask for it. A line needs one before it can be approved.
+- Ingredient suggestions come from the item master: any Sanskrit, vernacular or botanical name leads to one item, and the item's recorded parts are the only part choices. Units are never restricted by ingredient.
+- Each part name maps to an e-Aushadhi portal part name, as reference works do. All part names carry a verified mapping (Shoot → STEM; Rice Washed Water → the portal's "-" option).
+- The Overview Composition card lists only items not already shown elsewhere.
+
+Current state, open items and how to preview: [UI_FINETUNE_STATUS_20261227.md](UI_FINETUNE_STATUS_20261227.md). Next: QC Register tab.
