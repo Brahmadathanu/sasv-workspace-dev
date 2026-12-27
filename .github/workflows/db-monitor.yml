@@ -1,0 +1,37 @@
+name: db-monitor
+# External, read-only operational monitor (WP-08). Disabled until repository variable DB_MONITOR_ENABLED == 'true' AND
+# secret MONITOR_DATABASE_URL (monitor_ro pooler connection string) is set by the owner. No credential is stored in the repo.
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch: {}
+permissions: { contents: read }
+concurrency: { group: db-monitor, cancel-in-progress: false }   # never overlap runs
+jobs:
+  check:
+    if: ${{ vars.DB_MONITOR_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      PGCONNECT_TIMEOUT: '10'
+      PGOPTIONS: '-c statement_timeout=10000 -c default_transaction_read_only=on'
+      MONITOR_DATABASE_URL: ${{ secrets.MONITOR_DATABASE_URL }}
+    steps:
+      - name: Run monitor checks
+        run: |
+          set -euo pipefail
+          if [ -z "${MONITOR_DATABASE_URL}" ]; then echo "MONITOR_DATABASE_URL not set"; exit 1; fi
+          q() { psql "$MONITOR_DATABASE_URL" -X -A -t -v ON_ERROR_STOP=1 -c "$1"; }
+          fail=0
+          up=$(q "select extract(epoch from uptime)::int from monitor.m1_uptime()")
+          echo "uptime_s=$up"
+          [ "$up" -lt 1800 ] && { echo "::error::database restarted within the last 30 minutes"; fail=1; }
+          f=$(q "select coalesce(sum(failed),0)+coalesce(sum(startup_timeouts),0) from monitor.m2_cron_health(1)")
+          echo "cron_failures_last_hour=$f"; [ "$f" -gt 0 ] && { echo "::warning::cron failures/startup timeouts in the last hour"; q "select jobid,jobname,failed,startup_timeouts,max_s from monitor.m2_cron_health(1)"; }
+          p=$(q "select coalesce(max(peak_concurrent),0) from monitor.m3_cron_overlap(1)")
+          echo "peak_concurrent_cron_last_hour=$p"; [ "$p" -gt 4 ] && { echo "::warning::more than 4 overlapping cron runs"; }
+          s=$(q "select count(*) from monitor.m5_job_freshness() where jobid=48 and (last_ok is null or last_ok < now()-interval '14 hours')")
+          [ "$s" -gt 0 ] && { echo "::error::job 48 has no success within 14 h"; fail=1; }
+          d=$(q "select count(*) from (select outcome from monitor.m6_etl_cleanup() limit 3) x where outcome='DEFERRED_BUSY'")
+          [ "$d" -ge 3 ] && echo "::warning::ETL cleanup deferred 3 times in a row"
+          exit $fail
