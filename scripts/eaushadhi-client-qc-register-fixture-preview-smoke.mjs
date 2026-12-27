@@ -31,7 +31,7 @@ try {
     await pick(901);
     // the Documents tab is where the report is collected; the register only references it
     ok(await cardState() === "NOT_REQUIRED" && /not required/i.test(await docsText()) && (await page.locator("#btnChooseReport").count()) === 0, `${name}: Classical N/A: Documents shows no report requirement and no upload`);
-    await goQc(); ok(/Used for portal entry/.test(await regText()) && /Not applicable/.test(await regText()), `${name}: Classical fixture shows a verified N/A study used for portal entry`);
+    await goQc(); ok(/Approved/.test(await regText()) && /Stability report not required/.test(await regText()), `${name}: Classical fixture shows an approved N/A study`);
     ok(await page.locator('#tab-qc input[type=file], #tab-qc [data-qcr="choose-report"], #tab-qc [data-qcr="check-report"]').count() === 0, `${name}: the QC Register has no report upload or check control`);
     await goDocs();
     // two studies: one selector, the report belongs to the chosen study
@@ -39,7 +39,7 @@ try {
     ok(await page.locator("#fldReportStudy").count() === 1, `${name}: several studies offer exactly one study selector`);
     await page.selectOption("#fldReportStudy", "s902-2"); await waitCard("VERIFIED");
     ok(/Uploaded and checked/.test(await docsText()), `${name}: the checked report of the second study is shown`);
-    await goQc(); ok(/Report checked/.test(await regText()) && (await page.locator(".qcr-study").count()) === 2, `${name}: the register shows the same checked report`);
+    await goQc(); ok(await page.locator("#tab-qc #qcRegister").count() === 1, `${name}: the register shows one study only, the one used for portal entry`);
     await goDocs();
     // an uploaded, unchecked report: check it from the Documents tab; the register follows
     await pick(903); ok(await cardState() === "UNCHECKED" && (await page.locator("#btnCheckReport").count()) === 1, `${name}: Proprietary: unchecked report offers Check file on the Documents tab`);
@@ -55,19 +55,11 @@ try {
     ok(/Selected stability report from lab\.pdf/.test(await docsText()), `${name}: the chosen file is shown before it is uploaded`);
     await page.selectOption("#fxCheck", "pass"); await page.click("#btnUploadReport"); await waitCard("VERIFIED");
     ok(/Uploaded and checked/.test(await docsText()), `${name}: replacement is uploaded and checked in one step`);
-    // unfinished, failed and missing report states, designation
-    await pick(904); await goQc();
-    ok(/Report check failed/.test(await regText()) && /Report upload not finished/.test(await regText()) && /Report missing/.test(await regText()), `${name}: failed, unfinished and missing report states`);
-    await page.click('.qcr-study:nth-child(3) [data-qcr="select"]'); await page.click('[data-qcr="designate-open"]'); await page.fill("[data-qcr-designate-reason]", "Fixture designation reason"); await page.click('[data-qcr="designate"]');
-    await page.waitForFunction(() => /Used for portal entry/.test(document.querySelectorAll(".qcr-study")[2].textContent));
-    ok(true, `${name}: designation with a reason moves the portal-entry study`);
-    await goDocs(); await waitCard("MISSING");
-    ok(/Study 3/.test(await docsText()), `${name}: the Documents card follows the designation to the new portal-entry study`);
     // pause: no action in either tab
     await page.check("#fxPause"); await page.waitForFunction(() => /paused for a few minutes/.test(document.getElementById("panelDocs").textContent));
     ok(await page.locator("#stabilityReportHost button:not([disabled])").count() === 0, `${name}: cutover pause removes every Documents action`);
     await goQc(); await page.waitForFunction(() => /paused for a few minutes/.test(document.getElementById("tab-qc").textContent));
-    ok(await page.locator("[data-qcr=save], [data-qcr=verify-open], [data-qcr=add-study], [data-qcr=designate-open], [data-qcr=check-report]").count() === 0, `${name}: cutover pause removes every register action`);
+    ok(await page.locator("[data-qcr=save], [data-qcr=verify-open], [data-qcr=reopen-open], [data-qcr=check-report]").count() === 0, `${name}: cutover pause removes every register action`);
     if (shots) await page.screenshot({ path: path.join(shots, `fixture-preview-pause-${name}.png`), fullPage: true });
     await page.uncheck("#fxPause");
     // read-only viewer
@@ -78,11 +70,10 @@ try {
     await pick(905);
     ok(await cardState() === "NO_STUDY" && /QC Register/.test(await docsText()), `${name}: Proprietary without a study sends the operator to the QC Register`);
     await page.click("#btnReportOpenQc"); await page.waitForSelector("#qcRegister");
-    ok(/No study has been entered/.test(await regText()), `${name}: empty Proprietary product`);
-    await page.click('[data-qcr="add-study"]').catch(() => {});
+    ok(await page.inputValue('[data-qcr-field="testing_protocol_term_id"]') === "CROSS_SECTIONAL", `${name}: empty Proprietary product starts on the cross-sectional study`);
     ok(!(await page.locator('[data-qcr-field="testing_protocol_term_id"] option').allTextContents()).includes("N/A"), `${name}: N/A is not offered for Proprietary`);
-    await page.selectOption('[data-qcr-field="testing_protocol_term_id"]', "1"); await page.click('[data-qcr="save"]');
-    await page.waitForFunction(() => document.querySelectorAll(".qcr-study").length === 1);
+    await page.click('[data-qcr="save"]');
+    await page.waitForSelector('[data-qcr="verify-open"]');
     ok(/Report missing/.test(await regText()), `${name}: the register shows the report as missing and offers only the Documents hand-over`);
     await page.click('[data-qcr="open-documents"]'); await waitCard("MISSING");
     ok(await page.locator("#fldReportStudy").count() === 0, `${name}: one study needs no selector or designation step`);

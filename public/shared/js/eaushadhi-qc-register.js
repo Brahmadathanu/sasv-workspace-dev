@@ -30,6 +30,13 @@ export const RPC = Object.freeze({
 });
 
 const MESSAGES = Object.freeze({
+  FOUR_EYES_SAME_PERSON: "Another person must approve this, because you saved it.",
+  FOUR_EYES_NOT_SAVED_FOR_REVIEW: "This study has not been saved for review yet.",
+  REOPEN_SAME_PERSON: "You approved this, so a different approver must reopen it.",
+  REOPEN_REASON_REQUIRED: "Give a reason of at least 10 characters.",
+  REOPEN_CONFIRMATION_REQUIRED: "Type REOPEN to confirm.",
+  APPROVER_ROLE_REQUIRED: "Only an approver can do this.",
+  APPROVED_RECORD_LOCKED: "This is approved and locked. Reopen it before changing it.",
   QC_PROTOCOL_NA_NOT_ALLOWED_FOR_PROPRIETARY: "'Not applicable' can only be chosen for Classical products. Proprietary products need a stability study and its report.",
   QC_PROTOCOL_CLASS_INVALID: "The product type must be confirmed before 'Not applicable' can be used.",
   PREPARATION_LOCKED_BY_PORTAL_ENTRY: "Portal entry has already started for this study, so it can no longer be changed.",
@@ -71,7 +78,44 @@ export function protocolCode(options, termId) {
 
 /** N/A is offered only for Classical products. The server refuses it elsewhere; this only avoids offering a doomed choice. */
 export function protocolChoices(options, productClass) {
-  return (options || []).filter((o) => o.code !== NA_CODE || productClass === "CLASSICAL");
+  // The portal hides the 3 and 6 month accelerated protocols for Classical products; this does the same.
+  return (options || []).filter((o) => (productClass === "CLASSICAL" ? !ACCELERATED_MONTHS[o.code] : o.code !== NA_CODE));
+}
+
+/** The portal fixes the shelf life for the accelerated protocols. */
+export const ACCELERATED_MONTHS = Object.freeze({ ACCELERATED_3_MONTH: "12", ACCELERATED_6_MONTH: "24" });
+
+/** SASV's usual study. The portal has no such choice: it is entered as "Others" with this text. */
+export const CROSS_SECTIONAL_TEXT = "Cross Sectional Approach (API Vol VIII Page No:226)";
+
+export const STUDY_DEFAULTS = Object.freeze({
+  shelf_life_months: "36",
+  quality_control_mode: "OUT",
+  portal_laboratory_candidate: "NEW UDAYA PHARMACY AND AYURVEDIC LABORATORIES",
+  source_report_issuer: "New Udaya Pharmacy & Ayurvedic Laboratories (NUPAL)",
+  source_report_approval_no: "09/48/2015",
+  date_basis: DATE_BASIS,
+  date_evidence_note: "Study dates are the manufacturing span of the batches listed, as reviewed by the operator.",
+  report_date_evidence_note: "Report date as printed on the stability report.",
+  report_evidence_note: "Stability report on the batches listed above.",
+});
+
+/** Fills only the empty fields of a study being started; dates and batch numbers are never guessed. */
+export function withStudyDefaults(draft, code) {
+  if (!code || code === NA_CODE) return draft;
+  const out = { ...draft };
+  for (const [k, v] of Object.entries(STUDY_DEFAULTS)) if (!String(out[k] ?? "").trim()) out[k] = v;
+  if (ACCELERATED_MONTHS[code]) out.shelf_life_months = ACCELERATED_MONTHS[code];
+  return out;
+}
+
+/** The unsaved starting point for a product with no study: N/A for Classical, cross-sectional for Proprietary, nothing while the type is unconfirmed. */
+export function newStudyDraft(options, productClass) {
+  const want = productClass === "CLASSICAL" ? NA_CODE : productClass === "PROPRIETARY" ? "OTHER" : "";
+  const option = (options || []).find((o) => o.code === want);
+  if (!option) return { testing_protocol_term_id: "" };
+  const draft = { testing_protocol_term_id: String(option.term_id) };
+  return want === "OTHER" ? withStudyDefaults({ ...draft, other_testing_protocol_text: CROSS_SECTIONAL_TEXT }, want) : draft;
 }
 
 export function draftFromPayload(payload) {
@@ -143,6 +187,60 @@ export function describeStudy(study, designation) {
   };
 }
 
+/** True when the checked report is not yet named by the saved study; saving the study binds it. */
+export function reportNeedsBinding(saved, study) {
+  const r = study?.latest_report;
+  return Boolean(r && r.integrity_status === "VERIFIED_BYTES" && r.status === "REGISTERED" && r.verified_sha256 && saved?.report_sha256 !== r.verified_sha256);
+}
+
+/** What is still empty before a study can be approved, in the screen's own words. Mirrors the server, which decides. Saving needs none of it. */
+export function missingForApproval(draft, code, study) {
+  if (code === NA_CODE) return [];
+  const d = draft || {};
+  const empty = (k) => !String(d[k] ?? "").trim();
+  const out = [];
+  const need = (bad, label) => { if (bad) out.push(label); };
+  need(!code, "Type of study");
+  need(code === "OTHER" && empty("other_testing_protocol_text"), "Other testing protocol");
+  need(empty("study_start_date"), "Study start date");
+  need(empty("study_end_date"), "Study end date");
+  need(empty("report_date"), "Report date");
+  need(!empty("study_start_date") && !empty("study_end_date") && d.study_end_date < d.study_start_date, "End date on or after the start date");
+  need(!/^[1-9][0-9]{0,3}$/.test(String(d.shelf_life_months ?? "").trim()), "Shelf life");
+  need(/cross sectional/i.test(d.other_testing_protocol_text || "") && d.date_basis !== DATE_BASIS, "How the dates were taken");
+  need(empty("batches"), "Batch numbers");
+  need(empty("quality_control_mode"), "Laboratory status");
+  need(d.quality_control_mode === "OUT" && empty("portal_laboratory_candidate"), "Laboratory on the portal");
+  need(d.quality_control_mode === "OUT" && empty("source_report_issuer"), "Report issued by");
+  need(empty("date_evidence_note"), "Notes on the dates");
+  need(empty("report_date_evidence_note"), "Notes on the report date");
+  need(empty("report_evidence_note"), "Other notes on the report");
+  need(study?.report_state !== "VERIFIED_BYTES", "Checked stability report");
+  return out;
+}
+
+/** Where each QC Register card stands. The Overview list is built from this, so it cannot disagree with the tab. */
+export function qcCardStates(data) {
+  if (!data) return null;
+  const ids = (data.state?.studies || []).map((x) => x.preparation_id);
+  const designated = data.state?.designation?.preparation_id;
+  const id = ids.includes(designated) ? designated : ids[0];
+  const prep = (data.preparations || []).find((x) => x.preparation_id === id);
+  const study = (data.state?.studies || []).find((x) => x.preparation_id === id);
+  const d = draftFromPayload(prep?.draft_payload);
+  const na = protocolCode(data.options, d.testing_protocol_term_id) === NA_CODE;
+  const card = (title, done, label, todo = "To do") => ({ title, state: done ? "done" : "todo", label: done ? label : todo });
+  const have = (...keys) => keys.every((k) => String(d[k] ?? "").trim() !== "");
+  const notUsed = (title) => ({ title, state: "done", label: "Not needed" });
+  return [
+    card("Testing protocol", Boolean(prep && d.testing_protocol_term_id), na ? "N/A" : "Saved"),
+    na ? notUsed("Study period") : card("Study period", have("study_start_date", "study_end_date", "report_date", "shelf_life_months"), "Filled in"),
+    na ? notUsed("Batches and laboratory") : card("Batches and laboratory", have("batches", "quality_control_mode", "portal_laboratory_candidate"), "Filled in"),
+    na ? notUsed("Stability report") : card("Stability report", study?.report_state === "VERIFIED_BYTES", "Checked", study && study.report_state !== "MISSING" ? "Not checked" : "Missing"),
+    card("Approval", prep?.preparation_status === "VERIFIED", "Approved", "To approve"),
+  ];
+}
+
 export function sourceKeyFor(productId, preparations) {
   const keys = new Set((preparations || []).map((p) => p.source_key));
   const primary = `manual-qc:${productId}:primary`;
@@ -207,10 +305,10 @@ export function createQcRegisterApi({ rpc, invokeFunction, storage, sha256 }) {
       if (!naStudy) { const p = factEvidenceProblem(facts); if (p) throw new Error(`FACT_EVIDENCE_INCOMPLETE: ${p}`); }
       return call(RPC.verify, { p_preparation_id: preparationId, p_expected_row_version: Number(rowVersion), p_attest: true, p_fact_evidence: naStudy ? {} : clean(facts) });
     },
-    reopen: ({ preparationId, rowVersion, reason }) => {
+    reopen: ({ preparationId, rowVersion, reason, confirmWord }) => {
       const note = String(reason || "").trim();
       if (note.length < 10) throw new Error("Write a reason of at least 10 characters.");
-      return call(RPC.reopen, { p_preparation_id: preparationId, p_expected_row_version: Number(rowVersion), p_attest: true, p_reason_note: note });
+      return call(RPC.reopen, { p_preparation_id: preparationId, p_expected_row_version: Number(rowVersion), p_attest: true, p_reason_note: note, p_confirm: confirmWord });
     },
     designate: ({ productId, preparationId, designationSeq, reason }) => String(reason || "").trim().length < 10
       ? Promise.resolve({ ok: false, message: "Write the reason for the change (at least 10 characters)." })

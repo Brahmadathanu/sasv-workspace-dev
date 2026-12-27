@@ -388,6 +388,7 @@ assert(pwaLabs?.errorKind === "UNSUPPORTED_PLATFORM", "PWA laboratory options ha
 const LAB_FIXTURE = [
   { portal_option_id: 526, external_id: "3980", label: "HARIDEV FORMULATIONS", portal_value: "HARIDEV FORMULATIONS" },
   { portal_option_id: 527, external_id: "3991", label: "BIOTECHAYUR PRIVATE LIMITED ", portal_value: "BIOTECHAYUR PRIVATE LIMITED " },
+  { portal_option_id: 900, external_id: "2215", label: "NEW UDAYA PHARMACY AND AYURVEDIC LABORATORIES", portal_value: "NEW UDAYA PHARMACY AND AYURVEDIC LABORATORIES" },
 ];
 const acceptedLabs = assertLaboratoryOptions(LAB_FIXTURE);
 assert(acceptedLabs[1].label === "BIOTECHAYUR PRIVATE LIMITED ", "laboratory labels keep a trailing space");
@@ -466,7 +467,7 @@ assert(defaultsOn.form.other_testing_protocol_text === "Cross Sectional Approach
 assert(defaultsOn.form.date_basis === "OPERATOR_REVIEWED_CROSS_SECTIONAL_MANUFACTURING_SPAN", "default date basis is the cross-sectional value");
 assert(defaultsOn.form.shelf_life_months === "36", "default shelf life is 36");
 assert(defaultsOn.form.quality_control_mode === "OUT", "default laboratory status is OUT");
-assert(defaultsOn.form.portal_laboratory_candidate === "HARIDEV FORMULATIONS", "Haridev is the default only when that label is listed");
+assert(defaultsOn.form.portal_laboratory_candidate === "NEW UDAYA PHARMACY AND AYURVEDIC LABORATORIES", "New Udaya is the default only when that label is listed");
 assert(defaultsOn.form.source_report_issuer === "New Udaya Pharmacy & Ayurvedic Laboratories (NUPAL)", "an empty Product 262 form defaults the issuer to NUPAL");
 for (const key of ["study_start_date", "study_end_date", "report_date", "batches", "report_sha256", "source_report_approval_no", "date_evidence_note", "report_date_evidence_note", "report_evidence_note"]) {
   assert(defaultsOn.form[key] === "", `defaults do not prefill ${key}`);
@@ -510,7 +511,7 @@ const defaultsNoLab = applyDefaults({ ...emptyPrepForm }, {
   protocolOptions: defaultProtocols,
   laboratoryOptions: [{ label: "SOME OTHER LAB" }],
 });
-assert(defaultsNoLab.form.portal_laboratory_candidate === "", "Haridev is left empty when that label is absent");
+assert(defaultsNoLab.form.portal_laboratory_candidate === "", "The default laboratory is left empty when that label is absent");
 const defaultsOtherProduct = applyDefaults({ ...emptyPrepForm }, {
   productId: 261,
   hasPreparation: false,

@@ -221,7 +221,7 @@ function compositionRows(cards, reqs) {
   return cardRows([...cards, ...extra], reqs.filter((b) => !repeated.includes(b.code)));
 }
 
-export function boardHtml(item, { portalAvailable = false, detailsCards = null, compositionCards = null } = {}) {
+export function boardHtml(item, { portalAvailable = false, detailsCards = null, compositionCards = null, qcCards = null } = {}) {
   const entryRule = ` Being ready is not permission to enter: entry also needs authorisation for this product, a trusted preflight and the SASV desktop app.${portalAvailable ? "" : " This web version shows status only."}`;
   const buckets = { details: [], composition: [], qc: [], documents: [], other: [] };
   for (const b of allBlockers(item)) (buckets[LANE_OF_TAB[b.tab]] || buckets.other).push(b);
@@ -238,8 +238,10 @@ export function boardHtml(item, { portalAvailable = false, detailsCards = null, 
       ? cardRows(detailsCards, (buckets.details || []).filter((b) => !STAGE_ITEMS.details.some(([, codes]) => codes.includes(b.code))))
       : s.tab === "composition" && compositionCards
         ? compositionRows(compositionCards, buckets.composition || [])
+        : s.tab === "qc" && qcCards
+        ? cardRows(qcCards, (buckets.qc || []).filter((b) => !STAGE_ITEMS.qc.some(([, codes]) => codes.includes(b.code))))
         : stageItemRows(s.tab, s.preparation.tone === "success", buckets[s.tab] || []),
-    grid: !((s.tab === "details" && detailsCards) || (s.tab === "composition" && compositionCards)),
+    grid: !((s.tab === "details" && detailsCards) || (s.tab === "composition" && compositionCards) || (s.tab === "qc" && qcCards)),
   }));
   const d = documentsStateOf(item);
   const docDefs = [["Approved product copy", ["APPROVED_PRODUCT_COPY_MISSING", "ATTACHMENT_INTEGRITY_UNVERIFIED"], d.approved.tone === "success" || d.approved.code === "REGISTERED", d.approved.label]];
