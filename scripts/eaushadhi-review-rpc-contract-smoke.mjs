@@ -247,7 +247,7 @@ assert(
   "submitReopen rechecks lifecycle before any reopen RPC",
 );
 assert(
-  controlSrc.includes('normalizeEntryStatus(state.queueRow?.entry_status) === "NOT_STARTED"'),
+  controlSrc.includes('normalizeEntryStatus(editingEntryStatus()) === "NOT_STARTED"'),
   "existing portalFieldsEditable NOT_STARTED gate remains",
 );
 assert(helpersSrc.includes("POST_ENTRY_COMPOSITION_RECONCILIATION_V1_PRODUCT_ID = 262"), "post-entry reconciliation mirrors Product 262-only server scope");

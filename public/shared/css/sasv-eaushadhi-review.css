@@ -5511,11 +5511,29 @@ body.sasv-eaushadhi-review .qcr-study-title { font-weight: var(--sasv-fw-semibol
 body.sasv-eaushadhi-review .qcr-study-chips { display: flex; gap: 6px; flex-wrap: wrap; }
 body.sasv-eaushadhi-review .qcr-na, body.sasv-eaushadhi-review .qcr-panel, body.sasv-eaushadhi-review .qcr-report { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--sasv-border); border-radius: var(--sasv-radius-md); background: var(--sasv-surface-soft); }
 body.sasv-eaushadhi-review .qcr-na p, body.sasv-eaushadhi-review .qcr-switch { margin: 0 0 4px; }
-body.sasv-eaushadhi-review .qcr-fact { display: grid; grid-template-columns: minmax(120px, 1fr) auto minmax(160px, 2fr); gap: 8px; align-items: center; margin-bottom: 6px; }
+body.sasv-eaushadhi-review .qcr-approve { width: min(720px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); margin: auto; padding: 16px 20px; overflow: auto; font-weight: 400; color: var(--sasv-text); background: var(--sasv-surface); border: 1px solid var(--sasv-border); border-radius: var(--sasv-radius-lg); }
+body.sasv-eaushadhi-review .qcr-approve::backdrop { background: rgb(15 23 23 / 45%); }
+body.sasv-eaushadhi-review .qcr-approve label { font-weight: 400; display: flex; gap: 8px; align-items: center; margin: 0; }
+body.sasv-eaushadhi-review .qcr-approve-title { margin: 0 0 6px; font-size: 1rem; font-weight: 500; }
+body.sasv-eaushadhi-review .qcr-facts { list-style: none; margin: 0 0 10px; padding: 0; }
+body.sasv-eaushadhi-review .qcr-fact { display: grid; grid-template-columns: 150px minmax(0, 1fr) 130px; gap: 4px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--sasv-border); }
+body.sasv-eaushadhi-review .qcr-fact:first-child { border-top: 0; }
+body.sasv-eaushadhi-review .qcr-fact-name { color: var(--sasv-text-muted); }
+body.sasv-eaushadhi-review .qcr-fact-value { overflow-wrap: anywhere; }
+body.sasv-eaushadhi-review .qcr-fact-note { grid-column: 2 / -1; }
+body.sasv-eaushadhi-review .qcr-approve-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 body.sasv-eaushadhi-review .qcr .action-row, body.sasv-eaushadhi-review #tab-qc .action-row { margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap; }
 body.sasv-eaushadhi-review #tab-qc .form-field textarea { min-height: 60px; }
 @media (max-width: 640px) {
-  body.sasv-eaushadhi-review .qcr-fact { grid-template-columns: 1fr; }
+  body.sasv-eaushadhi-review .qcr-approve { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; padding: 14px; border: 0; border-radius: 0; }
+  body.sasv-eaushadhi-review .qcr-approve[open] { display: flex; flex-direction: column; }
+  body.sasv-eaushadhi-review .qcr-fact { grid-template-columns: minmax(0, 1fr) auto; padding: 6px 0; gap: 0 8px; }
+  body.sasv-eaushadhi-review .qcr-fact-name { grid-column: 1; grid-row: 1; font-size: 0.85em; }
+  body.sasv-eaushadhi-review .qcr-fact-value { grid-column: 1; grid-row: 2; }
+  body.sasv-eaushadhi-review .qcr-fact-src { grid-column: 2; grid-row: 1 / span 2; font-size: 0.85em; }
+  body.sasv-eaushadhi-review .qcr-fact-note { grid-column: 1 / -1; margin-top: 4px; }
+  body.sasv-eaushadhi-review .qcr-approve-actions { justify-content: space-between; margin-top: auto; padding-top: 12px; }
+  body.sasv-eaushadhi-review .qcr-approve-actions .ea-btn { min-width: 56px; justify-content: center; }
 }
 
 /* ---- Product Details: the Overview card language, progress bar, type-to-search and narrow-screen folding ---- */
@@ -6418,3 +6436,81 @@ body.sasv-eaushadhi-review #tab-details .ux6-declare-grid > .form-field > :is(.s
 /* a QC card with nothing to say under its title is just the title bar */
 body.sasv-eaushadhi-review #tab-qc .section-card:not(:has(> :not(.ux6-section-head):not([hidden]))) { padding-bottom: 0; }
 body.sasv-eaushadhi-review #tab-qc .section-card:not(:has(> :not(.ux6-section-head):not([hidden]))) > .ux6-section-head { margin-bottom: 0; border-bottom: 0; }
+
+/* Documents tab: the two files side by side on wide screens, stacked cards with icon-only buttons on narrow ones */
+body.sasv-eaushadhi-review .ea-docs-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sasv-space-2); align-items: stretch; }
+body.sasv-eaushadhi-review .ea-docs-grid > #stabilityReportHost { display: grid; min-width: 0; }
+body.sasv-eaushadhi-review .ea-docs-grid .section-card { margin: 0; min-width: 0; }
+body.sasv-eaushadhi-review .ea-doc-btn { display: inline-flex; align-items: center; gap: 6px; }
+body.sasv-eaushadhi-review .ea-doc-file { overflow-wrap: anywhere; }
+@media (max-width: 999px) {
+  body.sasv-eaushadhi-review .ea-docs-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 599px) {
+  body.sasv-eaushadhi-review .ea-doc-btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
+
+/* Documents rail tab */
+body.sasv-eaushadhi-review .ea-docreg-bar { display: flex; flex-wrap: wrap; gap: var(--sasv-space-2); align-items: center; margin-bottom: var(--sasv-space-2); }
+body.sasv-eaushadhi-review .ea-docreg-switch { display: flex; flex-wrap: wrap; gap: 8px; }
+body.sasv-eaushadhi-review .ea-docreg-switch [aria-pressed="true"] { border-color: #157a6e; background: #e6f4f1; }
+body.sasv-eaushadhi-review .ea-docreg-bar input { flex: 1 1 220px; min-width: 0; }
+body.sasv-eaushadhi-review .ea-docreg-group { background: #fff; border: 1px solid #dbe7e5; border-radius: 10px; margin-bottom: 8px; overflow: hidden; }
+body.sasv-eaushadhi-review .ea-docreg-head { display: flex; align-items: center; gap: var(--sasv-space-2); width: 100%; padding: 10px 12px; background: none; border: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+body.sasv-eaushadhi-review .ea-docreg-title { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+body.sasv-eaushadhi-review .ea-docreg-title .eap-sub { display: block; }
+body.sasv-eaushadhi-review .ea-docreg-head .status-chip { flex: 0 0 auto; }
+
+/* Locked records: one banner says why; actions that cannot work are not offered */
+body.sasv-eaushadhi-review .eap-lock-banner { margin: 8px 31px; padding: 8px 12px; border: 1px solid #e7c873; border-left-width: 4px; border-radius: 8px; background: #fdf6e3; color: #6b4e00; font-size: var(--sasv-text-sm); }
+body.sasv-eaushadhi-review .eap-lock-banner[hidden] { display: none; }
+body.sasv-eaushadhi-review:not(#ea-never):is([data-ea-portal-lock="started"], [data-ea-portal-lock="entered"]) :is(.ea-reopen-btn, .ea-btn-wrap:has(.ea-reopen-btn), [data-qcr="reopen-open"], [data-line-remove], .ea-reopen-hint) { display: none; }
+body.sasv-eaushadhi-review:not(#ea-never):is([data-ea-portal-lock="entered"], [data-ea-portal-lock="verified"]) :is([data-line-remove], .ea-btn-wrap:has(#btnVerifyPortalDiseases), #btnVerifyPortalDiseases, #btnChooseCopy, #btnUploadCopy, #btnChooseReport, #btnUploadReport) { display: none; }
+body.sasv-eaushadhi-review:not(#ea-never)[data-ea-composition-lock="locked"] :is(#btnAddCompositionLine, #btnSetSourceReference, #btnVerifyReviewedLines) { display: none; }
+
+/* Where the product stands on the portal, with that stage's action. One compact row. */
+body.sasv-eaushadhi-review .eap-lock-banner:not([hidden]) { display: flex; align-items: center; gap: 8px; padding: 6px 10px; }
+body.sasv-eaushadhi-review .eap-portal-chip { border: 1px solid currentColor; border-radius: 999px; padding: 1px 9px; font-weight: 600; white-space: nowrap; }
+body.sasv-eaushadhi-review .eap-portal-chip[data-tone="warn"] { color: var(--sasv-warning-text, #8a5300); }
+body.sasv-eaushadhi-review .eap-portal-info { display: none; }
+body.sasv-eaushadhi-review .eap-portal-text { flex: 1 1 0; min-width: 0; }
+body.sasv-eaushadhi-review .eap-portal-actions { display: flex; gap: 8px; margin-left: auto; }
+body.sasv-eaushadhi-review:not(#ea-never) .eap-portal-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; min-width: 34px; padding: 4px 12px; border: 1px solid; border-radius: 8px; }
+body.sasv-eaushadhi-review:not(#ea-never) .eap-portal-btn[data-portal-action="reopen"] { background: #fdeccb; border-color: #e3b65c; color: #6b4300; }
+body.sasv-eaushadhi-review:not(#ea-never) .eap-portal-btn[data-portal-action="submitted"] { background: #e3eefc; border-color: #9dbbe8; color: #1d4a85; }
+body.sasv-eaushadhi-review:not(#ea-never) .eap-portal-btn[data-portal-action="checked"] { background: #e2f3e6; border-color: #93cba2; color: #1c6131; }
+body.sasv-eaushadhi-review:not(#ea-never) .eap-portal-btn[data-portal-action="referback"] { background: #fbe7ea; border-color: #e2a6b0; color: #8a2334; }
+@media (max-width: 700px) {
+  body.sasv-eaushadhi-review:not(#ea-never) .eap-lock-banner { margin: 6px 12px; }
+  body.sasv-eaushadhi-review .eap-portal-text, body.sasv-eaushadhi-review .eap-portal-label { display: none; }
+  body.sasv-eaushadhi-review:not(#ea-never) .eap-portal-info { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 1px solid currentColor; border-radius: 50%; background: transparent; font-style: italic; }
+  body.sasv-eaushadhi-review:not(#ea-never) .eap-portal-btn { padding: 4px 8px; }
+}
+body.sasv-eaushadhi-review:not(#ea-never)[data-ea-files-lock="locked"] :is(#btnChooseCopy, #btnUploadCopy, #btnChooseReport, #btnUploadReport) { display: none; }
+/* A status pill keeps its own height beside taller buttons. */
+body.sasv-eaushadhi-review .action-row > .status-chip { align-self: center; }
+
+/* A fully approved product is reopened as a whole, from the Overview: per-entry reopen and reconcile buttons are not offered. */
+body.sasv-eaushadhi-review:not(#ea-never)[data-ea-product-lock="locked"] :is(.ea-reopen-btn, .ea-btn-wrap:has(.ea-reopen-btn), [data-qcr="reopen-open"], [data-line-reconcile], .ea-reopen-hint) { display: none; }
+body.sasv-eaushadhi-review .eap-changed { background: #fdeccb; border: 1px solid #e3b65c; color: #6b4300; border-radius: 999px; padding: 0 8px; font-size: 12px; line-height: 18px; align-self: center; }
+
+/* The product action window (reopen, finish changes, submitted, referred back): short lists, light labels, full page when narrow. */
+body.sasv-eaushadhi-review #reopenDialog .ea-act { display: grid; gap: 14px; }
+/* reading text is plain; only what can be typed into looks like a field */
+body.sasv-eaushadhi-review #reopenDialog .ea-act-block { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+body.sasv-eaushadhi-review #reopenDialog :is(textarea, input).sasv-control:not(#ea-never) { background: color-mix(in srgb, var(--sasv-success) 8%, var(--sasv-surface)); border: 1px solid var(--sasv-border-strong); }
+body.sasv-eaushadhi-review #reopenDialog :is(textarea, input).sasv-control:not(#ea-never):focus { background: var(--sasv-surface); }
+body.sasv-eaushadhi-review #reopenDialog .ea-act-title { margin: 0 0 4px; font-size: var(--sasv-text-xs); font-weight: 400; color: var(--sasv-text-muted); }
+body.sasv-eaushadhi-review #reopenDialog .ea-act-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+body.sasv-eaushadhi-review #reopenDialog .form-field { margin: 0; }
+body.sasv-eaushadhi-review #reopenDialog .form-field label { text-transform: none; letter-spacing: 0; font-weight: 400; font-size: var(--sasv-text-xs); }
+body.sasv-eaushadhi-review #reopenDialog .ea-act-role { margin: 0; font-size: var(--sasv-text-xs); color: var(--sasv-text-muted); }
+body.sasv-eaushadhi-review #reopenDialog .sasv-modal__footer { display: flex; justify-content: flex-end; gap: 8px; }
+body.sasv-eaushadhi-review #reopenDialog .sasv-modal__footer button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+@media (max-width: 599px) {
+  body.sasv-eaushadhi-review #reopenBackdrop:not([hidden]) { padding: 0; }
+  body.sasv-eaushadhi-review #reopenDialog { display: flex; flex-direction: column; width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; border-radius: 0; }
+  body.sasv-eaushadhi-review #reopenDialog .sasv-modal__body { flex: 1 1 auto; min-height: 0; overflow: auto; }
+  body.sasv-eaushadhi-review #reopenDialog .sasv-modal__footer { justify-content: space-between; }
+  body.sasv-eaushadhi-review #reopenDialog .sasv-modal__footer button { min-width: 56px; min-height: 44px; }
+}

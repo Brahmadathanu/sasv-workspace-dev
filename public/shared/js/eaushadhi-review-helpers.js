@@ -38,13 +38,9 @@ export const QUEUE_RENDER_CHUNK = 40;
 export const QUEUE_SCROLL_THRESHOLD_PX = 100;
 export const AUTOSAVE_DEBOUNCE_MS = 800;
 export const EVIDENCE_BUCKET = "eaushadhi-evidence";
-export const EVIDENCE_MAX_BYTES = 20 * 1024 * 1024;
-export const EVIDENCE_ALLOWED_MIME = Object.freeze([
-  "application/pdf",
-  "image/jpeg",
-  "image/png",
-]);
-export const EVIDENCE_ALLOWED_EXTENSIONS = Object.freeze(["pdf", "jpg", "jpeg", "png"]);
+export const EVIDENCE_MAX_BYTES = 2 * 1024 * 1024;
+export const EVIDENCE_ALLOWED_MIME = Object.freeze(["application/pdf"]);
+export const EVIDENCE_ALLOWED_EXTENSIONS = Object.freeze(["pdf", "jpg", "jpeg", "png"]); // name parsing only; the type and size checks allow PDF up to 2 MB
 export const DOCUMENT_PURPOSE = Object.freeze({
   APPROVED_PRODUCT_COPY: "APPROVED_PRODUCT_COPY",
 });
@@ -255,12 +251,16 @@ export const REOPEN_REFUSALS = Object.freeze({
   REOPEN_REASON_REQUIRED: "Give a reason of at least 10 characters.",
   REOPEN_CONFIRMATION_REQUIRED: "Type REOPEN to confirm.",
   APPROVED_RECORD_LOCKED: "This is approved and locked. Reopen it before changing it.",
+  ALREADY_REOPENED: "This product is already reopened.",
+  APPROVALS_INCOMPLETE: "Approve the changed entries first.",
 });
 
 export function reopenRefusalMessage(error) {
   const text = [error?.message, error?.original?.message, error?.hint, error?.details, error?.original?.hint].map((v) => safeText(v)).join(" ");
   const code = Object.keys(REOPEN_REFUSALS).find((key) => text.includes(key));
-  if (code) return REOPEN_REFUSALS[code];
+  // the server names what is still waiting for approval
+  const waiting = code === "APPROVALS_INCOMPLETE" ? /Approve first: [A-Za-z ,]+/.exec(text)?.[0].trim() : "";
+  if (code) return waiting ? `${waiting}.` : REOPEN_REFUSALS[code];
   return text.includes("APPROVER_ROLE_REQUIRED") && /can reopen/i.test(text) ? "Only an approver can reopen an approved record." : "";
 }
 
@@ -785,11 +785,11 @@ export function validateEvidenceFile(file) {
   if (!file) return { ok: false, error: "Choose a file first." };
   const mime = safeText(file.type).toLowerCase();
   if (!EVIDENCE_ALLOWED_MIME.includes(mime)) {
-    return { ok: false, error: "Accepted files: PDF, JPG, or PNG." };
+    return { ok: false, error: "Only PDF files are accepted." };
   }
   if (toInt(file.size) <= 0) return { ok: false, error: "File is empty." };
   if (toInt(file.size) > EVIDENCE_MAX_BYTES) {
-    return { ok: false, error: "File must be 20 MB or smaller." };
+    return { ok: false, error: "File must be 2 MB or smaller." };
   }
   return { ok: true, error: "" };
 }

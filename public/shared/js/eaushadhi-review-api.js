@@ -635,6 +635,24 @@ export async function reopenProductReview({
   );
 }
 
+/** A read: it must not announce a write, or every screen would refresh itself in a loop. */
+export async function fetchPortalStatus(productId) {
+  const { data, error } = await supabase.rpc("rpc_eaushadhi_portal_status_v1", { p_product_id: Number(productId) });
+  throwIfRpcError("rpc_eaushadhi_portal_status_v1", error);
+  return data;
+}
+
+/** Whether the product is reopened and what has changed since. A read. */
+export async function fetchProductChanges(productId) {
+  const { data, error } = await supabase.rpc("rpc_eaushadhi_product_changes_v1", { p_product_id: Number(productId) });
+  throwIfRpcError("rpc_eaushadhi_product_changes_v1", error);
+  return data;
+}
+
+export async function recordPortalAction(rpcName, args) {
+  return callRpc(rpcName, args);
+}
+
 export async function reopenProductActions({
   productId,
   expectedWorkflowRowVersion,
@@ -814,6 +832,14 @@ export async function signedApprovedProductCopyUrl(path, expiresIn = 60) {
     .createSignedUrl(path, expiresIn);
   throwIfRpcError("storage.createSignedUrl", error);
   return data?.signedUrl || "";
+}
+
+/** The stored size of an evidence file, or null when it cannot be read. */
+export async function evidenceFileSize(path) {
+  const cut = String(path || "").lastIndexOf("/");
+  const { data, error } = await supabase.storage.from(EVIDENCE_BUCKET).list(path.slice(0, cut), { search: path.slice(cut + 1) });
+  if (error) return null;
+  return data?.find((f) => f.name === path.slice(cut + 1))?.metadata?.size ?? null;
 }
 
 export async function loadSessionCatalogs() {

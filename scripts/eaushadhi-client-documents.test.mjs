@@ -71,7 +71,7 @@ test("only a PDF within the limit is accepted, whatever the extension claims", (
 test("the fallback limit is the server constant (2 MiB, PDF) and is not duplicated anywhere else in the client", () => {
   assert.deepEqual({ ...FALLBACK_LIMITS }, { max_bytes: 2097152, mime_type: "application/pdf" });
   const control = readFileSync(join(here, "..", "public/shared/js/eaushadhi-review-control.js"), "utf8");
-  assert.equal(/EVIDENCE_MAX_BYTES\s*=\s*20/.test(readFileSync(join(here, "..", "public/shared/js/eaushadhi-review-helpers.js"), "utf8")), true, "legacy constant is still present only in the helpers (retired in the cleanup commit)");
+  assert.equal(/EVIDENCE_MAX_BYTES\s*=\s*2 \* 1024 \* 1024/.test(readFileSync(join(here, "..", "public/shared/js/eaushadhi-review-helpers.js"), "utf8")), true, "the older approved-copy path enforces the same 2 MB limit");
   assert.equal(control.includes("createDocumentApi"), true, "the review screen uses the one lifecycle module");
 });
 
