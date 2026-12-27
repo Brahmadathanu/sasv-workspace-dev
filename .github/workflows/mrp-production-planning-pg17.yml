@@ -1,0 +1,33 @@
+name: MRP production planning (PostgreSQL 17)
+on:
+  pull_request:
+    paths:
+      - "supabase/migrations/*_mrp_*.sql"
+      - "supabase/tests/mrp_production_planning/**"
+      - ".github/workflows/mrp-production-planning-pg17.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pg17-regression:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run isolated MRP SQL regression fixtures
+        env:
+          PGPASSWORD: fixture_only
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+        run: bash supabase/tests/mrp_production_planning/run-fixtures.sh
