@@ -247,6 +247,23 @@ export const FOUR_EYES_REFUSALS = Object.freeze({
   }),
 });
 
+/** Reopening approved work: the server checks all of these again. */
+export const REOPEN_CONFIRM_WORD = "REOPEN";
+
+export const REOPEN_REFUSALS = Object.freeze({
+  REOPEN_SAME_PERSON: "You approved this, so a different approver must reopen it.",
+  REOPEN_REASON_REQUIRED: "Give a reason of at least 10 characters.",
+  REOPEN_CONFIRMATION_REQUIRED: "Type REOPEN to confirm.",
+  APPROVED_RECORD_LOCKED: "This is approved and locked. Reopen it before changing it.",
+});
+
+export function reopenRefusalMessage(error) {
+  const text = [error?.message, error?.original?.message, error?.hint, error?.details, error?.original?.hint].map((v) => safeText(v)).join(" ");
+  const code = Object.keys(REOPEN_REFUSALS).find((key) => text.includes(key));
+  if (code) return REOPEN_REFUSALS[code];
+  return text.includes("APPROVER_ROLE_REQUIRED") && /can reopen/i.test(text) ? "Only an approver can reopen an approved record." : "";
+}
+
 export const APPROVAL_UNKNOWN = Object.freeze({
   text: "This could not be completed.",
   next: "Try again. If it keeps happening, an approver can open Technical details.",
@@ -1797,6 +1814,10 @@ export function canVerifyProductWorkflow({
 }
 
 export function classifyRpcError(error) {
+  const reopenRefusal = reopenRefusalMessage(error);
+  if (reopenRefusal) {
+    return { kind: ERROR_KIND.AUTHORIZATION, userMessage: reopenRefusal, retryable: false };
+  }
   const fourEyes = fourEyesMessage(error);
   if (fourEyes) {
     return {

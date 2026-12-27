@@ -144,6 +144,7 @@ import {
   approvalNoticeFromError,
   bulkApprovalSummary,
   fourEyesMessage,
+  REOPEN_CONFIRM_WORD,
   stageApprovalBlock,
   stageSaverCopy,
   userMessageForError,
@@ -2126,7 +2127,7 @@ function renderDetails() {
       }
       </div>
       </div>
-      <div class="form-grid ux6-entry-grid">
+      <div class="form-grid ux6-entry-grid ux6-declare-grid">
       ${combinedDeclarationControl(draft)}
       <div class="form-field">
         <label for="fldReviewNotes">Review notes (for your team, not sent to the portal)</label>
@@ -4654,7 +4655,7 @@ function qcPrepFormIsEmpty(form) {
 function applyQcPreparationDefaults(form, context) {
   const dateBasis = "OPERATOR_REVIEWED_CROSS_SECTIONAL_MANUFACTURING_SPAN";
   const otherText = "Cross Sectional Approach (API Vol VIII Page No:226)";
-  const laboratoryName = "HARIDEV FORMULATIONS";
+  const laboratoryName = "NEW UDAYA PHARMACY AND AYURVEDIC LABORATORIES";
   const productId = Number(context?.productId);
   const eligible = productId === 262
     && context?.hasPreparation !== true
@@ -4664,7 +4665,7 @@ function applyQcPreparationDefaults(form, context) {
   const protocolOptions = Array.isArray(context?.protocolOptions) ? context.protocolOptions : [];
   const other = protocolOptions.find((item) => item?.code === "OTHER");
   const laboratoryOptions = Array.isArray(context?.laboratoryOptions) ? context.laboratoryOptions : [];
-  const haridev = laboratoryOptions.find((item) => item?.label === laboratoryName);
+  const preferred = laboratoryOptions.find((item) => item?.label === laboratoryName);
   return {
     applied: true,
     save: false,
@@ -4675,7 +4676,7 @@ function applyQcPreparationDefaults(form, context) {
       date_basis: dateBasis,
       shelf_life_months: "36",
       quality_control_mode: "OUT",
-      portal_laboratory_candidate: haridev ? haridev.label : "",
+      portal_laboratory_candidate: preferred ? preferred.label : "",
       study_start_date: "",
       study_end_date: "",
       report_date: "",
@@ -4784,7 +4785,7 @@ function qcPrepWorkspaceHtml(model) {
       <h3 class="section-title">QC Register</h3>
       <p class="muted-note">${esc(model.status)}</p>
       ${model.verified ? `<p class="muted-note">Verified — editing is not available in C1.</p>` : ""}
-      <p class="muted-note">Reference for Product 262: the current report issuer appears to be NUPAL; Haridev Formulations is a possible portal laboratory candidate. Neither is saved or verified automatically.</p>
+      <p class="muted-note">Reference for Product 262: the current report issuer appears to be NUPAL; New Udaya Pharmacy and Ayurvedic Laboratories is the usual portal laboratory. Neither is saved or verified automatically.</p>
       <p class="muted-note">PDF bytes are not uploaded or verified. QC portal readiness remains blocked.</p>
       ${model.defaultsNote ? `<p class="muted-note">Defaults filled — review every value before saving.</p>` : ""}
       ${model.labsUnavailable ? `<p class="muted-note">Laboratory list unavailable</p>` : ""}
@@ -9784,6 +9785,9 @@ async function openProduct(productId, returnFocus = null) {
     renderActiveTab();
     setStatus("");
     void programme?.onProductOpened(productId);
+    // the Overview's QC Register list reads the same data as the tab
+    if (qcRegisterUi.state.productId === Number(productId)) void qcRegisterUi.reload();
+    else qcRegisterUi.mount(Number(productId));
   } catch (err) {
     toastError(err);
     setStatus(err.message || "Failed to load product.", "error");
@@ -10824,6 +10828,7 @@ function reopenCopy(kind) {
       title: "Reopen for correction",
       body: "This ingredient has already been verified. Reopening it will return the line to In Review.",
       confirm: "Reopen line",
+      reason: "Reopened to correct an approved ingredient line.",
     };
   }
   if (kind === "details") {
@@ -10831,6 +10836,7 @@ function reopenCopy(kind) {
       title: "Reopen Product Details",
       body: "Product Details have already been verified. Reopening will return the section to In Review.",
       confirm: "Reopen Product Details",
+      reason: "Reopened to correct the approved Product Details.",
     };
   }
   if (kind === "classification") {
@@ -10838,12 +10844,14 @@ function reopenCopy(kind) {
       title: "Reopen Portal Classification",
       body: "Portal Classification has already been verified. Reopening will return the section to In Review.",
       confirm: "Reopen Portal Classification",
+      reason: "Reopened to correct the approved Portal Classification.",
     };
   }
   return {
     title: "Reopen Actions",
     body: "Pharmacological actions have already been verified. Reopening will return the section to In Review.",
     confirm: "Reopen Actions",
+    reason: "Reopened to correct the approved pharmacological actions.",
   };
 }
 
@@ -11006,9 +11014,14 @@ function renderReopenBody() {
     <div class="form-field">
       <label for="fldReopenReason">Reason for reopening</label>
       <textarea id="fldReopenReason" class="sasv-control" rows="3" data-edit-action="true" required>${escapeHtml(state.reopen.reason || "")}</textarea>
-    </div>`;
+    </div>
+    <div class="form-field">
+      <label for="fldReopenWord">Type ${REOPEN_CONFIRM_WORD} to confirm</label>
+      <input id="fldReopenWord" class="sasv-control" type="text" autocomplete="off" spellcheck="false" data-edit-action="true" value="${escapeHtml(state.reopen.word || "")}">
+    </div>
+    <p class="muted-note">The person who approved it cannot reopen it.</p>`;
   const btn = $("reopenConfirm");
-  const ok = Boolean(safeText(state.reopen.reason));
+  const ok = reopenReady();
   if (btn) {
     btn.disabled = !ok || !canWrite();
     btn.dataset.forceDisabled = ok ? "false" : "true";
@@ -11016,9 +11029,13 @@ function renderReopenBody() {
   applyPermissionUi();
 }
 
+function reopenReady() {
+  return safeText(state.reopen.reason).length >= 10 && state.reopen.word === REOPEN_CONFIRM_WORD;
+}
+
 function closeReopen() {
   const trigger = state.reopen.trigger;
-  state.reopen = { open: false, kind: null, lineId: null, reason: "", trigger: null };
+  state.reopen = { open: false, kind: null, lineId: null, reason: "", word: "", trigger: null };
   const backdrop = $("reopenBackdrop");
   if (backdrop) backdrop.hidden = true;
   if (trigger && typeof trigger.focus === "function") trigger.focus();
@@ -11034,20 +11051,22 @@ function openReopen(kind, trigger, lineId = null) {
     open: true,
     kind,
     lineId,
-    reason: "",
+    reason: reopenCopy(kind).reason,
+    word: "",
     trigger: trigger || null,
   };
   const backdrop = $("reopenBackdrop");
   if (backdrop) backdrop.hidden = false;
   renderReopenBody();
   $("reopenDialog")?.focus();
-  requestAnimationFrame(() => $("fldReopenReason")?.focus());
+  requestAnimationFrame(() => $("fldReopenWord")?.focus());
   return true;
 }
 
 async function submitReopen() {
   const reason = safeText(state.reopen.reason);
-  if (!reason) return;
+  if (!reopenReady()) return;
+  const confirmWord = state.reopen.word;
   const kind = state.reopen.kind;
   const lineId = state.reopen.lineId;
   const availability = currentPreEntryReopenAvailability(kind, lineId);
@@ -11063,24 +11082,28 @@ async function submitReopen() {
         sourceCompositionLineId: lineId,
         expectedRowVersion: draft?.rowVersion,
         reason,
+        confirmWord,
       });
     } else if (kind === "details") {
       await reopenProductReview({
         productId: state.selectedProductId,
         expectedRowVersion: state.detailsDraft?.rowVersion,
         reason,
+        confirmWord,
       });
     } else if (kind === "classification") {
       await reopenProductClassification({
         productId: state.selectedProductId,
         expectedRowVersion: state.classificationDraft?.rowVersion,
         reason,
+        confirmWord,
       });
     } else {
       await reopenProductActions({
         productId: state.selectedProductId,
         expectedWorkflowRowVersion: state.queueRow?.workflow_row_version,
         reason,
+        confirmWord,
       });
     }
     closeReopen();
@@ -11499,6 +11522,7 @@ const qcRegisterUi = createQcRegisterUi({
   canWrite: () => canWrite(),
   toast: (message, kind) => showToast(message, kind),
   onChanged: () => { state.docLoadedFor = null; },
+  onLoaded: () => programme?.paintWorkspace(),
   onOpenDocuments: () => selectWorkflowTab("evidence", { focusTab: true }),
   confirmDiscard: () => openQcConfirm({ title: "Unsaved study changes", message: "You have unsaved changes to this study. Discard them?", okLabel: "Discard changes", cancelLabel: "Keep editing", returnFocus: "qcRegister", idPrefix: "qcDiscardConfirm" }),
 });
@@ -12715,10 +12739,11 @@ function wireEvents() {
     if (event.target.id === "reopenBackdrop") closeReopen();
   });
   $("reopenBody")?.addEventListener("input", (event) => {
-    if (event.target.id !== "fldReopenReason") return;
-    state.reopen.reason = event.target.value || "";
+    if (event.target.id === "fldReopenReason") state.reopen.reason = event.target.value || "";
+    else if (event.target.id === "fldReopenWord") state.reopen.word = event.target.value || "";
+    else return;
     const btn = $("reopenConfirm");
-    const ok = Boolean(safeText(state.reopen.reason));
+    const ok = reopenReady();
     if (btn) {
       btn.disabled = !ok || !canWrite() || state.busy;
       btn.dataset.forceDisabled = ok ? "false" : "true";
@@ -12932,6 +12957,7 @@ function programmeHost() {
     getStageReview: () => (Array.isArray(state.stageReview) ? state.stageReview : []),
     getDetailsCards: () => detailsCardStates(),
     getCompositionCards: () => compositionCardStates(),
+    getQcCards: () => qcRegisterUi.cardStates(Number(state.selectedProductId)),
     getLicensedClassification: () => licensedClassificationText(),
     toast: (message, tone) => showToast(message, tone || "info", 4200),
   };

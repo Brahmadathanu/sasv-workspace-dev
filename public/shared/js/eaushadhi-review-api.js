@@ -589,12 +589,14 @@ export async function reopenLineReview({
   sourceCompositionLineId,
   expectedRowVersion,
   reason,
+  confirmWord,
 } = {}) {
   return asFirst(
     await callRpc("rpc_eaushadhi_reopen_line_review", {
       p_source_composition_line_id: Number(sourceCompositionLineId),
       p_expected_row_version: Number(expectedRowVersion),
       p_reason: reason,
+      p_confirm: confirmWord,
     }),
   );
 }
@@ -621,12 +623,14 @@ export async function reopenProductReview({
   productId,
   expectedRowVersion,
   reason,
+  confirmWord,
 } = {}) {
   return asFirst(
     await callRpc("rpc_eaushadhi_reopen_product_review", {
       p_product_id: Number(productId),
       p_expected_row_version: Number(expectedRowVersion),
       p_reason: reason,
+      p_confirm: confirmWord,
     }),
   );
 }
@@ -635,12 +639,14 @@ export async function reopenProductActions({
   productId,
   expectedWorkflowRowVersion,
   reason,
+  confirmWord,
 } = {}) {
   return asFirst(
     await callRpc("rpc_eaushadhi_reopen_product_actions", {
       p_product_id: Number(productId),
       p_expected_workflow_row_version: Number(expectedWorkflowRowVersion),
       p_reason: reason,
+      p_confirm: confirmWord,
     }),
   );
 }
@@ -690,12 +696,14 @@ export async function reopenProductClassification({
   productId,
   expectedRowVersion,
   reason,
+  confirmWord,
 } = {}) {
   return asFirst(
     await callRpc("rpc_eaushadhi_reopen_product_classification", {
       p_product_id: Number(productId),
       p_expected_row_version: Number(expectedRowVersion),
       p_reason: reason,
+      p_confirm: confirmWord,
     }),
   );
 }

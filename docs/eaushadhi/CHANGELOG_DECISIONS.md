@@ -474,3 +474,16 @@ Owner decisions:
 - The Overview Composition card lists only items not already shown elsewhere.
 
 Current state, open items and how to preview: [UI_FINETUNE_STATUS_20261227.md](UI_FINETUNE_STATUS_20261227.md). Next: QC Register tab.
+
+## 2026-12-27 — QC Register tab; approved records locked, governed reopening
+
+Published: the QC Register tab, its Overview card, and the Product Details declaration alignment. Server records in a separate pull request.
+
+Owner decisions:
+- One stability study per product. A Classical product starts as N/A. Saving needs nothing filled in; approval needs every mandatory field and a checked report.
+- "Cross Sectional Approach" is sent to the portal as the "Others" protocol with that text.
+- New Udaya is the default laboratory, now that the portal lists it; only that laboratory was added to our list.
+- On every tab an approved record is locked. Reopening needs the Approver role, a different person from the one who approved, a reason (prefilled) and the typed word REOPEN. The database enforces this.
+- Card explanations sit behind the title's info icon; the Study card is the last card and does not stick to the screen.
+
+Next: Documents tab. Status: [UI_FINETUNE_STATUS_20261227.md](UI_FINETUNE_STATUS_20261227.md).
