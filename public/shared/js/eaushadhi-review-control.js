@@ -3,11 +3,20 @@ import { Platform } from "./platform.js";
 import { mountModuleActionIcons } from "./sasv-module-chrome.js";
 import { showToast } from "./toast.js";
 import { createProgrammeUi } from "./eaushadhi-programme-ui.js";
+import {
+  PORTAL_ACTIONS,
+  portalActionArgs,
+  portalActionReady,
+  portalBanner,
+  portalBannerHtml,
+  portalDialogHtml,
+  portalStage,
+} from "./eaushadhi-portal-status.js";
 import { createDocumentApi, describeApprovedCopy, validateDocumentFile, TONE_CLASS } from "./eaushadhi-documents.js";
-import { createStabilityReportUi } from "./eaushadhi-documents-ui.js";
+import { createStabilityReportUi, docButton, docInfo } from "./eaushadhi-documents-ui.js";
 import { enhancePharmActions, enhanceProductDetails, refreshQuickButtons, PORTAL_DISEASES_MAX, STANDARD_WORDING, toPortalText, installHoverHints, portalChip, searchableSelect, suggestInput } from "./eaushadhi-details-enhance.js";
 import { openLineReferenceWindow, lineReferenceDetail } from "./eaushadhi-line-reference.js";
-import { createQcRegisterApi } from "./eaushadhi-qc-register.js";
+import { createQcRegisterApi, newStudyDraft, payloadFromDraft, sourceKeyFor } from "./eaushadhi-qc-register.js";
 import { createQcRegisterUi } from "./eaushadhi-qc-register-ui.js";
 import {
   AUTOSAVE_DEBOUNCE_MS,
@@ -203,6 +212,9 @@ import {
   reopenLineReview,
   reconcilePostEntryLineIngredientForm,
   reopenProductActions,
+  fetchPortalStatus,
+  fetchProductChanges,
+  recordPortalAction,
   reopenProductClassification,
   reopenProductReview,
   resolveSourceIssue,
@@ -213,6 +225,7 @@ import {
   saveProductDossierPortalFields,
   saveProductPortalText,
   signedApprovedProductCopyUrl,
+  evidenceFileSize,
   uploadApprovedProductCopyObject,
   verifyProduct,
 } from "./eaushadhi-review-api.js";
@@ -670,7 +683,7 @@ function syncPortalFieldsUi() {
 }
 
 function portalFieldsEditable() {
-  return canWrite() && normalizeEntryStatus(state.queueRow?.entry_status) === "NOT_STARTED";
+  return canWrite() && normalizeEntryStatus(editingEntryStatus()) === "NOT_STARTED";
 }
 
 function currentPreEntryReopenAvailability(kind, lineId = null) {
@@ -686,7 +699,8 @@ function currentPreEntryReopenAvailability(kind, lineId = null) {
   } else if (kind === "actions") {
     reviewStatus = state.actionsReviewStatus;
   }
-  const entryStatus = state.queueRow?.entry_status;
+  // an approved entry of a verified product may be reopened too: the server then marks the product "Portal needs update"
+  const entryStatus = ["verified", "update"].includes(currentPortalStage()) ? "NOT_STARTED" : state.queueRow?.entry_status;
   return preEntryReopenAvailability({
     reviewStatus,
     canEdit: canWrite(),
@@ -741,7 +755,7 @@ const CANONICAL_DISEASES_LOCK_STATUSES = Object.freeze([
 
 function canonicalDiseasesLocked() {
   return CANONICAL_DISEASES_LOCK_STATUSES.includes(
-    normalizeEntryStatus(state.queueRow?.entry_status),
+    normalizeEntryStatus(editingEntryStatus()),
   );
 }
 
@@ -771,11 +785,12 @@ function portalTextDirty(draft, row) {
 
 function portalTextEntryLocked() {
   return ["ENTERED", "PORTAL_VERIFIED", "SUBMITTED"].includes(
-    normalizeEntryStatus(state.queueRow?.entry_status),
+    normalizeEntryStatus(editingEntryStatus()),
   );
 }
 
 function portalTextBlockingReason() {
+  if (portalTextEntryLocked() && currentPortalStage() === "update") return "Locked: reopen Product description to change the portal text.";
   if (portalTextEntryLocked()) {
     return "Locked: portal entry for this product is already done, so the portal text cannot be changed.";
   }
@@ -1096,8 +1111,76 @@ function workspaceIsDirty() {
   return false;
 }
 
+/** Where this product stands on the portal: the server's status when read, otherwise the worklist row. */
+function currentPortalStage() {
+  const known = state.portalStatus && idsEqual(state.portalStatus.product_id, state.selectedProductId) ? state.portalStatus : null;
+  return portalStage(state.queueRow?.entry_status, known);
+}
+
+/**
+ * On a product reopened for a portal update only the record that was reopened is editable. The Product Details text and portal
+ * fields follow the Product Details approval: locked until that approval itself is reopened.
+ */
+function editingEntryStatus() {
+  return currentPortalStage() === "update" && !isVerifiedStatus(state.review?.review_status) ? "NOT_STARTED" : state.queueRow?.entry_status;
+}
+
+/** Reopened as a whole product: true until Finish changes. */
+function productReopened() {
+  return Boolean(state.portalStatus && idsEqual(state.portalStatus.product_id, state.selectedProductId) && state.portalStatus.reopen?.open);
+}
+
+function productApproved() {
+  return String(state.queueRow?.review_status ?? state.worklistRow?.review_status ?? "").toUpperCase() === "VERIFIED";
+}
+
+/** A fully approved product changes only through "Reopen product": the per-entry reopen buttons are then removed. */
+function productLocked() {
+  const stage = currentPortalStage();
+  return stage === "submitted" || (!productReopened() && productApproved() && ["open", "verified", "update"].includes(stage));
+}
+
+/** "" while open (or reopened), "verified" when an approved entry may be reopened, "started"/"entered" when locked. */
+function portalLockLevel() {
+  const stage = currentPortalStage();
+  if (stage === "open" || stage === "update") return "";
+  if (stage === "verified") return "verified";
+  return stage === "started" ? "started" : "entered";
+}
+
+async function loadPortalStatus(productId) {
+  try {
+    const [status, reopen] = await Promise.all([fetchPortalStatus(productId), fetchProductChanges(productId).catch(() => null)]);
+    state.portalStatus = { ...status, reopen };
+  } catch {
+    state.portalStatus = null; // the worklist row still locks the screen; only the portal actions are missing
+  }
+}
+
+/** Says once where the product stands and offers that stage's actions; the stylesheet removes what cannot work then. */
+function syncProductLock() {
+  const portal = portalLockLevel();
+  const stage = currentPortalStage();
+  const approved = state.lines.length > 0 && state.lines.every((row) => isVerifiedStatus(row?.review_status));
+  document.body.dataset.eaPortalLock = portal;
+  document.body.dataset.eaCompositionLock = portal || approved ? "locked" : "";
+  const banner = $("eapLockBanner");
+  if (!banner) return;
+  const reopened = productReopened();
+  const whole = productApproved();
+  document.body.dataset.eaProductLock = productLocked() ? "locked" : "";
+  // files follow the product: open while it is being collected or reopened as a whole
+  document.body.dataset.eaFilesLock = reopened || (stage === "open" && !whole) ? "" : "locked";
+  let model = state.selectedProductId
+    ? portalBanner(stage, { status: state.portalStatus, approved: whole, reopened, tab: state.tab })
+    : null;
+  if (!model && approved && state.tab === "composition") model = { chip: "Approved", tone: "neutral", actions: [], text: "Composition approved. To change it, open a line and reopen it." };
+  banner.innerHTML = portalBannerHtml(model, { canWrite: canWrite() });
+  banner.hidden = !model;
+}
+
 function lockNoteHtml() {
-  return `<span class="ea-lock-note"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false"><rect x="4" y="7" width="8" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"></rect><path d="M6 7V5a2 2 0 0 1 4 0v2" fill="none" stroke="currentColor" stroke-width="1.4"></path></svg> Verified - reopen to edit</span>`;
+  return `<span class="ea-lock-note"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false"><rect x="4" y="7" width="8" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"></rect><path d="M6 7V5a2 2 0 0 1 4 0v2" fill="none" stroke="currentColor" stroke-width="1.4"></path></svg> ${["started", "entered"].includes(portalLockLevel()) ? "Locked" : productLocked() ? "Verified" : "Verified - reopen to edit"}</span>`;
 }
 
 function autosaveForReview(id) {
@@ -1558,6 +1641,7 @@ function licensedClassificationText() {
 }
 
 function renderProductHeader() {
+  syncProductLock();
   const row = state.queueRow || {};
   const review = state.review || {};
   const evidence = state.evidence || {};
@@ -1637,18 +1721,8 @@ function applyDeclarationChoice(value) {
 
 function renderOverview() {
   const host = $("tab-overview");
-  // The status card and the stage board are painted by the programme layer. Open review issues still surface here, but only when there are some.
-  const open = (Array.isArray(state.issues) ? state.issues : []).filter((issue) => !issue?.status || issue.status === "OPEN");
-  host.innerHTML = `
-    <div id="eapWsStatus" class="eap-ws-status" aria-live="polite"></div>${
-      open.length
-        ? `
-    <div class="section-card">
-      <h3 class="section-title">Attention required</h3>
-      ${renderIssues(state.issues, "No open issues for this product.")}
-    </div>`
-        : ""
-    }`;
+  // The status card and the stage board are painted by the programme layer; line warnings belong to the Composition tab.
+  host.innerHTML = `<div id="eapWsStatus" class="eap-ws-status" aria-live="polite"></div>`;
   programme?.paintWorkspace();
 }
 
@@ -1737,8 +1811,8 @@ function detailsCardStates() {
 /** Where the ingredient lines stand, counted from the same lines and rules as the Composition tab. */
 function compositionCardStates() {
   const lines = Array.isArray(state.lines) ? state.lines : [];
-  if (!lines.length) return null;
-  const count = (title, done, word) => ({ title, state: done === lines.length ? "done" : "todo", label: `${done} of ${lines.length} ${word}` });
+  // the same four rows for every product, with or without lines, so the Overview card never changes shape
+  const count = (title, done, word) => ({ title, state: lines.length && done === lines.length ? "done" : "todo", label: lines.length ? `${done} of ${lines.length} ${word}` : "No lines yet" });
   const status = (row) => normalizeReviewStatus(row.review_status);
   return [
     count("Source reference", lines.filter((row) => !lineSourceGaps(row).length).length, "set"),
@@ -1850,7 +1924,7 @@ function renderDetails() {
   const review = state.review || {};
   const locked = isVerifiedStatus(review.review_status);
   const portalEditable = portalFieldsEditable();
-  const portalDisable = portalEditable ? "" : " disabled";
+  const portalDisable = portalEditable ? "" : ' disabled aria-disabled="true" data-force-disabled="true"';
   const canonicalLocked = canonicalDiseasesLocked();
   const portalTextStatus = portalTextDraft.portalReviewStatus || "PENDING";
   const portalTextChipClass =
@@ -2032,7 +2106,7 @@ function renderDetails() {
         }>${escapeHtml(draft.diseasesConditions || "")}</textarea>
         ${
           canonicalLocked
-            ? factHtml("Locked: correct the portal text below", { tone: "warn", title: `Portal entry has begun (${normalizeEntryStatus(state.queueRow?.entry_status)}).` })
+            ? factHtml(currentPortalStage() === "started" ? "Locked: correct the portal text below" : "", { tone: "warn", title: `Portal entry has begun (${normalizeEntryStatus(state.queueRow?.entry_status)}).` })
             : ""
         }
       </div>
@@ -2072,7 +2146,7 @@ function renderDetails() {
         <div class="section-title-row">
           <h3 class="section-title">Portal entry fields</h3>
           ${tipHtml("Portal entry fields", "These are typed into the government portal. A change saves by itself; the standard values are saved with your next approval.")}
-          ${portalEditable ? "" : factHtml("Locked: portal entry has begun", { tone: "warn" })}
+          ${portalEditable ? "" : factHtml(currentPortalStage() === "update" ? "Locked: reopen Product description to change" : "Locked: portal entry has begun", { tone: "warn" })}
         </div>
         ${portalEditable && !safeText(state.dossierPortalFields?.portal_shelfmonth_route)
           ? factHtml("Saves with your next approval", { id: "portalFieldsPending" })
@@ -2454,6 +2528,7 @@ function renderComposition({ resetChunk = false, preserveModal = true } = {}) {
   if (!host) return;
   const priorTableScroll = $("compositionTableScroll")?.scrollTop ?? state.compositionView.scrollTop ?? 0;
   renderCompositionToolbarActions();
+  syncProductLock();
   const modalLineId = preserveModal ? state.compositionModalLineId : null;
   const activeView = state.compositionView;
   state.compositionView = { ...activeView, search: "", reviewLens: "all", attention: "all" };
@@ -2512,6 +2587,7 @@ function appendCompositionChunk() {
 
 function compositionPortalExecutionHtml() {
   if (!isFirstControlledEntryProduct(state.selectedProductId)) return "";
+  if (!["open", "started"].includes(currentPortalStage())) return ""; // already on the portal: nothing left to enter or compare here
   const preview = state.workerCompositionPreview;
   const missing = Array.isArray(preview?.missingSourceLineIds) ? preview.missingSourceLineIds : [];
   const matches = Array.isArray(preview?.matchedSourceLineIds) ? preview.matchedSourceLineIds : [];
@@ -3731,16 +3807,6 @@ function renderActions() {
   decorateActions();
 }
 
-function evidenceCard(title, met, pendingCopy) {
-  return `<div class="evidence-card ${met ? "is-met" : "is-pending"}">
-    <div>
-      <strong>${escapeHtml(title)}</strong>
-      ${!met && pendingCopy ? `<div class="muted-note">${escapeHtml(pendingCopy)}</div>` : ""}
-    </div>
-    ${met ? chip("success", "Present") : chip("neutral", "Pending")}
-  </div>`;
-}
-
 function copyCardSubline(hasCopy, copy, pick) {
   if (pick?.file) {
     const prefix = hasCopy ? "Replace with" : "Selected";
@@ -3749,7 +3815,7 @@ function copyCardSubline(hasCopy, copy, pick) {
   if (hasCopy && copy) {
     return `${displayText(copy.original_file_name)} / ${displayText(copy.mime_type)} / ${formatFileSize(copy.file_size_bytes)} / ${copy.created_at ? String(copy.created_at).slice(0, 10) : "-"}`;
   }
-  return "PDF / JPG / PNG. Max 20 MB";
+  return "PDF only, up to 2 MB";
 }
 
 function copyCardActions(hasCopy, pick, canUpload) {
@@ -3763,7 +3829,7 @@ function copyCardActions(hasCopy, pick, canUpload) {
     return `<button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnOpenCopy">Open copy</button>
         <button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnReplaceCopy" data-edit-action="true">Replace copy</button>`;
   }
-  return `<button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnChooseCopy" data-edit-action="true" aria-label="Choose approved product copy file" title="PDF, JPG, or PNG. Max 20 MB.">Choose file</button>`;
+  return `<button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnChooseCopy" data-edit-action="true" aria-label="Choose approved product copy file" title="PDF only, up to 2 MB.">Choose file</button>`;
 }
 
 
@@ -3993,8 +4059,6 @@ function renderEvidence() {
   queueQcReportLoad();
   queueQcEvidenceRecheck();
   const evidence = state.evidence || {};
-  const row = state.queueRow || {};
-  const blocking = toInt(evidence.blocking_issue_count ?? row.open_blockers);
   const copy = state.copy;
   const pick = state.copyPick;
   const hasCopy = Boolean(copy?.storage_path) || evidence.approved_product_copy_present === true;
@@ -4026,42 +4090,12 @@ function renderEvidence() {
         </div>
       </div>
       ${state.copyContractError ? `<p class="muted-note ea-autosave is-failed ea-copy-contract-error" aria-live="polite">${escapeHtml(state.copyContractError)}</p>` : ""}
-      <input id="fldCopyFile" class="ea-copy-file" type="file" accept="application/pdf,image/jpeg,image/png" hidden data-edit-action="true" />
+      <input id="fldCopyFile" class="ea-copy-file" type="file" accept="application/pdf,.pdf" hidden data-edit-action="true" />
     </div>`;
   host.innerHTML = `
-    <div id="eapWsDocs" class="eap-ws-docs" aria-live="polite"></div>
-    ${copyCard}
-    <div id="stabilityReportHost" data-testid="stability-host"></div>
-    <div class="section-card">
-      <h3 class="section-title">Evidence status</h3>
-      <div class="evidence-list">
-        ${evidenceCard(
-          "Approved Product Copy",
-          hasCopy,
-          "Upload a licensed product copy to complete this evidence item.",
-        )}
-        ${evidenceCard(
-          "Approved Formulation",
-          evidence.approved_formulation_present === true,
-          "Promote a verified formulation when eligible.",
-        )}
-        ${evidenceCard(
-          "Pharmacological Action",
-          evidence.pharmacological_action_present === true,
-        )}
-        ${evidenceCard(
-          "Composition verification",
-          compositionIsComplete(row, evidence),
-          formatVerifiedTotal(
-            evidence.composition_lines_verified ?? row.verified_lines,
-            evidence.composition_lines_total ?? row.composition_lines,
-          ),
-        )}
-        <div class="evidence-card ${blocking ? "is-pending" : "is-met"}">
-          <div><strong>Blocking issues</strong></div>
-          ${blocking ? chip("danger", String(blocking)) : chip("success", "None")}
-        </div>
-      </div>
+    <div class="ea-docs-grid" data-testid="documents">
+      ${copyCard}
+      <div id="stabilityReportHost" data-testid="stability-host"></div>
     </div>`;
   stabilityReportUi.mount(Number(state.selectedProductId));
   applyPermissionUi();
@@ -4218,7 +4252,7 @@ function refreshReadinessIfActive() {
 const QC_PREP_DATE_BASIS = "OPERATOR_REVIEWED_CROSS_SECTIONAL_MANUFACTURING_SPAN";
 // TEMPORARY placeholder for a server that has not been migrated yet; on the migrated server the name is bound from the registered report (removed in the post-cutover cleanup).
 const QC_PREP_CANONICAL_REPORT_FILENAME = "EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V01.pdf";
-const QC_REPORT_SERVER_FILENAME_RE = /^(?:EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V[0-9]{2}|EAUSHADHI_P[0-9]{1,6}_[A-Z0-9_]{1,80}_STABILITY_REPORT_S[0-9]{2}_V[0-9]{2})\.pdf$/;
+const QC_REPORT_SERVER_FILENAME_RE = /^(?:EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V[0-9]{2}|EAUSHADHI_P[0-9]{1,6}_[A-Z0-9_]{1,80}_STABILITY_REPORT(?:_S[0-9]{2}_V[0-9]{2})?)\.pdf$/;
 const QC_PREP_OTHER_TEXT_RE = /^[a-zA-Z0-9()-_ .]*$/;
 const QC_PREP_BATCH_TEXT_RE = /^[A-Za-z0-9./_-]+(,[A-Za-z0-9./_-]+)*$/;
 const QC_PREP_REASON_LABELS = {
@@ -9449,6 +9483,7 @@ function selectWorkflowTab(next, { focusTab = false } = {}) {
   if (toActions) next = "details";
   state.tab = next;
   renderActiveTab();
+  syncProductLock();
   if (toActions) $("tab-actions")?.scrollIntoView?.({ block: "start" });
   if (focusTab) {
     $("workspaceTabs")?.querySelector(`[data-tab="${next}"]`)?.focus();
@@ -9771,6 +9806,8 @@ async function openProduct(productId, returnFocus = null) {
     state.worklistRow = (state.worklist || []).find((row) => Number(row.product_id) === Number(productId)) || null;
     state.queueRow = findQueueRow(state.queue, productId);
     state.tab = "overview";
+    await loadPortalStatus(productId);
+    if (gen !== state.loadGen) return;
     state.preservedAfterStale = false;
     state.promoteNotes = "";
     state.promoteNotesOrigin = "unset";
@@ -9814,6 +9851,8 @@ async function reloadSelected({
   if (gen !== state.loadGen) return;
   applyStageReviewResult(stageReview);
   await refreshQueue({ silent: true });
+  await loadPortalStatus(state.selectedProductId);
+  if (gen !== state.loadGen) return;
   applyWorkspacePayload(payload, { preserveDrafts });
   applyPromoteNotesIfNeeded();
   applyVerifyNotesIfNeeded();
@@ -10241,7 +10280,7 @@ function autosavePortalText() {
   return onReviewRow(async () => {
     if (productId !== state.selectedProductId || !canWrite()) return;
     // once portal entry has begun, a correction is made only by approving it
-    if (normalizeEntryStatus(state.queueRow?.entry_status) !== "NOT_STARTED") return;
+    if (normalizeEntryStatus(editingEntryStatus()) !== "NOT_STARTED") return;
     syncPortalTextDraftFromForm();
     const draft = state.portalTextDraft;
     const details = state.detailsDraft;
@@ -11003,12 +11042,28 @@ async function submitPostEntryReconcile() {
   });
 }
 
+/** Icon and words on wide screens, the icon alone on narrow ones (the words stay for screen readers). */
+function setReopenButtons(confirmLabel) {
+  const icon = (d) => `<svg class="ea-doc-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="${d}"/></svg>`;
+  $("reopenCancel").innerHTML = `${icon("M18 6 6 18M6 6l12 12")}<span class="ea-doc-btn-label">Cancel</span>`;
+  $("reopenConfirm").innerHTML = `${icon("M20 6 9 17l-5-5")}<span class="ea-doc-btn-label">${escapeHtml(confirmLabel)}</span>`;
+}
+
 function renderReopenBody() {
   const host = $("reopenBody");
   if (!host) return;
+  const portal = PORTAL_ACTIONS[state.reopen.kind];
+  if (portal) {
+    $("reopenTitle").textContent = portal.title;
+    setReopenButtons(portal.label);
+    host.innerHTML = portalDialogHtml(state.reopen.kind, state.reopen, new Date().toLocaleDateString("en-CA"), { onPortal: currentPortalStage() !== "open" });
+    syncReopenConfirm();
+    applyPermissionUi();
+    return;
+  }
   const copy = reopenCopy(state.reopen.kind);
   $("reopenTitle").textContent = copy.title;
-  $("reopenConfirm").textContent = copy.confirm;
+  setReopenButtons(copy.confirm);
   host.innerHTML = `
     <p class="muted-note">${escapeHtml(copy.body)}</p>
     <div class="form-field">
@@ -11019,7 +11074,7 @@ function renderReopenBody() {
       <label for="fldReopenWord">Type ${REOPEN_CONFIRM_WORD} to confirm</label>
       <input id="fldReopenWord" class="sasv-control" type="text" autocomplete="off" spellcheck="false" data-edit-action="true" value="${escapeHtml(state.reopen.word || "")}">
     </div>
-    <p class="muted-note">The person who approved it cannot reopen it.</p>`;
+    <p class="muted-note">The person who approved it cannot reopen it.${currentPortalStage() === "verified" ? " This product is on the portal, so reopening marks it Portal needs update." : ""}</p>`;
   const btn = $("reopenConfirm");
   const ok = reopenReady();
   if (btn) {
@@ -11029,7 +11084,37 @@ function renderReopenBody() {
   applyPermissionUi();
 }
 
+function syncReopenConfirm() {
+  const btn = $("reopenConfirm");
+  if (!btn) return;
+  const ok = reopenReady();
+  btn.disabled = !ok || !canWrite() || state.busy;
+  btn.dataset.forceDisabled = ok ? "false" : "true";
+}
+
+function openPortalAction(kind, trigger) {
+  if (!PORTAL_ACTIONS[kind] || !canWrite()) return;
+  state.reopen = { open: true, kind, lineId: null, reason: (currentPortalStage() === "open" && PORTAL_ACTIONS[kind].prefillOpen) || PORTAL_ACTIONS[kind].prefill || "", word: "", date: new Date().toLocaleDateString("en-CA"), trigger };
+  $("reopenBackdrop").hidden = false;
+  renderReopenBody();
+  $("reopenDialog")?.focus();
+}
+
+async function submitPortalAction() {
+  const kind = state.reopen.kind;
+  if (!portalActionReady(kind, state.reopen)) return;
+  const args = portalActionArgs(kind, { productId: state.selectedProductId, rowVersion: state.portalStatus?.row_version, draft: state.reopen });
+  await runMutation(async () => {
+    await recordPortalAction(PORTAL_ACTIONS[kind].rpc, args);
+    closeReopen();
+    showToast(PORTAL_ACTIONS[kind].done, "success");
+    programme?.onLegacyWrite({ productId: state.selectedProductId });
+    await reloadSelected();
+  });
+}
+
 function reopenReady() {
+  if (PORTAL_ACTIONS[state.reopen.kind]) return portalActionReady(state.reopen.kind, state.reopen);
   return safeText(state.reopen.reason).length >= 10 && state.reopen.word === REOPEN_CONFIRM_WORD;
 }
 
@@ -11064,6 +11149,7 @@ function openReopen(kind, trigger, lineId = null) {
 }
 
 async function submitReopen() {
+  if (PORTAL_ACTIONS[state.reopen.kind]) return submitPortalAction();
   const reason = safeText(state.reopen.reason);
   if (!reopenReady()) return;
   const confirmWord = state.reopen.word;
@@ -11518,10 +11604,17 @@ const qcRegisterApi = createQcRegisterApi({
 });
 const qcRegisterUi = createQcRegisterUi({
   api: qcRegisterApi,
+  onOpenReport: openEvidenceFile,
   host: () => $("tab-qc"),
   canWrite: () => canWrite(),
   toast: (message, kind) => showToast(message, kind),
-  onChanged: () => { state.docLoadedFor = null; },
+  onChanged: () => {
+    state.docLoadedFor = null;
+    // reopening or approving a study can change where the product stands
+    void loadPortalStatus(state.selectedProductId).then(() => { syncProductLock(); programme?.paintWorkspace(); });
+    // these writes do not go through the review calls, so the Overview has to be told to read the product again
+    programme?.onLegacyWrite({ productId: state.selectedProductId });
+  },
   onLoaded: () => programme?.paintWorkspace(),
   onOpenDocuments: () => selectWorkflowTab("evidence", { focusTab: true }),
   confirmDiscard: () => openQcConfirm({ title: "Unsaved study changes", message: "You have unsaved changes to this study. Discard them?", okLabel: "Discard changes", cancelLabel: "Keep editing", returnFocus: "qcRegister", idPrefix: "qcDiscardConfirm" }),
@@ -11536,11 +11629,34 @@ const stabilityReportUi = createStabilityReportUi({
   run: (fn) => runMutation(fn),
   onChanged: async (productId) => {
     state.docLoadedFor = null;
+    programme?.onLegacyWrite({ productId });
     if (qcRegisterUi.state.productId === productId) void qcRegisterUi.reload();
     await reloadSelected();
   },
   onOpenQcRegister: () => selectWorkflowTab("qc", { focusTab: true }),
+  fileSize: evidenceFileSize,
+  // a report belongs to a study: when there is none yet, save the same starting study the QC Register would open with
+  startStudy: async (productId) => {
+    const data = await qcRegisterApi.load(productId);
+    if (!data.preparations.length) {
+      const draft = newStudyDraft(data.options, data.state?.product_class);
+      await qcRegisterApi.save({ productId, preparationId: null, sourceKey: sourceKeyFor(productId, []), rowVersion: 0, payload: payloadFromDraft(draft, data.options) });
+    }
+    const probe = await qcRegisterApi.docs.probeDocumentMode(productId);
+    return probe.state;
+  },
+  openFile: openEvidenceFile,
 });
+
+async function openEvidenceFile(path) {
+  try {
+    const url = await signedApprovedProductCopyUrl(path, 60);
+    if (!url) throw new Error("Could not open the report.");
+    window.open(url, "_blank", "noopener");
+  } catch (err) {
+    toastError(err);
+  }
+}
 
 function pendingCopyCardHtml() {
   const failed = state.docMode === "unavailable";
@@ -11549,6 +11665,8 @@ function pendingCopyCardHtml() {
       <p class="ea-copy-sub muted-note" aria-live="polite">${escapeHtml(failed ? (state.docNotice || "The document status could not be loaded. Reload the page.") : "Checking the document status\u2026")}</p>
     </div>`;
 }
+
+const APPROVED_COPY_INFO = "The approved copy the portal asks for on Product Details. PDF, 2 MB or smaller. The app gives the file its official name, so a file with any name can be chosen.";
 
 function canonicalCopyCardHtml({ copy, pick, desc, copyChip, canUpload, hasCopy }) {
   const maxMb = Math.floor((Number(state.docState?.limits?.max_bytes) || 2097152) / 1048576);
@@ -11562,22 +11680,23 @@ function canonicalCopyCardHtml({ copy, pick, desc, copyChip, canUpload, hasCopy 
     : "";
   let actions;
   if (pick?.file) {
-    actions = `<button type="button" class="icon-btn with-label primary ea-btn ea-btn--primary" id="btnUploadCopy" data-edit-action="true"${canUpload ? "" : ` data-force-disabled="true"`}>Upload copy</button>
-        <button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnCancelCopy">Cancel</button>`;
+    actions = docButton("btnUploadCopy", "Upload copy", "upload", { primary: true, attrs: ` data-edit-action="true"${canUpload ? "" : ` data-force-disabled="true"`}` })
+      + docButton("btnCancelCopy", "Cancel", "cancel");
   } else {
-    const checkBtn = desc.canVerify ? `<button type="button" class="icon-btn with-label primary ea-btn ea-btn--primary" id="btnCheckCopy" data-edit-action="true">Check file</button>` : "";
-    const openBtn = hasCopy ? `<button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnOpenCopy">Open copy</button>` : "";
-    const chooseLabel = hasCopy ? "Replace copy" : "Choose file";
-    const chooseBtn = `<button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnChooseCopy" data-edit-action="true"${desc.canUpload ? "" : ` data-force-disabled="true"`}>${chooseLabel}</button>`;
+    const checkBtn = desc.canVerify ? docButton("btnCheckCopy", "Check file", "check", { primary: true, attrs: ` data-edit-action="true"` }) : "";
+    const openBtn = hasCopy ? docButton("btnOpenCopy", "Open copy", "open") : "";
+    const chooseBtn = docButton("btnChooseCopy", hasCopy ? "Replace copy" : "Choose file", hasCopy ? "replace" : "choose", { attrs: ` data-edit-action="true"${desc.canUpload ? "" : ` data-force-disabled="true"`}` });
     actions = `${checkBtn}${openBtn}${chooseBtn}`;
   }
+  // a finished file needs no sentence: the chip already says so
+  const detail = desc.tone === "success" ? "" : `<p class="ea-copy-sub muted-note">${escapeHtml(desc.detail)}</p>`;
   return `<div class="section-card ea-copy-card">
       <div class="ea-copy-head">
-        <div class="ea-copy-title-group"><h3 class="section-title">Approved Product Copy</h3>${copyChip}</div>
+        <div class="ea-copy-title-group"><h3 class="section-title">Approved product copy</h3>${docInfo("Approved product copy", APPROVED_COPY_INFO)}${copyChip}</div>
         <div class="ea-copy-actions">${actions}</div>
       </div>
-      <p class="ea-copy-sub muted-note">${escapeHtml(sub)}</p>
-      <p class="ea-copy-sub muted-note">${escapeHtml(desc.detail)}</p>
+      <p class="ea-copy-sub muted-note ea-doc-file">${escapeHtml(sub)}</p>
+      ${detail}
       ${frozenNote}
       ${pick?.error ? `<p class="ea-copy-sub muted-note ea-autosave is-failed" aria-live="polite">${escapeHtml(pick.error)}</p>` : ""}
       ${state.docNotice ? `<p class="ea-copy-sub muted-note" aria-live="polite">${escapeHtml(state.docNotice)}</p>` : ""}
@@ -11605,6 +11724,7 @@ async function loadDocumentState(productId, request) {
   } finally {
     if (request === state.docRequest) state.docLoading = false;
     if (state.selectedProductId === productId && state.tab === "evidence") renderEvidence();
+    else if (state.selectedProductId === productId) programme?.paintWorkspace();
   }
 }
 
@@ -11626,6 +11746,7 @@ async function uploadCanonicalCopy() {
     if (result.ok) state.copyPick = null;
     showToast(result.message || "Done.", result.ok ? "success" : "error");
     state.docLoadedFor = null;
+    programme?.onLegacyWrite({ productId });
     await reloadSelected();
   });
 }
@@ -11639,6 +11760,7 @@ async function checkCanonicalCopy() {
     state.docNotice = result.message || "";
     showToast(result.message || "Done.", result.ok && result.verified ? "success" : "error");
     state.docLoadedFor = null;
+    programme?.onLegacyWrite({ productId });
     await reloadSelected();
   });
 }
@@ -12735,12 +12857,17 @@ function wireEvents() {
   $("reopenClose")?.addEventListener("click", closeReopen);
   $("reopenCancel")?.addEventListener("click", closeReopen);
   $("reopenConfirm")?.addEventListener("click", submitReopen);
+  $("eapLockBanner")?.addEventListener("click", (event) => {
+    const action = event.target.closest("[data-portal-action]");
+    if (action) openPortalAction(action.dataset.portalAction, action);
+  });
   $("reopenBackdrop")?.addEventListener("click", (event) => {
     if (event.target.id === "reopenBackdrop") closeReopen();
   });
   $("reopenBody")?.addEventListener("input", (event) => {
     if (event.target.id === "fldReopenReason") state.reopen.reason = event.target.value || "";
     else if (event.target.id === "fldReopenWord") state.reopen.word = event.target.value || "";
+    else if (event.target.id === "fldPortalDate") state.reopen.date = event.target.value || "";
     else return;
     const btn = $("reopenConfirm");
     const ok = reopenReady();
@@ -12958,6 +13085,11 @@ function programmeHost() {
     getDetailsCards: () => detailsCardStates(),
     getCompositionCards: () => compositionCardStates(),
     getQcCards: () => qcRegisterUi.cardStates(Number(state.selectedProductId)),
+    getChanges: () => (productReopened() ? { ...state.portalStatus.reopen.changed, qc_was_approved: state.portalStatus.reopen.approved_before?.qc === true } : null),
+    getCopyState: () => {
+      queueDocumentStateLoad(); // the Overview shows the copy's standing too, so it needs the same reading as the Documents tab
+      return Number(state.docState?.product_id) === Number(state.selectedProductId) ? describeApprovedCopy(state.docState) : null;
+    },
     getLicensedClassification: () => licensedClassificationText(),
     toast: (message, tone) => showToast(message, tone || "info", 4200),
   };

@@ -4,7 +4,7 @@
  * Nothing is written just by opening the tab. Every action is a button with data-qcr="<action>"; the server decides readiness,
  * permission, locking and reopening.
  */
-import { TONE_CLASS } from "./eaushadhi-documents.js";
+import { reportStoragePath, TONE_CLASS } from "./eaushadhi-documents.js";
 import {
   NA_CODE, DATE_BASIS, FACT_KEYS, FACT_LABELS, ACCELERATED_MONTHS, CROSS_SECTIONAL_TEXT, protocolCode, protocolChoices, draftFromPayload, payloadFromDraft,
   hasStudyEvidence, switchImpact, describeStudy, sourceKeyFor, emptyFactEvidence, factEvidenceProblem, withReportBinding, withStudyDefaults, newStudyDraft, qcCardStates, missingForApproval, reportNeedsBinding, qcMessage, isStale,
@@ -18,7 +18,20 @@ const CROSS_LABEL = "Cross Sectional Approach (API Vol VIII)";
 const REOPEN_REASON = "Reopened to correct the approved QC Register study.";
 const AUTOSAVE_MS = 900;
 
-export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () => {}, confirmDiscard = async () => true, onOpenDocuments = () => {}, onLoaded = () => {} }) {
+const svg = (body) => `<svg class="ea-doc-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`;
+const ICONS = {
+  view: svg('<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>'),
+  documents: svg('<path d="M5 12h14M13 6l6 6-6 6"/>'),
+  save: svg('<path d="M5 3h11l3 3v15H5zM8 3v5h7V3M8 21v-7h8v7"/>'),
+  approve: svg('<polyline points="20 6 9 17 4 12"/>'),
+  reopen: svg('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/>'),
+  cancel: svg('<path d="M18 6 6 18M6 6l12 12"/>'),
+};
+/** Icon and words on wide screens; the icon alone on narrow ones, the words kept for screen readers. */
+const qcrButton = (action, label, icon, { primary = false, attrs = "", hint = true } = {}) =>
+  `<button type="button" class="icon-btn with-label ea-doc-btn ${primary ? "primary ea-btn ea-btn--primary" : "ea-btn ea-btn--secondary"}" data-qcr="${action}"${hint ? ` title="${esc(label)}"` : ""}${attrs}>${ICONS[icon]}<span class="ea-doc-btn-label">${esc(label)}</span></button>`;
+
+export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () => {}, confirmDiscard = async () => true, onOpenDocuments = () => {}, onOpenReport = null, onLoaded = () => {} }) {
   const S = { notYet: false, productId: null, loading: false, error: "", data: null, selected: null, draft: {}, ack: false, verifyOpen: false, facts: emptyFactEvidence(),
     attest: false, reopenOpen: false, reopenReason: REOPEN_REASON, reopenWord: "", busy: false, notice: "", dirty: false, token: 0, labsFailed: false, labsBusy: false,
     saveState: "", edits: 0 };
@@ -133,7 +146,15 @@ export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () 
 
   const actions = {
     save: () => guarded(async () => (await writeStudy()) ? { ok: true } : { ok: false }, { success: "Study saved." }),
-    "verify-open": () => { S.verifyOpen = true; paint(); },
+    "verify-open": () => {
+      S.verifyOpen = true; S.attest = false;
+      S.facts = emptyFactEvidence({ crossSectional: code() === "OTHER" && S.draft.other_testing_protocol_text === CROSS_SECTIONAL_TEXT });
+      paint();
+    },
+    "open-report": () => {
+      const path = reportStoragePath(S.productId, S.selected, study()?.latest_report);
+      if (path) void onOpenReport?.(path);
+    },
     "verify-cancel": () => { S.verifyOpen = false; paint(); },
     verify: () => guarded(async () => {
       const na = code() === NA_CODE;
@@ -178,19 +199,34 @@ export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () 
     return chip(d.status.tone, d.status.label === "Verified" ? "Approved" : d.status.label);
   }
 
+  /** The value the approver is confirming, as a person reads it. */
+  function factValue(key) {
+    const d = S.draft;
+    const day = (v) => String(v || "").replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$3-$2-$1");
+    if (key === "testing_protocol") return code() === "OTHER" ? d.other_testing_protocol_text : options().find((o) => String(o.term_id) === String(d.testing_protocol_term_id))?.label;
+    if (key === "batches") return String(d.batches || "").split(",").filter(Boolean).join(", ");
+    if (key === "shelf_life_months") return d.shelf_life_months ? `${d.shelf_life_months} months` : "";
+    return day(d[key]);
+  }
+
+  function factRow(k) {
+    const f = S.facts[k];
+    const label = FACT_LABELS[k];
+    return `<li class="qcr-fact"><span class="qcr-fact-name">${esc(label)}</span><span class="qcr-fact-value">${esc(factValue(k) || "\u2014")}</span>
+      <label class="qcr-fact-src"><input type="checkbox" data-qcr-fact="${k}" data-prop="supported_by_report"${f.supported_by_report ? " checked" : ""}> In the report</label>
+      ${f.supported_by_report ? "" : `<input class="sasv-control qcr-fact-note" data-qcr-fact="${k}" data-prop="evidence_note" aria-label="${esc(label)}: where it comes from" placeholder="Where it comes from" value="${esc(f.evidence_note)}">`}</li>`;
+  }
+
   function verifyPanel(na) {
     if (!S.verifyOpen) return "";
-    return `<div class="qcr-panel"><h4 class="section-title">Approve this study</h4>
+    return `<dialog class="qcr-approve" data-qcr-dialog aria-labelledby="qcrApproveTitle"><h4 class="qcr-approve-title" id="qcrApproveTitle">Approve this study</h4>
       ${na ? `<p class="muted-note">Confirms that 'Not applicable' is correct for this Classical product.</p>`
-        : `<p class="muted-note">For each fact, give the page of the report that supports it, or say why it is not in the report.</p>${FACT_KEYS.map((k) => {
-          const f = S.facts[k];
-          return `<div class="qcr-fact"><strong>${esc(FACT_LABELS[k])}</strong>
-            <label><input type="checkbox" data-qcr-fact="${k}" data-prop="supported_by_report"${f.supported_by_report ? " checked" : ""}> Supported by the report</label>
-            <input class="sasv-control" data-qcr-fact="${k}" data-prop="${f.supported_by_report ? "source_reference" : "evidence_note"}" placeholder="${f.supported_by_report ? "Page or section" : "Why it is not in the report"}" value="${esc(f.supported_by_report ? f.source_reference : f.evidence_note)}"></div>`; }).join("")}`}
-      <label><input type="checkbox" data-qcr-attest${S.attest ? " checked" : ""}> I have checked these details against the source document.</label>
-      <div class="action-row"><button type="button" class="icon-btn with-label primary ea-btn ea-btn--primary" data-qcr="verify" data-edit-action="true"${S.attest && (na || !factEvidenceProblem(S.facts)) && writable() ? "" : " disabled"}>Approve study</button>
-      <button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" data-qcr="verify-cancel">Cancel</button></div>
-      ${!na && S.attest && factEvidenceProblem(S.facts) ? `<p class="muted-note">${esc(factEvidenceProblem(S.facts))}</p>` : ""}</div>`;
+        : `<ul class="qcr-facts">${FACT_KEYS.map(factRow).join("")}</ul>`}
+      <label class="qcr-attest"><input type="checkbox" data-qcr-attest${S.attest ? " checked" : ""}> I have checked these ${na ? "details" : "against the stability report"}.</label>
+      ${!na && S.attest && factEvidenceProblem(S.facts) ? `<p class="muted-note">${esc(factEvidenceProblem(S.facts))}</p>` : ""}
+      ${S.notice ? `<p class="muted-note" role="alert">${esc(S.notice)}</p>` : ""}
+      <div class="qcr-approve-actions">${qcrButton("verify-cancel", "Cancel", "cancel", { hint: false })}
+      ${qcrButton("verify", "Approve study", "approve", { primary: true, hint: false, attrs: ` data-edit-action="true"${S.attest && (na || !factEvidenceProblem(S.facts)) && writable() ? "" : " disabled"}` })}</div></dialog>`;
   }
 
   function reopenPanel() {
@@ -231,11 +267,11 @@ export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () 
     const c = code();
     const gaps = missing();
     const bind = needsBinding();
-    const button = (action, label, primary, enabled) => `<button type="button" class="icon-btn with-label ${primary ? "primary ea-btn ea-btn--primary" : "ea-btn ea-btn--secondary"}" data-qcr="${action}" data-edit-action="true"${enabled ? "" : " disabled"}>${label}</button>`;
+    const button = (action, label, icon, primary, enabled) => qcrButton(action, label, icon, { primary, attrs: ` data-edit-action="true"${enabled ? "" : " disabled"}` });
     const buttons = frozen() ? "" : [
-      isNew || (bind && !verified()) ? button("save", "Save study", true, writable() && Boolean(c)) : "",
-      !isNew && !verified() ? button("verify-open", "Approve", !bind, canApprove()) : "",
-      !isNew && verified() ? button("reopen-open", "Reopen", false, writable()) : "",
+      isNew || (bind && !verified()) ? button("save", "Save study", "save", true, writable() && Boolean(c)) : "",
+      !isNew && !verified() ? button("verify-open", "Approve", "approve", !bind, canApprove()) : "",
+      !isNew && verified() ? button("reopen-open", "Reopen", "reopen", false, writable()) : "",
     ].join("");
     const info = verified() ? "Approved and locked. To change it, a different approver reopens it."
       : "Save study saves all the cards, and you can save before everything is filled in. After that, changes save by themselves. A different person from the one who saved the study approves it.";
@@ -282,7 +318,7 @@ export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () 
       card("Evidence notes", `<div class="qcr-notes">${notes("Notes on the dates", "date_evidence_note", applies)}${notes("Notes on the report date", "report_date_evidence_note", applies)}${notes("Other notes on the report", "report_evidence_note", applies)}</div>`),
       // The report is collected ONCE, in the Documents tab. This register only shows what the server says about it and points there.
       card("Stability report", `<div class="qcr-report-row" data-testid="qcr-report-reference"><p class="muted-note">${esc(report)}</p>
-          ${c === NA_CODE ? "" : `<button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" data-qcr="open-documents">Open Documents</button>`}</div>`,
+          ${c === NA_CODE ? "" : onOpenReport && study()?.latest_report?.expected_file_name ? qcrButton("open-report", "View report", "view") : qcrButton("open-documents", "Open Documents", "documents")}</div>`,
         c === NA_CODE ? "A Not applicable study needs no report." : "The report file is added and checked in the Documents tab."),
     ].join("");
   }
@@ -296,7 +332,16 @@ export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () 
     // an autosave redraws the cards; keep the person's place
     const active = typeof document !== "undefined" ? document.activeElement : null;
     const keep = active && el.contains(active) && active.dataset?.qcrField ? { field: active.dataset.qcrField, value: active.value, at: active.selectionStart } : null;
+    const ticked = active && el.contains(active) && active.type === "checkbox" ? (active.dataset.qcrFact ? `[data-qcr-fact="${active.dataset.qcrFact}"]` : "") : "";
     el.innerHTML = protocolCard() + cards() + studyBar();
+    const dialog = el.querySelector?.("[data-qcr-dialog]");
+    if (dialog?.showModal) {
+      dialog.showModal();
+      // Escape closes this pop-up only, not the product window behind it
+      dialog.addEventListener("keydown", (e) => { if (e.key === "Escape") e.stopPropagation(); });
+      dialog.addEventListener("cancel", (e) => { e.preventDefault(); actions["verify-cancel"](); });
+      if (ticked) dialog.querySelector(ticked)?.focus({ preventScroll: true });
+    }
     if (keep) {
       const next = [...el.querySelectorAll(`[data-qcr-field="${keep.field}"]`)].find((n) => n.type !== "radio" || n.value === keep.value);
       if (next && !next.disabled) { next.focus({ preventScroll: true }); if (keep.at != null) { try { next.setSelectionRange(keep.at, keep.at); } catch { /* not a text field */ } } }

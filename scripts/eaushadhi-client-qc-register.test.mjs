@@ -70,7 +70,13 @@ test("source keys are unique per study and the first study keeps the established
 });
 
 test("fact evidence rules mirror the server's and say which fact is missing", () => {
+  // the form starts filled in: the approver reads and ticks
+  assert.equal(factEvidenceProblem(emptyFactEvidence()), "");
+  const cross = emptyFactEvidence({ crossSectional: true });
+  assert.equal(cross.study_start_date.supported_by_report, false);
+  assert.equal(factEvidenceProblem(cross), "");
   const f = emptyFactEvidence();
+  f.study_start_date.source_reference = "";
   assert.match(factEvidenceProblem(f), /Study start date needs a page reference/);
   for (const k of Object.keys(f)) f[k] = { supported_by_report: true, source_reference: "page 3" };
   assert.equal(factEvidenceProblem(f), "");

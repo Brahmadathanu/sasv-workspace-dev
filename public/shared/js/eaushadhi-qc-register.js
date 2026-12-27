@@ -250,8 +250,14 @@ export function sourceKeyFor(productId, preparations) {
   return `manual-qc:${productId}:study-${n}`;
 }
 
-export function emptyFactEvidence() {
-  return Object.fromEntries(FACT_KEYS.map((k) => [k, { supported_by_report: true, source_reference: "", evidence_note: "" }]));
+export const REPORT_REFERENCE = "Stability report";
+export const START_DATE_NOTE = "Oldest batch's manufacturing month.";
+
+/** What the approval form starts with, so the approver only reads and ticks. A cross-sectional study's start date is not printed in the report. */
+export function emptyFactEvidence({ crossSectional = false } = {}) {
+  return Object.fromEntries(FACT_KEYS.map((k) => [k, crossSectional && k === "study_start_date"
+    ? { supported_by_report: false, source_reference: REPORT_REFERENCE, evidence_note: START_DATE_NOTE }
+    : { supported_by_report: true, source_reference: REPORT_REFERENCE, evidence_note: "" }]));
 }
 
 export function factEvidenceProblem(facts) {

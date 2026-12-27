@@ -57,14 +57,14 @@ try {
     ok(/Uploaded and checked/.test(await docsText()), `${name}: replacement is uploaded and checked in one step`);
     // pause: no action in either tab
     await page.check("#fxPause"); await page.waitForFunction(() => /paused for a few minutes/.test(document.getElementById("panelDocs").textContent));
-    ok(await page.locator("#stabilityReportHost button:not([disabled])").count() === 0, `${name}: cutover pause removes every Documents action`);
+    ok(await page.locator("#stabilityReportHost button:not([disabled]):not(.eap-info-btn)").count() === 0, `${name}: cutover pause removes every Documents action`);
     await goQc(); await page.waitForFunction(() => /paused for a few minutes/.test(document.getElementById("tab-qc").textContent));
     ok(await page.locator("[data-qcr=save], [data-qcr=verify-open], [data-qcr=reopen-open], [data-qcr=check-report]").count() === 0, `${name}: cutover pause removes every register action`);
     if (shots) await page.screenshot({ path: path.join(shots, `fixture-preview-pause-${name}.png`), fullPage: true });
     await page.uncheck("#fxPause");
     // read-only viewer
     await page.selectOption("#fxRole", "read"); await goDocs(); await pick(903);
-    ok(await page.locator("#stabilityReportHost button:not([disabled])").filter({ hasNotText: /Open/ }).count() === 0, `${name}: a read-only viewer can change nothing`);
+    ok(await page.locator("#stabilityReportHost button:not([disabled]):not(.eap-info-btn)").filter({ hasNotText: /Open/ }).count() === 0, `${name}: a read-only viewer can change nothing`);
     await page.selectOption("#fxRole", "edit");
     // the complete workflow on an empty Proprietary product: study first, then the report, in either tab
     await pick(905);

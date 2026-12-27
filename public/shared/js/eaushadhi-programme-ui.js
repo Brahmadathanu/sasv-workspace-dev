@@ -20,10 +20,12 @@ import { announce, badge, pill, esc, layerDepth, openDialog, pushLayer, removeLa
 import * as W from "./eaushadhi-programme-workspace.js";
 import { emptyWorklistStatus, readServerStatusMap, rowAuthority, rowNote } from "./eaushadhi-programme-worklist.js";
 import { onReviewWrite } from "./eaushadhi-review-api.js";
+import { createDocumentRegisterUi } from "./eaushadhi-documents-register.js";
 
 export const NAV_ITEMS = Object.freeze([
   { id: "overview", label: "Overview", icon: "chart", kind: "programme" },
   { id: "products", label: "Licensed Products", icon: "package", kind: "programme" },
+  { id: "documents", label: "Documents", icon: "document", kind: "programme" },
   { id: "terminology", label: "Terminology", icon: "layers", kind: "terminology" },
   { id: "portal", label: "Portal Worklist", icon: "factory", kind: "worklist", parent: "products" },
   { id: "outstanding", label: "Outstanding Requirements", short: "Outstanding", icon: "alert-triangle", kind: "programme", parent: "products", tab: "By requirement" },
@@ -52,6 +54,7 @@ function makeApi() {
 export function createProgrammeUi(host) {
   const $ = (id) => document.getElementById(id);
   const api = host.api || makeApi();
+  const documentRegister = createDocumentRegisterUi({ rpc: (name) => supabase.rpc(name) });
   const summaryRunner = createLatestRunner();
   const listRunner = createLatestRunner();
   const readinessRunner = createLatestRunner();
@@ -250,6 +253,7 @@ export function createProgrammeUi(host) {
     else if (S.view === "products") renderListShell();
     else if (S.view === "outstanding") renderOutstandingShell();
     else if (S.view === "activity") renderActivityShell();
+    else if (S.view === "documents") void documentRegister.mount(host_);
     if (focus) {
       const h = host_.querySelector("h2");
       if (h) {
@@ -702,7 +706,7 @@ export function createProgrammeUi(host) {
   async function openProductFromUi(productId, { tab = null, trigger = null } = {}) {
     const wrap = $("eapListScroll");
     S.origin = { view: S.view, scroll: wrap ? wrap.scrollTop : 0, focusId: productId, loaded: S.list.data?.items?.length || 0 };
-    host.setBackLabel?.(S.view === "outstanding" ? "Back to requirements" : "Back to licensed products");
+    host.setBackLabel?.(S.view === "outstanding" ? "Back to requirements" : S.view === "documents" ? "Back to documents" : "Back to licensed products");
     await host.openProduct(productId, trigger);
     if (!host.isProductMode?.() || Number(host.selectedProductId?.()) !== Number(productId)) {
       S.origin = null;
@@ -930,6 +934,7 @@ export function createProgrammeUi(host) {
           if (S.view === "review" && S.reviewLane === "stale") jobs.push(loadStaleLane());
           else if (want.has("inventory")) jobs.push(loadList());
         } else if (S.view === "activity") jobs.push(loadActivity());
+        else if (S.view === "documents") jobs.push(documentRegister.refresh());
       } else if (surface === "queue" && want.has("worklist")) {
         jobs.push(loadWorklistStatus());
       }
@@ -1003,12 +1008,7 @@ export function createProgrammeUi(host) {
       stat.setAttribute("aria-busy", status === "loading" ? "true" : "false");
       if (status === "loading" && !data) stat.innerHTML = loadingHtml("Loading the server status\u2026");
       else if (!data) stat.innerHTML = error ? errorBlockHtml(error, "retry-workspace") : "";
-      else stat.innerHTML = `${error ? `<p class="eap-inline-msg eap-inline-msg--warning" role="status">The latest read failed. What is shown below is from ${esc(M.formatIst(data.asOf))} and may be out of date. Actions that depend on it are switched off until it is refreshed.</p>` : ""}${error ? errorBlockHtml(error, "retry-workspace") : ""}${W.statusSummaryHtml(data, { ...tools })}${W.boardHtml(data, { ...tools, detailsCards: host.getDetailsCards?.() || null, compositionCards: host.getCompositionCards?.() || null, qcCards: host.getQcCards?.() || null })}`;
-    }
-    const docs = $("eapWsDocs");
-    if (docs) {
-      if (!data) docs.innerHTML = status === "loading" ? loadingHtml("Loading documents\u2026") : error ? errorBlockHtml(error, "retry-workspace") : "";
-      else docs.innerHTML = W.documentsHtml(data);
+      else stat.innerHTML = `${error ? `<p class="eap-inline-msg eap-inline-msg--warning" role="status">The latest read failed. What is shown below is from ${esc(M.formatIst(data.asOf))} and may be out of date. Actions that depend on it are switched off until it is refreshed.</p>` : ""}${error ? errorBlockHtml(error, "retry-workspace") : ""}${W.statusSummaryHtml(data, { ...tools, changes: host.getChanges?.() || null })}${W.boardHtml(data, { ...tools, detailsCards: host.getDetailsCards?.() || null, compositionCards: host.getCompositionCards?.() || null, qcCards: host.getQcCards?.() || null, changes: host.getChanges?.() || null, copyState: host.getCopyState?.() || null })}`;
     }
     const hist = $("tab-history");
     if (hist && !hist.hidden) {
@@ -1380,6 +1380,7 @@ export function createProgrammeUi(host) {
     S.list.status = "idle";
     S.list.more = "idle";
     S.activity = { status: "idle", data: null, error: null };
+    documentRegister.reset();
     S.staleLane = { status: "idle", error: null };
     S.serverStatus.clear();
     S.wl = emptyWorklistStatus();

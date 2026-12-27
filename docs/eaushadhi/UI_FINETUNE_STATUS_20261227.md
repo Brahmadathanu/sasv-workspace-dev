@@ -42,3 +42,13 @@ The owner is not a developer: explain in plain words, show a mock-up or sample b
 - QC Register has a whole-study bar (Save study, Approve, Reopen) and lists what is missing before approval. Saving needs nothing filled in.
 - Product 262: portal entry has started, so its study cannot be reopened until that is reconciled.
 - QC Register database records: `20261227045947_eaushadhi_approved_lock_and_reopen.sql`, `20261227045951_eaushadhi_qc_laboratory_new_udaya.sql` (applied 2026-12-27); local lock tests in `supabase/tests/eaushadhi/approved_lock_reopen_*.sql` (run the stub, then the migration, then the test, on a throwaway Postgres).
+
+## Documents round, 27 December 2026
+
+- Documents tab: two cards (approved product copy, stability report); a report can be uploaded before a study exists (upload saves the starting study). New Documents list in the left rail: built, not yet reviewed across its functions.
+- Reopening is at product level from Overview (Reopen product, Finish changes). Portal Submit and Refer Back are recorded with a confirmation.
+- QC approval is a pop-up showing the values, with one tick per fact.
+- New file names carry no version or study number. Files stored earlier keep their names.
+- Database changes applied with the owner's approval: `20261227073023`, `20261227092211`, `20261227103238`, `20261227113233`, `20261227130606`, `20261227135612`.
+- Open: one shared copy per classical heading; removal of a replaced file from storage; storage rules for that; the desktop app must accept the new names in its next release (deferred).
+- Portal QC Register edit form adds one day to the three dates on load: retype them before pressing Update.

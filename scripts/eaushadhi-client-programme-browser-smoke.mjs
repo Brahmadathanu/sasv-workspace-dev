@@ -251,7 +251,18 @@ async function workspaceAndDocuments() {
     // the one place the report is collected: the Documents tab's own card, drawn from the server's document state
     await h.page.waitForSelector('[data-testid="stability-card"][data-mode="canonical"]');
     check((await h.page.getAttribute('[data-testid="stability-card"]', "data-state")) === "NO_STUDY" && /QC Register/.test(await h.page.innerText('[data-testid="stability-card"]')), "Proprietary without a study: the Documents tab says a study is needed first");
-    check((await h.page.locator('[data-testid="stability-card"] input[type=file]').count()) === 1 && (await h.page.locator('[data-testid="stability-card"] #btnChooseReport').count()) === 0, "no report can be chosen until a study exists");
+    check((await h.page.locator('[data-testid="stability-card"] #btnChooseReport').count()) === 1, "Proprietary without a study: the report can be chosen from the Documents tab");
+    await h.page.setInputFiles("#fldReportFile", { name: "report.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n%%EOF\n") });
+    // the server lists the study once it is saved
+    const plainState = h.table.rpc_eaushadhi_document_state_v1;
+    h.table.rpc_eaushadhi_document_state_v1 = (args) => ({ ...plainState(args), studies: h.calls.some((c) => c.name === "rpc_eaushadhi_qc_preparation_save_v1") ? [{ preparation_id: "new-study", row_version: 1, status: "DRAFT", latest_report: null }] : [] });
+    const before = h.calls.length;
+    await h.page.click("#btnUploadReport");
+    await h.page.waitForTimeout(1500);
+    const after = h.calls.slice(before);
+    const at = (re) => after.findIndex((c) => re.test(c.name));
+    check(at(/qc_preparation_save/) >= 0 && at(/qc.*report.*reserv|reserve.*report/) > at(/qc_preparation_save/) && after[at(/qc.*report.*reserv|reserve.*report/)].args.p_preparation_id === "new-study", "uploading starts the study first, then reserves the report for it: " + after.map((c) => c.name).join(", "));
+    h.table.rpc_eaushadhi_document_state_v1 = plainState;
     // History tab
     await h.page.click("#wf-tab-history");
     check(/not available yet|no read endpoint/i.test(await h.page.innerText("#tab-history")), "History states the audit read gap honestly");
@@ -401,7 +412,7 @@ async function railIsTopLevelOnly() {
   try {
     await h.open();
     const ids = await h.page.evaluate(() => [...document.querySelectorAll("#eaRailList [data-nav]")].map((e) => e.dataset.nav));
-    check(JSON.stringify(ids) === JSON.stringify(["overview", "products", "terminology", "activity"]), "rail lists top-level sections only (Review, Outstanding and the retired Portal Worklist are not rail entries)", ids.join(","));
+    check(JSON.stringify(ids) === JSON.stringify(["overview", "products", "documents", "terminology", "activity"]), "rail lists top-level sections only (Review, Outstanding and the retired Portal Worklist are not rail entries)", ids.join(","));
     await h.page.click('#eaRailList [data-nav="overview"]');
     await h.page.waitForSelector('[aria-labelledby="eapTopT"] [data-nav="outstanding"]');
     await h.page.click('[aria-labelledby="eapTopT"] [data-nav="outstanding"]');

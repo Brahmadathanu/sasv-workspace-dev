@@ -98,7 +98,7 @@ export function validateDocumentFile(file, limits = FALLBACK_LIMITS) {
   const isPdf = String(file.type || "").toLowerCase() === "application/pdf" && /\.pdf$/i.test(name);
   if (!isPdf) return "Only PDF files can be uploaded here.";
   if (!Number.isFinite(file.size) || file.size <= 0) return "The PDF is empty.";
-  if (file.size > max) return `The PDF is larger than ${Math.floor(max / 1048576)} MB. Choose a smaller file.`;
+  if (file.size > max) return `The PDF is larger than ${Math.floor(max / 1048576)} MB, which the portal refuses. Scan it in grey at 150 dpi and choose the smaller file.`;
   return "";
 }
 
@@ -146,6 +146,15 @@ export function describeStudies(documentState) {
  * Which study the report belongs to: the portal-entry study (or the only study). A selector is offered only when there is more than one study.
  * Returns { applies, studies, target, needsSelector, code, label, tone, detail, canUpload, canVerify, reservationId }.
  */
+/** Where a study's registered report is stored: the first Karpooradi report, then versioned names, then names with the version as a folder. */
+export function reportStoragePath(productId, preparationId, report) {
+  const name = String(report?.expected_file_name || "");
+  if (!name) return "";
+  if (report.expected_storage_path) return report.expected_storage_path;
+  if (name.includes("_QC_TEST_REPORT_")) return `qc-test-report/${productId}/${preparationId}/${name}`;
+  return `stability-report/${productId}/${preparationId}/${/_V\d+\.pdf$/.test(name) ? "" : `v${report.version_no}/`}${name}`;
+}
+
 export function describeStabilityReport(documentState, selectedPreparationId = null) {
   const frozen = documentState?.canonical_freeze?.frozen === true;
   const cls = String(documentState?.product_class || "").toUpperCase();
@@ -157,7 +166,7 @@ export function describeStabilityReport(documentState, selectedPreparationId = n
   const base = { studies, target: chosen, needsSelector, frozen, applies: null, canUpload: false, canVerify: false, reservationId: null };
   if (!chosen) {
     if (cls === "CLASSICAL") return { ...base, applies: false, code: "NOT_REQUIRED", label: "Not required", tone: "neutral", detail: "A Classical product needs no stability report when the portal's QC Register is marked 'Not applicable'. If you enter a study with a protocol, its report is added here." };
-    return { ...base, applies: cls === "PROPRIETARY" ? true : null, code: "NO_STUDY", label: "Enter the study first", tone: "neutral", detail: cls === "PROPRIETARY" ? "A Proprietary product needs a stability study and its report. Enter the study in the QC Register, then add the report here." : "The product type must be confirmed before the report requirement is known." };
+    return { ...base, applies: cls === "PROPRIETARY" ? true : null, code: "NO_STUDY", label: cls === "PROPRIETARY" ? "Not uploaded" : "Enter the study first", tone: "neutral", detail: cls === "PROPRIETARY" ? "Upload the report here. This starts the study; complete its details in the QC Register." : "The product type must be confirmed before the report requirement is known." };
   }
   if (chosen.notApplicable) return { ...base, applies: false, code: "NOT_REQUIRED", label: "Not required", tone: "neutral", detail: "This study is 'Not applicable', so the portal needs no stability report." };
   const latest = row?.latest_report || null;
