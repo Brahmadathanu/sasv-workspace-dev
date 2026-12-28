@@ -1,16 +1,6 @@
 /* eslint-env node */
 
 const { buildOfflineCompositionExecutionPlan, PLAN_CODE } = require("./composition-offline-plan");
-const {
-  COMPOSITION_CONTROLLED_SOURCE_LINE_ID,
-  assessPhase2Line931ServerAuthority,
-} = require("./composition-contract");
-
-const PRODUCT_ID = 262;
-const CONTROLLED_SOURCE_LINE_ID = COMPOSITION_CONTROLLED_SOURCE_LINE_ID;
-const PHASE2_REQUIRED_MATCHED_IDS = [929, 930];
-const PHASE2_REQUIRED_MISSING_IDS = [931];
-const FINAL_STAGE_REQUIRED_MATCHED_IDS = [929, 930, 931];
 const ACTIVE_RUNS = new Set(["SAVE_ARMED", "SAVE_CONFIRMED", "SAVE_AMBIGUOUS"]);
 const PAGE_IDENTITY_FAILURE_CODES = new Set([
   "WORKER_NOT_READY",
@@ -90,7 +80,7 @@ function targetFromContent(content, targetId) {
   return matches.length === 1 ? matches[0] : null;
 }
 
-function validateAuthority(authority) {
+function validateAuthority(authority, productId) {
   if (!authority || authority.ok !== true) {
     return fail(
       authority?.code || "COMPOSITION_AUTHORITY_UNAVAILABLE",
@@ -100,7 +90,7 @@ function validateAuthority(authority) {
   }
   const preflight = authority.preflight;
   const content = authority.content;
-  if (sourceId(preflight?.product_id) !== PRODUCT_ID) return fail("PRODUCT_LOCK_REJECTED", "Composition V1 accepts only Product 262.");
+  if (sourceId(preflight?.product_id) !== productId) return fail("PRODUCT_LOCK_REJECTED", "Composition authority is for another product.");
   const preflightWorkflowVersion = workflowVersion(preflight?.workflow_row_version);
   const contentWorkflowVersion = workflowVersion(content?.versions?.workflow_row_version);
   if (
@@ -141,35 +131,30 @@ function sameIdList(actual, expected) {
   return actual.every((value, index) => value === expected[index]);
 }
 
-function assessPhase2PlannerPartition(planner) {
-  if (!planner || planner.ok !== true) return false;
-  if (planner.code !== PLAN_CODE.OFFLINE_MISSING) return false;
-  if (planner.mutationAllowed !== false) return false;
-  if (planner.governedCount !== 3) return false;
-  if (planner.portalCount !== 2) return false;
-  if (planner.matches.length !== 2) return false;
-  if (planner.missing.length !== 1) return false;
-  if (
-    planner.conflicts.length ||
-    planner.duplicates.length ||
-    planner.extras.length ||
-    planner.blockers.length
-  ) {
-    return false;
-  }
-  return (
-    sameIdList(sortedSourceIds(planner.matches), PHASE2_REQUIRED_MATCHED_IDS) &&
-    sameIdList(sortedSourceIds(planner.missing), PHASE2_REQUIRED_MISSING_IDS)
+function noPlannerProblems(planner) {
+  return ["conflicts", "duplicates", "extras", "blockers"].every(
+    (key) => Array.isArray(planner[key]) && planner[key].length === 0,
   );
 }
 
-function assessControlledPhase2Eligibility(authority, planner, liveArmed) {
-  const phase2 = authority?.preflight?.phase2_line_931;
+// Every portal row is one exactly matched governed line, and the rest of the governed lines are missing.
+function assessLinePartition(planner) {
+  if (!planner || planner.ok !== true) return false;
+  if (planner.code !== PLAN_CODE.OFFLINE_MISSING || planner.mutationAllowed !== false) return false;
+  if (!Array.isArray(planner.matches) || !Array.isArray(planner.missing) || !planner.missing.length) return false;
+  if (!noPlannerProblems(planner)) return false;
+  return (
+    planner.portalCount === planner.matches.length &&
+    planner.governedCount === planner.matches.length + planner.missing.length
+  );
+}
+
+function assessLineEntryEligibility(authority, planner, liveArmed) {
   return (
     liveArmed === true &&
     !authority?.preflight?.active_run &&
-    assessPhase2Line931ServerAuthority(phase2) === true &&
-    assessPhase2PlannerPartition(planner) === true
+    authority?.preflight?.line_gate?.server_gate_ready === true &&
+    assessLinePartition(planner) === true
   );
 }
 
@@ -178,64 +163,59 @@ function assessFinalStageVerifyEligibility(authority, planner) {
   if (upper(authority.preflight.stage.stage_status) !== "PARTIAL") return false;
   if (authority.preflight.active_run) return false;
   if (!planner || planner.ok !== true) return false;
-  if (planner.code !== PLAN_CODE.ALREADY_COMPLETE) return false;
-  if (planner.mutationAllowed !== false) return false;
-  if (planner.governedCount !== 3) return false;
-  if (planner.portalCount !== 3) return false;
-  if (!Array.isArray(planner.matches) || planner.matches.length !== 3) return false;
-  if (
-    !Array.isArray(planner.missing) ||
-    planner.missing.length ||
-    !Array.isArray(planner.conflicts) ||
-    planner.conflicts.length ||
-    !Array.isArray(planner.duplicates) ||
-    planner.duplicates.length ||
-    !Array.isArray(planner.extras) ||
-    planner.extras.length ||
-    !Array.isArray(planner.blockers) ||
-    planner.blockers.length
-  ) {
-    return false;
-  }
-  return sameIdList(sortedSourceIds(planner.matches), FINAL_STAGE_REQUIRED_MATCHED_IDS);
+  if (planner.code !== PLAN_CODE.ALREADY_COMPLETE || planner.mutationAllowed !== false) return false;
+  if (!Array.isArray(planner.matches) || !Array.isArray(planner.missing) || planner.missing.length) return false;
+  if (!noPlannerProblems(planner)) return false;
+  // The matched lines must be exactly the approved lines, each once.
+  const approved = sortedSourceIds(
+    (authority.content?.composition || []).map((line) => ({ sourceCompositionLineId: line.source_composition_line_id })),
+  );
+  return (
+    approved.length >= 1 &&
+    planner.governedCount === approved.length &&
+    planner.portalCount === approved.length &&
+    sameIdList(sortedSourceIds(planner.matches), approved)
+  );
 }
 
 function previewProjection(authority, planner, liveArmed) {
-  const controlledPhase2Eligible = assessControlledPhase2Eligibility(authority, planner, liveArmed);
+  const entryEligible = assessLineEntryEligibility(authority, planner, liveArmed);
   const finalStageVerifyEligible = assessFinalStageVerifyEligibility(authority, planner);
-  const phase2 = authority.preflight.phase2_line_931 || null;
+  const missingIds = planner.missing.map((item) => item.sourceCompositionLineId);
   return {
     ok: planner.ok === true,
     code: planner.code,
     message: planner.ok ? "Composition preview complete." : "Composition preview is blocked.",
     liveArmed: liveArmed === true,
     mutationAllowed: false,
-    productId: PRODUCT_ID,
+    productId: sourceId(authority.preflight.product_id),
     governedCount: planner.governedCount,
     portalCount: planner.portalCount,
     matchCount: planner.matches.length,
     matchedSourceLineIds: planner.matches.map((item) => item.sourceCompositionLineId),
-    missingSourceLineIds: planner.missing.map((item) => item.sourceCompositionLineId),
+    missingSourceLineIds: missingIds,
+    missingLines: missingIds.map((id) => ({
+      sourceCompositionLineId: id,
+      ingredientName: String(targetFromContent(authority.content, id)?.ingredient_name || ""),
+    })),
     blockers: planner.blockers,
     stage: authority.preflight.stage || null,
     activeRun: boundedRun(authority.preflight.active_run),
     workflowRowVersion: Number(authority.preflight.workflow_row_version),
     contentHash: authority.preflight.content_hash,
     pageIdentityDiagnostics: authority.pageIdentityDiagnostics || null,
-    controlledTargetSourceLineId: CONTROLLED_SOURCE_LINE_ID,
-    controlledPhase2Eligible,
+    entryEligible,
     finalStageVerifyEligible,
-    phase2Line931: phase2,
-    executionEligibleSourceLineIds: controlledPhase2Eligible ? [CONTROLLED_SOURCE_LINE_ID] : [],
-    startEnabled: controlledPhase2Eligible,
+    executionEligibleSourceLineIds: entryEligible ? [...missingIds] : [],
+    startEnabled: entryEligible,
     recoveryEnabled: false,
     stageVerifyEnabled: finalStageVerifyEligible,
   };
 }
 
-function validateArmedResponse(armed, authority, requestedTarget) {
+function validateArmedResponse(armed, authority, requestedTarget, productId) {
   const checks = [
-    sourceId(armed?.product_id) === PRODUCT_ID,
+    sourceId(armed?.product_id) === productId,
     sourceId(armed?.target_source_composition_line_id) === requestedTarget,
     upper(armed?.run_status) === "SAVE_ARMED",
     Number(armed?.workflow_row_version) === Number(authority.preflight.workflow_row_version),
@@ -321,11 +301,13 @@ function createCompositionExecutor() {
   }
 
   async function collect(deps, options = {}) {
+    const productId = sourceId(deps.productId);
+    if (productId === null) return fail("PRODUCT_LOCK_REJECTED", "A product is required.");
     if (typeof deps.loadAuthority !== "function") {
       return fail("COMPOSITION_ADAPTER_MISSING", "Trusted Composition adapter is unavailable.");
     }
     const authority = await deps.loadAuthority(options);
-    const valid = validateAuthority(authority);
+    const valid = validateAuthority(authority, productId);
     if (!valid.ok) return valid;
     return { ok: true, authority, planner: planAuthority(authority) };
   }
@@ -424,7 +406,6 @@ function createCompositionExecutor() {
   }
 
   async function preview(deps = {}) {
-    if (Number(deps.productId) !== PRODUCT_ID) return fail("PRODUCT_LOCK_REJECTED", "Composition V1 accepts only Product 262.");
     const collected = await collect(deps, { requireEditPermission: false, requireSaveCapability: false });
     if (!collected.ok) return collected;
     return previewProjection(collected.authority, collected.planner, deps.liveArmed === true);
@@ -432,37 +413,25 @@ function createCompositionExecutor() {
 
   async function startLine(deps = {}, command = {}) {
     return exclusive(async () => {
-      if (Number(deps.productId) !== PRODUCT_ID) return fail("PRODUCT_LOCK_REJECTED", "Composition V1 accepts only Product 262.");
       const targetId = sourceId(command.sourceCompositionLineId);
-      if (targetId !== CONTROLLED_SOURCE_LINE_ID) {
-        return fail(
-          "COMPOSITION_CONTROLLED_TARGET_REJECTED",
-          "Controlled Phase-2 Composition execution accepts only Product 262 line 931.",
-        );
-      }
+      if (targetId === null) return fail("COMPOSITION_TARGET_REJECTED", "Choose one Composition line.");
       if (deps.liveArmed !== true) return fail("COMPOSITION_LIVE_NOT_ARMED", "Composition live execution is not armed.");
       if (command.userConfirmed !== true) return fail("USER_CONFIRMATION_REQUIRED", "Explicit Composition confirmation is required.");
       const collected = await collect(deps, { requireEditPermission: true, requireSaveCapability: true });
       if (!collected.ok) return collected;
       if (collected.authority.preflight.active_run) return fail("ACTIVE_RUN_EXISTS", "An active Composition run already exists.");
-      if (assessPhase2Line931ServerAuthority(collected.authority.preflight.phase2_line_931) !== true) {
-        return fail(
-          "COMPOSITION_CONTROLLED_TARGET_REJECTED",
-          "Server Phase-2 line 931 authority is not ready.",
-        );
+      if (collected.authority.preflight.line_gate?.server_gate_ready !== true) {
+        return fail("COMPOSITION_TARGET_REJECTED", "The server does not allow a new Composition line now.");
       }
-      if (assessPhase2PlannerPartition(collected.planner) !== true) {
-        return fail(
-          "COMPOSITION_CONTROLLED_TARGET_REJECTED",
-          "Fresh Composition planner is not in the exact Phase-2 partition.",
-        );
+      if (assessLinePartition(collected.planner) !== true) {
+        return fail("COMPOSITION_TARGET_REJECTED", "The fresh portal comparison is not clean enough to add a line.");
       }
       const targetMissing = collected.planner.missing.filter(
         (item) => sourceId(item?.sourceCompositionLineId) === targetId,
       );
       if (targetMissing.length !== 1) return fail("TARGET_NOT_EXACTLY_MISSING", "Target is not exactly once in the missing set.");
       const armed = await deps.armRun({
-        productId: PRODUCT_ID,
+        productId: sourceId(deps.productId),
         targetSourceCompositionLineId: targetId,
         expectedWorkflowRowVersion: Number(collected.authority.preflight.workflow_row_version),
         expectedContentHash: collected.authority.preflight.content_hash,
@@ -471,7 +440,7 @@ function createCompositionExecutor() {
         beforeListEvidence: collected.authority.portalListEvidence,
         plannerReport: collected.planner,
       });
-      if (!validateArmedResponse(armed, collected.authority, targetId)) {
+      if (!validateArmedResponse(armed, collected.authority, targetId, sourceId(deps.productId))) {
         return fail("ARM_RESPONSE_INVALID", "Server SAVE_ARMED response failed trusted validation.");
       }
       const identityRecheck = await deps.recheckMutationIdentity(armed.portal_product_ref);
@@ -598,7 +567,6 @@ function createCompositionExecutor() {
 
   async function recoverRun(deps = {}, command = {}) {
     return exclusive(async () => {
-      if (Number(deps.productId) !== PRODUCT_ID) return fail("PRODUCT_LOCK_REJECTED", "Composition V1 accepts only Product 262.");
       if (command.userConfirmed !== true) return fail("USER_CONFIRMATION_REQUIRED", "Explicit recovery confirmation is required.");
       const collected = await collect(deps, { requireEditPermission: true, requireSaveCapability: false });
       if (!collected.ok) return collected;
@@ -660,7 +628,6 @@ function createCompositionExecutor() {
 
   async function verifyStage(deps = {}, command = {}) {
     return exclusive(async () => {
-      if (Number(deps.productId) !== PRODUCT_ID) return fail("PRODUCT_LOCK_REJECTED", "Composition V1 accepts only Product 262.");
       if (command.userConfirmed !== true) return fail("USER_CONFIRMATION_REQUIRED", "Explicit final-stage confirmation is required.");
       const collected = await collect(deps, { requireEditPermission: true, requireSaveCapability: false });
       if (!collected.ok) return collected;
@@ -671,7 +638,7 @@ function createCompositionExecutor() {
         return fail("FINAL_EXACT_SET_UNPROVEN", "Final Composition exact set is not proven.");
       }
       const result = await deps.markStageVerified({
-        productId: PRODUCT_ID,
+        productId: sourceId(deps.productId),
         expectedStageRowVersion: Number(collected.authority.preflight.stage?.row_version),
         expectedWorkflowRowVersion: Number(collected.authority.preflight.workflow_row_version),
         expectedContentHash: collected.authority.preflight.content_hash,
@@ -693,12 +660,9 @@ function createCompositionExecutor() {
 }
 
 module.exports = {
-  CONTROLLED_SOURCE_LINE_ID,
-  FINAL_STAGE_REQUIRED_MATCHED_IDS,
-  PRODUCT_ID,
-  assessControlledPhase2Eligibility,
+  assessLineEntryEligibility,
+  assessLinePartition,
   assessFinalStageVerifyEligibility,
-  assessPhase2PlannerPartition,
   classifySave,
   createCompositionExecutor,
   recoveryDisposition,

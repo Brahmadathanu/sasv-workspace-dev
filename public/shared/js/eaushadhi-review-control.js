@@ -2840,7 +2840,7 @@ function appendCompositionChunk() {
 }
 
 function compositionPortalExecutionHtml() {
-  if (!isFirstControlledEntryProduct(state.selectedProductId)) return "";
+  if (!workerApiAvailable() || !state.selectedProductId) return ""; // portal entry runs only in the desktop app
   if (!["open", "started"].includes(currentPortalStage())) return ""; // already on the portal: nothing left to enter or compare here
   const preview = state.workerCompositionPreview;
   const missing = Array.isArray(preview?.missingSourceLineIds) ? preview.missingSourceLineIds : [];
@@ -2848,6 +2848,7 @@ function compositionPortalExecutionHtml() {
   const blockers = Array.isArray(preview?.blockers) ? preview.blockers : [];
   const active = preview?.activeRun;
   const eligible = new Set(Array.isArray(preview?.executionEligibleSourceLineIds) ? preview.executionEligibleSourceLineIds.map(Number) : []);
+  const lineNames = new Map((preview?.missingLines || []).map((line) => [Number(line.sourceCompositionLineId), line.ingredientName]));
   const blockerText = blockers.map((item) => typeof item === "string" ? item : item?.code || item?.reason || (item?.sourceCompositionLineId ? `Line ${item.sourceCompositionLineId}` : "Blocked"));
   return `<section class="section-card composition-portal-execution" aria-labelledby="compositionPortalExecutionTitle">
     <h3 id="compositionPortalExecutionTitle">Composition portal execution</h3>
@@ -2855,8 +2856,8 @@ function compositionPortalExecutionHtml() {
     <div class="action-row">
       <button type="button" class="icon-btn with-label" id="btnWorkerCompositionPreview" data-edit-action="true"${state.busy ? ' data-force-disabled="true"' : ""}>Preview portal state</button>
       ${missing.map((id) => {
-        const enabled = Number(id) === 931 && eligible.has(931) && preview?.controlledPhase2Eligible === true && canWrite() && !state.busy;
-        const label = Number(id) === 931 ? "Enter line 931 - Kēram" : `Enter line ${id}`;
+        const enabled = eligible.has(Number(id)) && preview?.entryEligible === true && canWrite() && !state.busy;
+        const label = lineNames.get(Number(id)) ? `Enter ${lineNames.get(Number(id))}` : `Enter line ${id}`;
         return `<button type="button" class="icon-btn with-label primary"${enabled ? "" : ' disabled aria-disabled="true"'} data-composition-start-line="${escapeHtml(id)}">${escapeHtml(label)}</button>`;
       }).join("")}
       ${active ? '<button type="button" class="icon-btn with-label" disabled aria-disabled="true">Recover active run</button>' : ""}
@@ -2869,7 +2870,7 @@ function compositionPortalExecutionHtml() {
         return `<button type="button" class="icon-btn with-label" id="btnWorkerCompositionVerifyStage" data-edit-action="true"${stageVerifyEnabled ? "" : ' disabled aria-disabled="true"'}>Verify Composition stage</button>`;
       })()}
     </div>
-    <p class="muted-note"><strong>${preview?.liveArmed === true ? "Composition live execution is armed for the trusted Phase-2 target." : "Composition live execution is not armed."}</strong></p>
+    <p class="muted-note"><strong>${preview?.liveArmed === true ? "Composition entry is switched on in this app." : "Composition entry is switched off in this app."}</strong></p>
     <p class="muted-note">${preview ? escapeHtml([
       `Status ${preview.code || "unknown"}`,
       `Stage ${preview.stage?.stage_status || "NOT_STARTED"}`,
@@ -7901,6 +7902,10 @@ function closeCompositionConfirm(accepted) {
 }
 
 function openCompositionConfirmModal(trigger) {
+  const lineId = Number(trigger?.dataset?.compositionStartLine);
+  const line = (state.workerCompositionPreview?.missingLines || []).find((item) => Number(item.sourceCompositionLineId) === lineId);
+  const target = $("compositionConfirmTarget");
+  if (target) target.textContent = `${$("workspaceTitle")?.textContent || "Product"}: ${line?.ingredientName || `line ${lineId}`}`;
   state.compositionConfirm = { open: true, trigger: trigger || null, resolve: null };
   const backdrop = $("compositionConfirmBackdrop");
   if (backdrop) backdrop.hidden = false;
@@ -7921,6 +7926,10 @@ function closeCompositionStageVerifyConfirm(accepted) {
 }
 
 function openCompositionStageVerifyConfirmModal(trigger) {
+  const target = $("compositionStageVerifyTarget");
+  if (target) target.textContent = $("workspaceTitle")?.textContent || "Product";
+  const count = $("compositionStageVerifyCount");
+  if (count) count.textContent = `All ${state.workerCompositionPreview?.governedCount ?? ""} approved Composition rows currently match the portal.`;
   state.compositionStageVerifyConfirm = { open: true, trigger: trigger || null, resolve: null };
   const backdrop = $("compositionStageVerifyConfirmBackdrop");
   if (backdrop) backdrop.hidden = false;
@@ -8546,16 +8555,17 @@ async function submitWorkerCompositionPreview() {
 
 async function submitWorkerCompositionStart(trigger) {
   const preview = state.workerCompositionPreview;
+  const lineId = Number(trigger?.dataset?.compositionStartLine);
   const eligible = Array.isArray(preview?.executionEligibleSourceLineIds)
-    && preview.executionEligibleSourceLineIds.map(Number).includes(931)
-    && preview?.controlledPhase2Eligible === true;
-  if (!canWrite() || state.busy || !eligible || !isFirstControlledEntryProduct(state.selectedProductId)) return;
+    && preview.executionEligibleSourceLineIds.map(Number).includes(lineId)
+    && preview?.entryEligible === true;
+  if (!canWrite() || state.busy || !eligible || !state.selectedProductId) return;
   if (!(await openCompositionConfirmModal(trigger))) return;
   state.busy = true;
   renderComposition();
   try {
     const token = await sessionAccessToken();
-    const result = await startWorkerCompositionLine(state.selectedProductId, 931, token, { userConfirmed: true });
+    const result = await startWorkerCompositionLine(state.selectedProductId, lineId, token, { userConfirmed: true });
     state.workerCompositionResult = result;
     showToast(result?.message || (result?.ok ? "Composition line verified." : "Composition line execution stopped."), result?.ok ? "success" : "error");
     state.workerCompositionPreview = await previewWorkerComposition(state.selectedProductId, token);
@@ -8572,7 +8582,7 @@ async function submitWorkerCompositionVerifyStage() {
     preview?.stageVerifyEnabled === true &&
     canWrite() &&
     !state.busy &&
-    isFirstControlledEntryProduct(state.selectedProductId);
+    Boolean(state.selectedProductId);
   if (!eligible) return;
   if (!(await openCompositionStageVerifyConfirmModal($("btnWorkerCompositionVerifyStage")))) return;
   state.busy = true;
@@ -12607,7 +12617,7 @@ function wireEvents() {
       return;
     }
     const compositionStart = event.target.closest("[data-composition-start-line]");
-    if (compositionStart && Number(compositionStart.dataset.compositionStartLine) === 931 && !compositionStart.disabled) {
+    if (compositionStart && !compositionStart.disabled) {
       void submitWorkerCompositionStart(compositionStart);
       return;
     }

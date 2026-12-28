@@ -458,13 +458,13 @@
     <div id="compositionConfirmBackdrop" class="sasv-modal-backdrop ea-source-resolve" hidden>
       <div id="compositionConfirmDialog" class="sasv-modal" role="dialog" aria-modal="true" aria-labelledby="compositionConfirmTitle" aria-describedby="compositionConfirmBody" tabindex="-1">
         <div class="sasv-modal__header">
-          <h2 id="compositionConfirmTitle" class="sasv-modal__title">Enter Kēram Composition line</h2>
+          <h2 id="compositionConfirmTitle" class="sasv-modal__title">Enter Composition line</h2>
           <button type="button" id="compositionConfirmClose" class="sasv-modal__close" aria-label="Cancel">×</button>
         </div>
         <div id="compositionConfirmBody" class="sasv-modal__body">
-          <p><strong>Karpooradi Thailam</strong> (Product 262), source line 931 - Kēram.</p>
+          <p id="compositionConfirmTarget"></p>
           <ul>
-            <li>This permits exactly one controlled live Composition row and invokes SaveData at most once.</li>
+            <li>This adds exactly one Composition row on the portal and presses Save at most once.</li>
             <li>An ambiguous Save is recorded and is never retried automatically.</li>
             <li>Composition stage verification remains out of scope for this action.</li>
             <li>QC Register and final Submit remain out of scope.</li>
@@ -472,7 +472,7 @@
         </div>
         <div class="sasv-modal__footer">
           <button type="button" id="compositionConfirmCancel" class="icon-btn with-label">Cancel</button>
-          <button type="button" id="compositionConfirmOk" class="icon-btn with-label primary" data-edit-action="true">Confirm &amp; enter Kēram</button>
+          <button type="button" id="compositionConfirmOk" class="icon-btn with-label primary" data-edit-action="true">Confirm &amp; enter line</button>
         </div>
       </div>
     </div>
@@ -491,8 +491,8 @@
           <button type="button" id="compositionStageVerifyConfirmClose" class="sasv-modal__close" aria-label="Cancel">×</button>
         </div>
         <div id="compositionStageVerifyConfirmBody" class="sasv-modal__body">
-          <p><strong>Product 262 - Karpooradi Thailam</strong></p>
-          <p>All 3 governed Composition rows are currently portal matched.</p>
+          <p id="compositionStageVerifyTarget"></p>
+          <p id="compositionStageVerifyCount"></p>
           <ul>
             <li>This action does NOT add, edit or delete Composition rows on the e-Aushadhi portal.</li>
             <li>It records the Composition stage as PORTAL_VERIFIED in the controlled server lifecycle after a fresh exact-set check.</li>

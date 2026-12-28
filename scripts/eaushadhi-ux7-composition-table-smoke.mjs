@@ -99,7 +99,7 @@ check(css.includes("#sourceCorrectBackdrop:not([hidden])") && css.includes("calc
 check(html.includes('id="workspaceScroll" class="workspace-scroll"'), "the existing workspace scroll container is unchanged");
 check(!js.includes("hub-cache-v377") && read("public/sw.js").includes("hub-cache-v397"), "cache is the current hub-cache-v397");
 check(!js.includes("combined approve") && !modal.includes("Approve all"), "no combined approval action was added");
-check(js.includes("isFirstControlledEntryProduct") && js.includes("931"), "controlled product 262/line 931 path remains present");
+check(js.includes("data-composition-start-line") && !js.includes("line 931"), "portal entry offers each missing line, with no product or line wired in");
 
 let require = createRequire(join(root, "package.json"));
 let chromium;
