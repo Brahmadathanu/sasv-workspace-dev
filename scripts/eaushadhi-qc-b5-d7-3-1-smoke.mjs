@@ -39,7 +39,7 @@ const preflight = {
     report_sha256: SHA,
     report_size_bytes: BYTES.length,
     study_type_select_value: "Others",
-    portal_product_ref: "portal-ref",
+    portal_product_ref: "portal-ref", product_name: "Karpooradi Thailam",
     derived_facts: [{ fact: "study_start_date", basis_note: "Derived start date from the NUPAL report." }],
   },
   runs: [{ run_id: RUN, run_status: "SAVE_ARMED", save_outcome: null, preparation_id: PREP }],

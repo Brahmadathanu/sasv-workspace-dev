@@ -99,147 +99,16 @@ function extractFunction(src, name) {
   throw new Error(`unclosed ${name}`);
 }
 
-function makeUi() {
-  return new Function(
-    `const state = {
-       selectedProductId: 262,
-       qcPrepServer: {},
-       qcFillPreflight: null,
-       qcFillLoadedFor: null,
-       qcFillAckScope: "",
-       qcFillAckSeeded: false,
-       qcFillProvisionalAck: false,
-       qcFillProvisionalNote: "",
-       qcFillDerivedAck: false,
-       qcFillDerivedNote: "",
-       qcFillDerivedNoteTouched: false,
-       qcFillInspectOk: false,
-       qcFillChosenReportName: "",
-       qcFillInspectFileResult: null,
-       qcPrepRunBusy: false,
-       qcGovernanceConfirmOpen: false,
-       qcFillRun: null,
-       qcFillRunNotice: "",
-       qcFillNotice: "",
-       qcFillLoading: false,
-       qcFillDryRun: null,
-       qcFillRecapture: null
-     };
-     const access = { canView: true, canEdit: true };
-     function canWrite() { return access.canEdit === true; }
-     function workerApiAvailable() { return true; }
-     function qcHtmlEscape(value) {
-       return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-     }
-     function qcIstStamp() { return ""; }
-     function qcReadinessFactLabel(fact) { return String(fact || ""); }
-     const QC_FILL_PROVISIONAL_PREFILL = ${JSON.stringify(PREFILL)};
-     const QC_FILL_SAVE_BLOCKED = "The portal control that runs Save is labelled Submit. Save was not pressed.";
-     const QC_FILL_QUALIFICATION = "Portal laboratory is an internal provisional selection.";
-     const QC_FILL_FIELD_ROWS = [["typeOfStudy", "Type of study"]];
-     const QC_FILL_BLOCKER_TEXT = {};
-     ${extractFunction(controlSrc, "qcFillBlockerText")}
-     ${extractFunction(controlSrc, "qcSeedFillAcks")}
-     ${extractFunction(controlSrc, "qcFillArmBlockReason")}
-     ${extractFunction(controlSrc, "qcFillArmReady")}
-     ${extractFunction(controlSrc, "qcFillPreflightCardHtml")}
-     return { state, qcFillPreflightCardHtml };
-    `,
-  )();
-}
 
 function noteField(html) {
   const start = html.indexOf('id="qcFillDerivedNote"');
   return html.slice(start, html.indexOf("</textarea>", start));
 }
 
-const ui = makeUi();
-ui.qcFillPreflightCardHtml();
-ui.state.qcPrepServer = { preparation_id: PREP };
-ui.state.qcFillPreflight = null;
-ui.state.qcFillLoadedFor = "";
-ui.qcFillPreflightCardHtml();
-ui.state.qcFillLoadedFor = PREP;
-ui.state.qcFillPreflight = preflight;
-const loadedHtml = ui.qcFillPreflightCardHtml();
-assert(noteField(loadedHtml).includes(BASIS), "the loaded card puts the basis note in the acknowledgement box");
-assert(ui.state.qcFillProvisionalNote === PREFILL, "the provisional note stays the laboratory prefill");
-assert(ui.state.qcFillProvisionalAck !== true && ui.state.qcFillDerivedAck !== true, "neither acknowledgement is ticked automatically");
 
-const harden = makeUi();
-harden.state.qcPrepServer = { preparation_id: PREP };
-harden.state.qcFillLoadedFor = PREP;
-harden.state.qcFillPreflight = preflight;
-harden.state.qcFillAckScope = `262:${PREP}:loaded`;
-harden.state.qcFillDerivedNote = "";
-harden.state.qcFillDerivedNoteTouched = false;
-const hardenedHtml = harden.qcFillPreflightCardHtml();
-assert(harden.state.qcFillDerivedNote === BASIS && noteField(hardenedHtml).includes(BASIS), "an empty untouched note still fills when the scope is already loaded");
-assert(harden.state.qcFillProvisionalAck !== true && harden.state.qcFillDerivedAck !== true, "the hardening fill does not tick either box");
 
-const refresh = makeUi();
-refresh.state.qcPrepServer = { preparation_id: PREP };
-refresh.state.qcFillLoadedFor = PREP;
-refresh.state.qcFillPreflight = preflight;
-refresh.qcFillPreflightCardHtml();
-refresh.state.qcFillPreflight = null;
-refresh.state.qcFillLoadedFor = "";
-refresh.qcFillPreflightCardHtml();
-refresh.state.qcFillLoadedFor = PREP;
-refresh.state.qcFillPreflight = preflight;
-refresh.qcFillPreflightCardHtml();
-assert(refresh.state.qcFillDerivedNote === BASIS, "a refresh and reload keeps the basis note");
 
-function keepTyped(label, run) {
-  const card = makeUi();
-  card.state.qcFillDerivedNote = TYPED;
-  card.state.qcFillDerivedNoteTouched = true;
-  run(card);
-  assert(card.state.qcFillDerivedNote === TYPED && card.state.qcFillDerivedNoteTouched === true, label);
-}
-keepTyped("a typed note survives the loaded render", (card) => {
-  card.state.qcPrepServer = { preparation_id: PREP };
-  card.state.qcFillPreflight = null;
-  card.state.qcFillLoadedFor = "";
-  card.qcFillPreflightCardHtml();
-  card.state.qcFillDerivedNote = TYPED;
-  card.state.qcFillDerivedNoteTouched = true;
-  card.state.qcFillLoadedFor = PREP;
-  card.state.qcFillPreflight = preflight;
-  card.qcFillPreflightCardHtml();
-});
-keepTyped("a typed note survives the already-loaded scope", (card) => {
-  card.state.qcPrepServer = { preparation_id: PREP };
-  card.state.qcFillLoadedFor = PREP;
-  card.state.qcFillPreflight = preflight;
-  card.state.qcFillAckScope = `262:${PREP}:loaded`;
-  card.qcFillPreflightCardHtml();
-});
-keepTyped("a typed note survives a refresh and reload", (card) => {
-  card.state.qcPrepServer = { preparation_id: PREP };
-  card.state.qcFillAckScope = `262:${PREP}:loaded`;
-  card.state.qcFillLoadedFor = "";
-  card.state.qcFillPreflight = null;
-  card.qcFillPreflightCardHtml();
-  card.state.qcFillLoadedFor = PREP;
-  card.state.qcFillPreflight = preflight;
-  card.qcFillPreflightCardHtml();
-});
 
-const ready = makeUi();
-ready.state.qcPrepServer = { preparation_id: PREP };
-ready.state.qcFillLoadedFor = PREP;
-ready.state.qcFillPreflight = preflight;
-ready.qcFillPreflightCardHtml();
-assert(ready.state.qcFillProvisionalAck !== true && ready.state.qcFillDerivedAck !== true, "ticks stay off after the real load");
-ready.state.qcFillProvisionalAck = true;
-ready.state.qcFillDerivedAck = true;
-ready.state.qcFillInspectOk = true;
-const readyHtml = ready.qcFillPreflightCardHtml();
-const reasonAt = readyHtml.indexOf('id="qcFillButtonsReason"');
-const reasonText = readyHtml.slice(reasonAt, readyHtml.indexOf("</p>", reasonAt));
-assert(readyHtml.includes('id="btnQcFillDryRun">') && reasonText === 'id="qcFillButtonsReason">', "Dry run is enabled and the reason line is empty");
-assert(readyHtml.includes('data-build="UX-1"') && readyHtml.includes('id="qcFillBuild"'), "the card shows UI build UX-1");
 
 const networkAt = swSrc.indexOf("eaushadhi-review-");
 const cacheFirstAt = swSrc.indexOf("// Static → cache-first");

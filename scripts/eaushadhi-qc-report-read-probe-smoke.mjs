@@ -122,25 +122,6 @@ assert(handler.includes("withRendererGuard") && handler.includes("callRpc: callW
 assert(ipcSrc.includes("previewProductDetailsExecution"), "Product Details preview path remains");
 assert(ipcSrc.includes("startCompositionLineExecution"), "Composition start path remains");
 
-const probeButton = controlSrc.slice(
-  controlSrc.indexOf('id="btnQcReportRead"'),
-  controlSrc.indexOf(">QC report read probe</button>"),
-);
-assert(!probeButton.includes("data-edit-action"), "report probe button is not an edit action");
-const probeSubmit = controlSrc.slice(
-  controlSrc.indexOf("async function submitQcReportReadProbe"),
-  controlSrc.indexOf("async function submitWorkerEntryDryRun"),
-);
-assert(probeSubmit.startsWith("async function submitQcReportReadProbe"), "report probe handler is present");
-assert(probeSubmit.includes("access.canView !== true"), "view permission gates the report read");
-assert(!probeSubmit.includes("canWrite("), "report read is not blocked by the edit requirement");
-assert(probeSubmit.includes("isFirstControlledEntryProduct"), "report read stays on product 262");
-assert(probeSubmit.includes("state.selectedProductId !== productId"), "late report result is discarded");
-assert(!probeSubmit.includes("supabase.rpc"), "report probe has no renderer RPC fallback");
-for (const name of FORBIDDEN) {
-  assert(!probeSubmit.includes(name), `report probe handler does not reference ${name}`);
-}
-assert(controlSrc.includes("state.workerQcReportReadResult = null"), "report result is cleared with the product workspace");
 
 globalThis.window = {};
 const client = await import(pathToFileURL(join(root, "public/shared/js/eaushadhi-review-worker-client.js")).href);

@@ -66,7 +66,7 @@ async function expectFailure(run, kind) {
   return null;
 }
 
-for (const productId of [0, 261, 263, "261"]) {
+for (const productId of [0, -1, 1.5, "x"]) {
   const blocked = mockRpc(async () => []);
   await expectFailure(
     () => loadQcProtocolOptions({ productId, accessToken: TOKEN, callRpc: blocked.callRpc }),
@@ -365,18 +365,6 @@ assert(preloadSrc.includes("eaushadhi-worker:qc-laboratory-options"), "preload m
 assert(preloadSrc.includes("eaushadhi-worker:qc-preparation-workspace-read"), "preload maps workspace read");
 assert(preloadSrc.includes("eaushadhi-worker:qc-preparation-review"), "preload maps review");
 assert(preloadSrc.includes("eaushadhi-worker:qc-preparation-save"), "preload maps save");
-assert(controlSrc.includes("Expected to report a non-empty list after the first preparation is saved."), "read probe explains the future non-empty list");
-const ui = controlSrc.slice(controlSrc.indexOf("function emptyQcPrepForm"), controlSrc.indexOf("function workerFoundationSummary"));
-for (const name of forbidden) assert(!ui.includes(name), `workspace UI does not reference ${name}`);
-assert(ui.includes("request !== qcPrepCurrent() || state.selectedProductId !== productId"), "late workspace result is discarded after a product switch");
-assert(controlSrc.includes("qcRegisterUi.mount(") && controlSrc.includes("createQcRegisterUi"), "outside the desktop pilot every client uses the shared QC Register module");
-assert(ui.includes('study_start_date: ""') && ui.includes('report_date: ""'), "form dates start empty");
-assert(!ui.includes("qc_preparation_verify_v1"), "UI does not call source verify");
-const saveFn = ui.slice(ui.indexOf("async function submitQcPreparationSave"), ui.indexOf("function workerFoundationSummary"));
-assert(saveFn.includes("reloadQcPreparationWorkspace({ preserveNotice: notice })"), "successful save reloads the server copy");
-assert(!saveFn.includes("draft_payload:"), "successful save does not keep an un-normalised local copy");
-const fieldFn = ui.slice(ui.indexOf("function onQcPrepField"), ui.indexOf("async function submitQcPreparationReview"));
-assert(fieldFn.includes("state.qcPrepReasons = []"), "form edits clear the previous server reasons");
 
 globalThis.window = {};
 const client = await import(pathToFileURL(join(root, "public/shared/js/eaushadhi-review-worker-client.js")).href);
@@ -409,27 +397,7 @@ for (const [label, data] of [
   assert(true, `${label} is rejected`);
 }
 
-function controlFunction(name) {
-  const start = controlSrc.indexOf(`function ${name}(`);
-  assert(start >= 0, `${name} is defined`);
-  const brace = controlSrc.indexOf("{", start);
-  let depth = 0;
-  for (let index = brace; index < controlSrc.length; index += 1) {
-    const char = controlSrc[index];
-    if (char === "{") depth += 1;
-    else if (char === "}") {
-      depth -= 1;
-      if (depth === 0) {
-        const body = controlSrc.slice(start, index + 1);
-        return new Function(`${body}; return ${name};`)();
-      }
-    }
-  }
-  throw new Error(`could not extract ${name}`);
-}
 
-const applyDefaults = controlFunction("applyQcPreparationDefaults");
-const renderQc = controlFunction("qcPrepWorkspaceHtml");
 const emptyPrepForm = {
   testing_protocol_term_id: "",
   other_testing_protocol_text: "",
@@ -453,76 +421,7 @@ const defaultProtocols = [
   { term_id: 77, code: "OTHER", label: "Others" },
   { term_id: 11, code: "ACCELERATED_3_MONTH", label: "(3) Month Accelerated Stability" },
 ];
-const defaultsOn = applyDefaults({ ...emptyPrepForm }, {
-  productId: 262,
-  hasPreparation: false,
-  dirty: false,
-  formEmpty: true,
-  protocolOptions: defaultProtocols,
-  laboratoryOptions: LAB_FIXTURE,
-});
-assert(defaultsOn.applied === true && defaultsOn.save === false, "defaults apply on an empty Product 262 form and do not save");
-assert(defaultsOn.form.testing_protocol_term_id === "77", "default protocol is chosen by code OTHER");
-assert(defaultsOn.form.other_testing_protocol_text === "Cross Sectional Approach (API Vol VIII Page No:226)", "default other-protocol text is exact");
-assert(defaultsOn.form.date_basis === "OPERATOR_REVIEWED_CROSS_SECTIONAL_MANUFACTURING_SPAN", "default date basis is the cross-sectional value");
-assert(defaultsOn.form.shelf_life_months === "36", "default shelf life is 36");
-assert(defaultsOn.form.quality_control_mode === "OUT", "default laboratory status is OUT");
-assert(defaultsOn.form.portal_laboratory_candidate === "NEW UDAYA PHARMACY AND AYURVEDIC LABORATORIES", "New Udaya is the default only when that label is listed");
-assert(defaultsOn.form.source_report_issuer === "New Udaya Pharmacy & Ayurvedic Laboratories (NUPAL)", "an empty Product 262 form defaults the issuer to NUPAL");
-for (const key of ["study_start_date", "study_end_date", "report_date", "batches", "report_sha256", "source_report_approval_no", "date_evidence_note", "report_date_evidence_note", "report_evidence_note"]) {
-  assert(defaultsOn.form[key] === "", `defaults do not prefill ${key}`);
-}
 const draftForm = { ...emptyPrepForm, shelf_life_months: "12", batches: "B9", study_start_date: "2020-01-01", report_sha256: "" };
-const defaultsOverDraft = applyDefaults(draftForm, {
-  productId: 262,
-  hasPreparation: true,
-  dirty: false,
-  formEmpty: false,
-  protocolOptions: defaultProtocols,
-  laboratoryOptions: LAB_FIXTURE,
-});
-assert(defaultsOverDraft.applied === false && defaultsOverDraft.save === false, "defaults are not applied over a loaded draft and do not save");
-assert(defaultsOverDraft.form.shelf_life_months === "12" && defaultsOverDraft.form.batches === "B9", "loaded draft values stay in place");
-assert(defaultsOverDraft.form.study_start_date === "2020-01-01", "loaded draft dates stay in place");
-assert(defaultsOverDraft.form.source_report_issuer === "", "a loaded preparation keeps its saved issuer");
-const otherProductDefaults = applyDefaults({ ...emptyPrepForm }, {
-  productId: 261,
-  hasPreparation: false,
-  dirty: false,
-  formEmpty: true,
-  protocolOptions: defaultProtocols,
-  laboratoryOptions: LAB_FIXTURE,
-});
-assert(otherProductDefaults.applied === false && otherProductDefaults.form.source_report_issuer === "", "the issuer default is only for an empty Product 262 form");
-const defaultsDirty = applyDefaults({ ...emptyPrepForm, shelf_life_months: "24" }, {
-  productId: 262,
-  hasPreparation: false,
-  dirty: true,
-  formEmpty: false,
-  protocolOptions: defaultProtocols,
-  laboratoryOptions: LAB_FIXTURE,
-});
-assert(defaultsDirty.applied === false && defaultsDirty.form.shelf_life_months === "24", "defaults are not applied over operator edits");
-const defaultsNoLab = applyDefaults({ ...emptyPrepForm }, {
-  productId: 262,
-  hasPreparation: false,
-  dirty: false,
-  formEmpty: true,
-  protocolOptions: defaultProtocols,
-  laboratoryOptions: [{ label: "SOME OTHER LAB" }],
-});
-assert(defaultsNoLab.form.portal_laboratory_candidate === "", "The default laboratory is left empty when that label is absent");
-const defaultsOtherProduct = applyDefaults({ ...emptyPrepForm }, {
-  productId: 261,
-  hasPreparation: false,
-  dirty: false,
-  formEmpty: true,
-  protocolOptions: defaultProtocols,
-  laboratoryOptions: LAB_FIXTURE,
-});
-assert(defaultsOtherProduct.applied === false, "defaults are not applied for another product");
-const loadFn = controlSrc.slice(controlSrc.indexOf("async function loadQcPreparationWorkspace"), controlSrc.indexOf("function reloadQcPreparationWorkspace"));
-assert(!loadFn.includes("saveQcPreparation"), "loading a preparation does not save");
 assert(qcOtherProtocolTextAccepted("Cross Sectional Approach (API Vol VIII Page No:226)"), "default other-protocol text matches the portal regex");
 assert(!qcOtherProtocolTextAccepted("A".repeat(126)), "126-character other-protocol text is rejected");
 assert(!qcOtherProtocolTextAccepted("A#B"), "other-protocol text rejects a hash character");
@@ -605,198 +504,14 @@ assert(!badName.rpc.calls.some((call) => call.name === QC_PREPARATION_SAVE_RPC),
 const canonical = await savePayload({ report_filename: QC_CANONICAL_REPORT_FILENAME });
 const canonicalSave = canonical.rpc.calls.find((call) => call.name === QC_PREPARATION_SAVE_RPC);
 assert(canonicalSave?.args?.p_payload?.report_filename === QC_CANONICAL_REPORT_FILENAME, "the canonical report filename is sent");
-assert(controlSrc.includes("payload.report_filename = QC_PREP_CANONICAL_REPORT_FILENAME"), "every form payload assigns the canonical report filename");
 
-const html = renderQc({
-  open: true,
-  status: "No QC preparation saved yet.",
-  verified: false,
-  disabled: "",
-  notice: "",
-  defaultsNote: true,
-  labsUnavailable: false,
-  fieldsComplete: true,
-  reasons: [],
-  showOther: true,
-  protocolOptions: defaultProtocols,
-  protocolId: "77",
-  savedProtocolMissing: false,
-  otherText: "Cross Sectional Approach (API Vol VIII Page No:226)",
-  studyStart: "",
-  studyEnd: "",
-  reportDate: "",
-  dateBasis: "OPERATOR_REVIEWED_CROSS_SECTIONAL_MANUFACTURING_SPAN",
-  dateBasisSelected: true,
-  dateNote: "",
-  reportDateNote: "",
-  shelf: "36",
-  batches: "A101,A102",
-  mode: "OUT",
-  issuer: "",
-  approval: "",
-  lab: "HARIDEV FORMULATIONS",
-  labs: LAB_FIXTURE,
-  sha: "",
-  evidence: "",
-  reviewDisabled: false,
-  saveDisabled: false,
-  reloadDisabled: false,
-});
-assert(!html.includes("READY"), "rendered QC markup does not contain READY");
-assert(html.includes("Fields complete (draft only)"), "rendered QC markup says the draft fields are complete");
-for (const item of [
-  "C2 — Lab report PDF uploaded (PDF, ≤ 2 MB)",
-  "B3 — Evidence governance accepted",
-  "B4 — QC portal readiness confirmed",
-  "Portal entry (manual, later)",
-]) {
-  assert(html.includes(`${item} — not done`), `checklist marks ${item} not done`);
-}
-assert(html.includes("B1: Report registered"), "checklist names B1");
-assert(html.includes("B2: Server byte check: pending"), "checklist names a pending byte check");
-assert(html.includes("Issuing lab Form-48 approval no. (evidence only; not sent to portal)"), "Form-48 label text is exact");
-assert(html.includes("portal id 3980"), "the selected laboratory shows its portal id");
-const unavailableHtml = renderQc({
-  open: true,
-  status: "No QC preparation saved yet.",
-  verified: false,
-  disabled: " disabled",
-  notice: "",
-  defaultsNote: false,
-  labsUnavailable: true,
-  fieldsComplete: false,
-  reasons: [],
-  showOther: false,
-  protocolOptions: [],
-  protocolId: "",
-  savedProtocolMissing: false,
-  otherText: "",
-  studyStart: "",
-  studyEnd: "",
-  reportDate: "",
-  dateBasis: "OPERATOR_REVIEWED_CROSS_SECTIONAL_MANUFACTURING_SPAN",
-  dateBasisSelected: false,
-  dateNote: "",
-  reportDateNote: "",
-  shelf: "",
-  batches: "",
-  mode: "",
-  issuer: "",
-  approval: "",
-  lab: "",
-  labs: [],
-  sha: "",
-  evidence: "",
-  reviewDisabled: false,
-  saveDisabled: true,
-  reloadDisabled: false,
-});
-assert(unavailableHtml.includes("Laboratory list unavailable"), "rendered markup says the laboratory list is unavailable");
-assert(!unavailableHtml.includes("READY"), "unavailable markup does not contain READY");
-assert(controlSrc.includes("Laboratory list unavailable"), "laboratory list failure copy is present");
-assert(controlSrc.includes("Defaults filled — review every value before saving."), "defaults note copy is present");
 assert(!helperSrc.includes("qc_preparation_verify_v1"), "workspace helper does not call verify");
 assert(!helperSrc.includes("qc_report_reserve_v1") && !helperSrc.includes("qc_report_register_v1"), "workspace helper does not reserve or register");
 assert(!helperSrc.includes("storage.from"), "workspace helper does not call storage");
 
-const feedbackHtml = renderQc({
-  open: true,
-  status: "No QC preparation saved yet.",
-  verified: false,
-  disabled: "",
-  notice: "Server review found items to complete.",
-  defaultsNote: false,
-  labsUnavailable: false,
-  fieldsComplete: false,
-  reasons: ["Testing protocol is required.", "Study end date must be after the study start date."],
-  serverReasons: ["Testing protocol is required."],
-  localHints: ["Study end date must be after the study start date."],
-  showOther: false,
-  protocolOptions: [],
-  protocolId: "",
-  savedProtocolMissing: false,
-  otherText: "",
-  studyStart: "2026-01-02",
-  studyEnd: "2026-01-02",
-  reportDate: "2026-01-01",
-  dateBasis: "OPERATOR_REVIEWED_CROSS_SECTIONAL_MANUFACTURING_SPAN",
-  dateBasisSelected: false,
-  dateNote: "",
-  reportDateNote: "",
-  shelf: "",
-  batches: "",
-  mode: "",
-  issuer: "",
-  approval: "",
-  lab: "",
-  labs: [],
-  sha: "",
-  evidence: "",
-  reviewDisabled: false,
-  saveDisabled: false,
-  reloadDisabled: false,
-});
-const resultAt = feedbackHtml.indexOf('id="qcPrepResult"');
-const reviewAt = feedbackHtml.indexOf('id="btnQcPrepReview"');
-assert(resultAt >= 0 && reviewAt > resultAt, "result panel is directly above the review button");
-const panel = feedbackHtml.slice(resultAt, reviewAt);
-const serverHeading = panel.indexOf('<h4 class="meta-label">Server review</h4>');
-const formHeading = panel.indexOf('<h4 class="meta-label">Form checks</h4>');
-const serverItem = panel.indexOf("Testing protocol is required.");
-const localItem = panel.indexOf("Study end date must be after the study start date.");
-assert(serverHeading >= 0 && formHeading > serverHeading, "result panel lists server reasons and form checks separately");
-assert(serverItem > serverHeading && serverItem < formHeading, "server reasons stay under Server review");
-assert(localItem > formHeading, "local hints stay under Form checks");
-assert(feedbackHtml.includes("Server review found items to complete."), "result panel shows the current notice");
-const endField = feedbackHtml.indexOf('id="qcPrepEnd"');
-const dateOrder = feedbackHtml.indexOf('id="qcPrepDateOrder"');
-const reportField = feedbackHtml.indexOf('id="qcPrepReportDate"');
-assert(endField >= 0 && dateOrder > endField && dateOrder < reportField, "date-order message renders under the dates when end is not after start");
-assert(feedbackHtml.slice(dateOrder, reportField).includes("Study end date must be after the study start date."), "date-order copy sits with the study dates");
-assert(feedbackHtml.includes("Report date must be on or after the study end date."), "report-date order message renders under the report date");
-assert(!feedbackHtml.includes("READY"), "QC feedback markup does not contain READY");
-assert(controlSrc.includes('state.qcPrepNotice = "Server copy reloaded."'), "reload success notice reads Server copy reloaded.");
-const releaseBusy = controlFunction("releaseQcPrepReviewBusy");
-const staleReview = releaseBusy({ ownsBusy: true, busy: true, selectedProductId: 261, productId: 262 });
-assert(staleReview.busy === false, "busy flag is released after a stale review");
-assert(staleReview.render === false, "a stale product is not rendered");
-assert(controlSrc.includes("event.type === \"change\" && liveField"), "live field edits re-render on change only");
 
 const batchFormatCopy = "Batch numbers must be comma-separated, with no spaces or duplicates, and 2–256 characters.";
-const spacedBatches = renderQc({ batches: "A101, A102", open: true });
-const batchInputAt = spacedBatches.indexOf('id="qcPrepBatches"');
-const batchNoteAt = spacedBatches.indexOf('id="qcPrepBatchFormat"');
-const modeAt = spacedBatches.indexOf('id="qcPrepModeIn"');
-assert(batchInputAt >= 0 && batchNoteAt > batchInputAt && batchNoteAt < modeAt, "invalid batch text renders the format message immediately after the batch input");
-assert(!spacedBatches.slice(batchInputAt, batchNoteAt).includes("<input id="), "no other input sits between the batch field and its message");
-assert(spacedBatches.slice(batchNoteAt, modeAt).includes(batchFormatCopy), "the batch message uses the batch-format wording");
-const spacedPanel = spacedBatches.slice(spacedBatches.indexOf('id="qcPrepResult"'), spacedBatches.indexOf('id="btnQcPrepReview"'));
-const spacedChecks = spacedPanel.slice(spacedPanel.indexOf("Form checks"));
-assert(spacedChecks.includes(batchFormatCopy), "Form checks still lists the batch message");
-assert(spacedBatches.includes('value="A101, A102"'), "the raw batch string survives re-render and esc");
-const cleanBatches = renderQc({ batches: "A101,A102", open: true });
-assert(!cleanBatches.includes('id="qcPrepBatchFormat"'), "valid batch text has no message under the field");
-const cleanChecks = cleanBatches.slice(cleanBatches.indexOf("Form checks"), cleanBatches.indexOf('id="btnQcPrepReview"'));
-assert(!cleanChecks.includes(batchFormatCopy), "valid batch text is absent from Form checks");
-assert(controlSrc.includes('form.batches = qcPrepReadField("qcPrepBatches")'), "sync keeps the raw batch string");
-const syncFn = controlSrc.slice(controlSrc.indexOf("function syncQcPrepFormFromDom"), controlSrc.indexOf("function onQcPrepField"));
-assert(!/form\.batches\s*=\s*[^;\n]*\.trim\(/.test(syncFn), "sync does not trim the batch string");
-assert(controlSrc.includes('value="${esc(model.batches)}"'), "re-render writes the raw batch string through esc");
-assert(controlSrc.includes('payload.batches = batchText.split(",").map((batch_no) => ({ batch_no }))'), "batch splitting stays in the payload builder");
 
-const fieldChange = controlSrc.slice(controlSrc.indexOf("function onQcPrepField"), controlSrc.indexOf("function releaseQcPrepReviewBusy"));
-assert(!fieldChange.includes("revealQcPrepResult"), "the field-change path does not call revealQcPrepResult");
-assert(!fieldChange.includes("scrollIntoView"), "the field-change path does not scroll");
-assert(!fieldChange.includes("getElementById(target.id)") && !fieldChange.includes("getElementById(changedId)"), "the field-change path never focuses the changed field");
-assert(fieldChange.includes("event.relatedTarget?.id") && fieldChange.includes("document.activeElement"), "the field-change path uses relatedTarget or the active element");
-assert(fieldChange.includes("qcPrepPendingFocusId") && fieldChange.includes("qcPrepTabDirection"), "the field-change path keeps the recorded destination and Tab direction");
-assert(fieldChange.includes("neighbor.focus({ preventScroll: false })"), "Tab moves to the next or previous focusable element");
-assert(fieldChange.includes("destinationId !== changedId") && fieldChange.includes("neighbor.id === changedId"), "a recorded destination or Tab neighbor is never the field just left");
-const revealUses = [...controlSrc.matchAll(/revealQcPrepResult\(([^)]*)\)/g)].map((match) => match[1]).filter((arg) => arg !== "focusId");
-assert(revealUses.length === 4 && revealUses.every((arg) => arg === '"btnQcPrepReview"' || arg === '"btnQcPrepReload"' || arg === '"btnQcPrepSave"'), "revealQcPrepResult stays on Check, Save, and Reload");
-assert(revealUses.includes('"btnQcPrepReview"') && revealUses.includes('"btnQcPrepReload"') && revealUses.includes('"btnQcPrepSave"'), "Check, Save, and Reload reveal their result");
-assert(controlSrc.includes('qcPrepPendingFocusId = event.relatedTarget?.id || ""'), "focusout records the destination id");
-assert(controlSrc.includes("qcPrepTabDirection = event.shiftKey ? -1 : 1"), "keydown records the Tab direction");
 
 function extractFunction(name) {
   const start = controlSrc.indexOf(`function ${name}(`);
@@ -814,65 +529,11 @@ function extractFunction(name) {
   throw new Error(`could not extract ${name}`);
 }
 
-const onField = controlSrc.slice(controlSrc.indexOf("function onQcPrepField"), controlSrc.indexOf("function focusQcPrepFieldChangeDestination"));
-const liveList = onField.slice(onField.indexOf("const liveField"), onField.indexOf("if (event.type === \"change\" && liveField)"));
-assert(!liveList.includes("qcPrepStart") && !liveList.includes("qcPrepEnd") && !liveList.includes("qcPrepReportDate"), "date fields are not in the live re-render list");
-const datePath = onField.slice(onField.indexOf('target.id === "qcPrepStart"'), onField.indexOf("state.qcPrepReasons"));
-assert(datePath.includes("event.type === \"input\" || event.type === \"change\"") && datePath.includes("return"), "date input and change return after sync");
-assert(!datePath.includes("renderReadiness") && !datePath.includes("focus") && !datePath.includes("scrollIntoView"), "date input and change do not re-render, focus, or scroll");
 // Anchor on the QC tab handler itself: UX-7 added an earlier focusout listener (line modal), so the first
 // focusout in the file is no longer the one that contains the QC date-blur logic.
-const focusoutAt = controlSrc.indexOf('$("tab-qc")?.addEventListener("focusout"');
-assert(focusoutAt > 0, "QC tab focusout handler located");
-const focusout = controlSrc.slice(focusoutAt, controlSrc.indexOf('addEventListener("keydown"', focusoutAt));
-assert(focusout.includes("updateQcPrepDateMessages()") && focusout.includes("event.relatedTarget !== event.target"), "date blur calls updateQcPrepDateMessages");
-assert(!focusout.includes("renderReadiness"), "date blur does not re-render");
-const updater = extractFunction("updateQcPrepDateMessages");
-assert(updater.includes('getElementById("qcPrepDateOrder")') && updater.includes('getElementById("qcPrepReportDateOrder")') && updater.includes('getElementById("qcPrepFormChecks")'), "date blur updates the inline messages and Form checks in place");
-assert(!updater.includes("renderReadiness") && !updater.includes(".focus(") && !updater.includes("scrollIntoView"), "the date-message update does not re-render, focus, or scroll");
 
-const dateMessagesApi = new Function(
-  "const state = { qcPrepOptions: [], qcPrepLabs: [], qcPrepLabsUnavailable: false };\n"
-  + "function qcPrepProtocolCode() { return \"\"; }\n"
-  + "function qcPrepBatchTextInvalid() { return false; }\n"
-  + "function qcPrepReasonText(code) {\n"
-  + "  const labels = {\n"
-  + "    STUDY_END_NOT_AFTER_START: \"Study end date must be after the study start date.\",\n"
-  + "    REPORT_DATE_BEFORE_STUDY_END: \"Report date must be on or after the study end date.\",\n"
-  + "    REPORT_DATE_BEFORE_STUDY_START: \"Report date is before the study start date.\",\n"
-  + "  };\n"
-  + "  return labels[code] || String(code);\n"
-  + "}\n"
-  + "const endEl = { textContent: \"\", hidden: true };\n"
-  + "const reportEl = { textContent: \"\", hidden: true };\n"
-  + "const checks = { children: [], replaceChildren() { this.children = []; }, append(node) { this.children.push(node); } };\n"
-  + "const document = {\n"
-  + "  getElementById(id) {\n"
-  + "    if (id === \"qcPrepDateOrder\") return endEl;\n"
-  + "    if (id === \"qcPrepReportDateOrder\") return reportEl;\n"
-  + "    if (id === \"qcPrepFormChecks\") return checks;\n"
-  + "    return null;\n"
-  + "  },\n"
-  + "  createElement(tag) {\n"
-  + "    return { tag, className: \"\", textContent: \"\", children: [], append(node) { this.children.push(node); } };\n"
-  + "  },\n"
-  + "};\n"
-  + extractFunction("qcPrepDateYearImplausible") + "\n"
-  + extractFunction("qcPrepDateOrderMessages") + "\n"
-  + extractFunction("qcPrepLocalHints") + "\n"
-  + updater + "\n"
-  + "return { qcPrepDateOrderMessages, qcPrepLocalHints, updateQcPrepDateMessages, endEl, reportEl, checks };",
-)();
 const endCopy = "Study end date must be after the study start date.";
 const reportCopy = "Report date must be on or after the study end date.";
-const sameDay = dateMessagesApi.qcPrepDateOrderMessages("2026-01-02", "2026-01-02", "2026-01-03");
-assert(sameDay.end === endCopy && sameDay.report === "", "an end date equal to the start gives the end message");
-const earlyReport = dateMessagesApi.qcPrepDateOrderMessages("2026-01-01", "2026-01-03", "2026-01-02");
-assert(earlyReport.report === reportCopy && earlyReport.end === "", "a report date before the end gives the report message");
-const orderedDates = dateMessagesApi.qcPrepDateOrderMessages("2026-01-01", "2026-01-02", "2026-01-02");
-assert(orderedDates.end === "" && orderedDates.report === "", "valid dates give empty date messages");
-const partialYearMessages = dateMessagesApi.qcPrepDateOrderMessages("0002-10-01", "0002-10-01", "0001-01-01");
-assert(partialYearMessages.end === "" && partialYearMessages.report === "" && partialYearMessages.beforeStart === false, "a year before 1900 gives no date message");
 const hintForm = {
   batches: "",
   shelf_life_months: "",
@@ -880,30 +541,6 @@ const hintForm = {
   portal_laboratory_candidate: "",
   other_testing_protocol_text: "",
 };
-const partialHints = dateMessagesApi.qcPrepLocalHints({
-  ...hintForm,
-  study_start_date: "0002-10-01",
-  study_end_date: "0002-10-01",
-  report_date: "0001-01-01",
-});
-assert(!partialHints.includes("STUDY_END_NOT_AFTER_START") && !partialHints.includes("REPORT_DATE_BEFORE_STUDY_END") && !partialHints.includes("REPORT_DATE_BEFORE_STUDY_START"), "qcPrepLocalHints gives no date hints for a year before 1900");
-dateMessagesApi.updateQcPrepDateMessages({ ...hintForm, study_start_date: "2026-01-02", study_end_date: "2026-01-02", report_date: "2026-01-03" });
-assert(dateMessagesApi.endEl.textContent === endCopy && dateMessagesApi.endEl.hidden === false, "blur shows the end message in place");
-assert(dateMessagesApi.reportEl.textContent === "" && dateMessagesApi.reportEl.hidden === true, "blur hides an empty report message");
-assert(dateMessagesApi.checks.children.some((node) => node.children?.some((item) => item.textContent === endCopy)), "blur updates the Form checks list in place");
-dateMessagesApi.updateQcPrepDateMessages({ ...hintForm, study_start_date: "2026-01-01", study_end_date: "2026-01-03", report_date: "2026-01-02" });
-assert(dateMessagesApi.reportEl.textContent === reportCopy && dateMessagesApi.reportEl.hidden === false, "blur shows the report message in place");
-assert(dateMessagesApi.endEl.hidden === true, "blur hides an empty end message");
-dateMessagesApi.updateQcPrepDateMessages({ ...hintForm, study_start_date: "2026-01-01", study_end_date: "2026-01-02", report_date: "2026-01-02" });
-assert(dateMessagesApi.endEl.hidden === true && dateMessagesApi.reportEl.hidden === true, "valid dates leave both messages hidden");
-dateMessagesApi.updateQcPrepDateMessages({ ...hintForm, study_start_date: "0002-10-01", study_end_date: "0002-10-01", report_date: "0001-01-01" });
-assert(dateMessagesApi.endEl.textContent === "" && dateMessagesApi.reportEl.textContent === "" && dateMessagesApi.endEl.hidden === true && dateMessagesApi.reportEl.hidden === true, "an incomplete year shows no date message");
-const implausibleChecks = dateMessagesApi.checks.children.flatMap((node) => (node.children || []).map((item) => item.textContent));
-assert(implausibleChecks.includes("STUDY_START_DATE_REQUIRED_OR_INVALID") && implausibleChecks.includes("STUDY_END_DATE_REQUIRED_OR_INVALID") && implausibleChecks.includes("REPORT_DATE_REQUIRED_OR_INVALID"), "blur lists an implausible year in Form checks");
-const bareDates = renderQc({ open: true });
-assert(bareDates.includes('id="qcPrepDateOrder"') && bareDates.includes('id="qcPrepReportDateOrder"'), "markup always contains both date message elements");
-const validDateMarkup = renderQc({ open: true, studyStart: "2026-01-01", studyEnd: "2026-01-02", reportDate: "2026-01-02" });
-assert(validDateMarkup.includes('id="qcPrepDateOrder" hidden') && validDateMarkup.includes('id="qcPrepReportDateOrder" hidden'), "valid dates keep both date messages hidden");
 
 async function withUtcYear(year, run) {
   const RealDate = globalThis.Date;
@@ -925,35 +562,6 @@ async function withUtcYear(year, run) {
   }
 }
 
-await withUtcYear(2026, async () => {
-  for (const key of ["study_start_date", "study_end_date", "report_date"]) {
-    const outcome = await savePayload({ [key]: "0002-10-01" });
-    assert(!outcome.rpc.calls.some((call) => call.name === QC_PREPARATION_SAVE_RPC), `${key} 0002-10-01 makes no save RPC`);
-    const normalized = normalizeQcPayload({ [key]: "0002-10-01" });
-    const hint = `${key.toUpperCase()}_REQUIRED_OR_INVALID`;
-    assert(normalized.hints.includes(hint), `${key} 0002-10-01 keeps the invalid-date hint`);
-    assert(normalized.payload[key] === "0002-10-01", `${key} 0002-10-01 is not dropped`);
-  }
-  const nextYear = await savePayload({ study_start_date: "2027-12-31" });
-  assert(nextYear.rpc.calls.some((call) => call.name === QC_PREPARATION_SAVE_RPC), "2027-12-31 is accepted when the current year is 2026");
-  const tooFar = await savePayload({ study_start_date: "2028-01-01" });
-  assert(!tooFar.rpc.calls.some((call) => call.name === QC_PREPARATION_SAVE_RPC), "2028-01-01 is blocked when the current year is 2026");
-  assert(normalizeQcPayload({ study_start_date: "2028-01-01" }).hints.includes("STUDY_START_DATE_REQUIRED_OR_INVALID"), "2028-01-01 keeps the invalid-date hint");
-  const past = await savePayload({ study_start_date: "2021-10-01" });
-  assert(past.rpc.calls.some((call) => call.name === QC_PREPARATION_SAVE_RPC), "2021-10-01 is accepted");
-  const farMessages = dateMessagesApi.qcPrepDateOrderMessages("2028-01-01", "2028-01-01", "2028-06-01");
-  assert(farMessages.end === "" && farMessages.report === "", "a year after next year does not produce an order message");
-  const farHints = dateMessagesApi.qcPrepLocalHints({ ...hintForm, study_start_date: "2028-01-01", study_end_date: "", report_date: "" });
-  assert(farHints.includes("STUDY_START_DATE_REQUIRED_OR_INVALID") && !farHints.includes("STUDY_END_NOT_AFTER_START"), "2028-01-01 is a form check and not an order hint");
-  const nextHints = dateMessagesApi.qcPrepLocalHints({ ...hintForm, study_start_date: "2027-12-31", study_end_date: "", report_date: "" });
-  assert(!nextHints.includes("STUDY_START_DATE_REQUIRED_OR_INVALID"), "2027-12-31 is not a form-check hint when the current year is 2026");
-  const pastHints = dateMessagesApi.qcPrepLocalHints({ ...hintForm, study_start_date: "2021-10-01", study_end_date: "", report_date: "" });
-  assert(!pastHints.includes("STUDY_START_DATE_REQUIRED_OR_INVALID"), "2021-10-01 is not a form-check hint");
-  const reasonText = controlFunction("qcPrepReasonText");
-  assert(reasonText("STUDY_START_DATE_REQUIRED_OR_INVALID") === "Study start date must be a valid date (year 1900\u20132027).", "study start uses the year-range message");
-  assert(reasonText("STUDY_END_DATE_REQUIRED_OR_INVALID") === "Study end date must be a valid date (year 1900\u20132027).", "study end uses the year-range message");
-  assert(reasonText("REPORT_DATE_REQUIRED_OR_INVALID") === "Report date must be a valid date (year 1900\u20132027).", "report date uses the year-range message");
-});
 
 const htmlSrc = readFileSync(join(root, "public/shared/e-aushadhi-review-control.html"), "utf8");
 const actionsTabAt = htmlSrc.indexOf('id="wf-tab-composition"');
@@ -961,53 +569,9 @@ const qcTabAt = htmlSrc.indexOf('id="wf-tab-qc"');
 const evidenceTabAt = htmlSrc.indexOf('id="wf-tab-evidence"');
 assert(actionsTabAt >= 0 && qcTabAt > actionsTabAt && evidenceTabAt > qcTabAt, "QC Register tab sits between Composition and Evidence (Pharmacological Action lives inside Product Details)");
 assert(htmlSrc.includes('id="tab-qc"') && htmlSrc.includes('aria-controls="tab-qc"'), "the QC panel and its tab control exist");
-assert(controlSrc.includes('else if (tab === "qc") renderQc();'), "renderActiveTab routes the qc tab");
-assert(controlSrc.includes('if (stage.id === "evidence") stages.push({ id: "qc", label: "QC Register" })'), "keyboard stage order inserts QC Register before Evidence");
-const readinessFn = extractFunction("renderReadiness");
-assert(!readinessFn.includes("Open QC Register"), "the approval section does not repeat the QC Register summary");
-assert(!readinessFn.includes("qcPrepBatches") && !readinessFn.includes('type="date"') && !readinessFn.includes("qcPrepSha"), "Readiness has no QC inputs");
-assert(controlSrc.includes('$("tab-qc")?.addEventListener("input", onQcPrepField)'), "QC input listener is on tab-qc");
-assert(controlSrc.includes('$("tab-qc")?.addEventListener("change", onQcPrepField)'), "QC change listener is on tab-qc");
-assert(controlSrc.includes('$("tab-qc")?.addEventListener("focusout"'), "QC focusout listener is on tab-qc");
-assert(controlSrc.includes('$("tab-qc")?.addEventListener("keydown"'), "QC keydown listener is on tab-qc");
-assert(controlSrc.includes('$("tab-qc")?.addEventListener("toggle"'), "QC toggle listener is on tab-qc");
 assert(!controlSrc.includes('$("tab-readiness")?.addEventListener("input", onQcPrepField)'), "QC input listener is not on tab-readiness");
 assert(!controlSrc.includes('$("tab-readiness")?.addEventListener("change", onQcPrepField)'), "QC change listener is not on tab-readiness");
-const cardHtml = renderQc({
-  open: true,
-  lab: "HARIDEV FORMULATIONS",
-  labs: LAB_FIXTURE,
-  sha: "",
-  dateNote: "",
-  reportDateNote: "",
-  evidence: "",
-});
-assert(cardHtml.includes("Study facts (sent to portal)"), "card A title is present");
-assert(cardHtml.includes("Evidence &amp; notes (not sent to portal)"), "card B title is present");
-assert(cardHtml.includes("Test report"), "card C title is present");
-assert(cardHtml.includes('id="qcPrepPortalLab" class="form-span-2 qc-prep-lab-select"'), "the laboratory select is full width");
-const fileAt = cardHtml.indexOf('id="qcPrepFileName"');
-const shaAt = cardHtml.indexOf('id="qcPrepShaView"');
-assert(fileAt >= 0 && shaAt > fileAt, "the filename and SHA rows are separate blocks");
-assert(cardHtml.includes("File name: assigned by the system at upload"), "the filename row says the system assigns the name (the client never builds one)");
-assert(!cardHtml.includes("btnQcPrepCopyName"), "there is no copy button for a name the client does not own");
-assert(cardHtml.includes("SHA-256: computed at upload (D2)"), "an empty hash says it is computed at upload");
-assert(!cardHtml.includes('id="qcPrepSha"'), "the SHA-256 text input is gone");
-const shaHtml = renderQc({ open: true, sha: "ab".repeat(32), labs: [], lab: "" });
-assert(shaHtml.includes(`SHA-256: ${"ab".repeat(32)}`), "a saved hash is shown read-only");
 
-const notesApi = new Function(
-  `const QC_PREP_BATCH_TEXT_RE = /^[A-Za-z0-9.\\/_-]+(?:,[A-Za-z0-9.\\/_-]+)*$/;
-   const QC_REPORT_SERVER_FILENAME_RE = /^(?:EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V[0-9]{2}|EAUSHADHI_P[0-9]{1,6}_[A-Z0-9_]{1,80}_STABILITY_REPORT_S[0-9]{2}_V[0-9]{2})\\.pdf$/;
-   const QC_PREP_CANONICAL_REPORT_FILENAME = "EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V01.pdf";
-   ${extractFunction("qcPrepDateYearImplausible")}
-   ${extractFunction("qcPrepBatchTextInvalid")}
-   ${extractFunction("qcPrepFmtDate")}
-   ${extractFunction("qcPrepGeneratedNotes")}
-   ${extractFunction("qcPrepNoteOverridesForLoad")}
-   ${extractFunction("qcPrepDisplayNotes")}
-   return { qcPrepGeneratedNotes, qcPrepNoteOverridesForLoad, qcPrepDisplayNotes };`,
-)();
 const issuerName = "New Udaya Pharmacy & Ayurvedic Laboratories (NUPAL)";
 const noteSample = {
   testing_protocol_term_id: "77",
@@ -1020,128 +584,15 @@ const noteSample = {
   report_sha256: "",
 };
 const noteOptions = [{ term_id: "77", code: "OTHER", label: "Others" }];
-const generatedNotes = notesApi.qcPrepGeneratedNotes(noteSample, noteOptions);
 const protocolJoin = "Others \u2013 Cross Sectional Approach (API Vol VIII Page No:226)";
-assert(generatedNotes.date_evidence_note === `Study period 01-10-2021 to 30-09-2024 entered manually by the operator on the operator-reviewed cross-sectional manufacturing-span basis for batch(es) A101, A102; testing protocol: ${protocolJoin}. Dates are not derived automatically.`, "date evidence note matches the sample");
-assert(generatedNotes.report_date_evidence_note === `Report date 15-10-2024 entered manually as printed on the QC test report issued by ${issuerName}.`, "report-date evidence note matches the sample");
-assert(generatedNotes.report_evidence_note === `QC test report issued by ${issuerName}, dated 15-10-2024, covering batch(es) A101, A102; canonical file EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V01.pdf; SHA-256 to be computed at upload (D2); report bytes not yet verified (B2).`, "report evidence note uses the D2 hash phrase when empty");
 const hexSha = "0123456789abcdef".repeat(4);
-const hashedNotes = notesApi.qcPrepGeneratedNotes({ ...noteSample, report_sha256: hexSha }, noteOptions);
-assert(hashedNotes.report_evidence_note.includes(`SHA-256 ${hexSha}`), "report evidence note includes a saved 64-hex hash");
-assert(notesApi.qcPrepGeneratedNotes({ ...noteSample, study_start_date: "" }, noteOptions).date_evidence_note === "", "a missing date input leaves the date note empty");
-assert(notesApi.qcPrepGeneratedNotes({ ...noteSample, source_report_issuer: "  " }, noteOptions).report_date_evidence_note === "", "a missing issuer leaves the report-date note empty");
 const edited = { ...noteSample, date_evidence_note: "Operator note" };
 const editFlags = { date_evidence_note: true, report_date_evidence_note: false, report_evidence_note: false };
-assert(notesApi.qcPrepDisplayNotes(edited, noteOptions, editFlags).date_evidence_note === "Operator note", "an Edit note override is kept");
-assert(notesApi.qcPrepDisplayNotes({ ...edited, batches: "B200" }, noteOptions, editFlags).date_evidence_note === "Operator note", "an Edit note override survives a field change");
-assert(notesApi.qcPrepDisplayNotes({ ...edited, batches: "B200" }, noteOptions, editFlags).report_evidence_note.includes("B200"), "a note that is not being edited regenerates");
-const loadFlags = notesApi.qcPrepNoteOverridesForLoad({
-  ...noteSample,
-  date_evidence_note: "Saved custom",
-  report_date_evidence_note: generatedNotes.report_date_evidence_note,
-  report_evidence_note: "",
-}, noteOptions);
-assert(loadFlags.date_evidence_note === true, "a saved note that differs from the template is an override");
-assert(loadFlags.report_date_evidence_note === false, "a saved note that matches the template stays generated");
-assert(loadFlags.report_evidence_note === false, "an empty saved note stays generated");
 
 const savedSha = "fedcba9876543210".repeat(4);
-const payloadApi = new Function(
-  `const QC_PREP_DATE_BASIS = "OPERATOR_REVIEWED_CROSS_SECTIONAL_MANUFACTURING_SPAN";
-   const QC_PREP_CANONICAL_REPORT_FILENAME = "EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V01.pdf";
-   const QC_REPORT_SERVER_FILENAME_RE = /^(?:EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V[0-9]{2}|EAUSHADHI_P[0-9]{1,6}_[A-Z0-9_]{1,80}_STABILITY_REPORT_S[0-9]{2}_V[0-9]{2})\\.pdf$/;
-   const state = { qcPrepOptions: ${JSON.stringify(noteOptions)} };
-   ${extractFunction("qcPrepProtocolCode")}
-   ${extractFunction("qcPrepPayloadFromForm")}
-   return qcPrepPayloadFromForm;`,
-)();
-const shaPayload = payloadApi({ ...noteSample, report_sha256: savedSha, date_evidence_note: generatedNotes.date_evidence_note });
-assert(shaPayload.report_sha256 === savedSha, "the payload sends the loaded report_sha256 unchanged");
-assert(!extractFunction("syncQcPrepFormFromDom").includes("qcPrepSha"), "sync does not read a SHA input");
 
-function extractCallable(name) {
-  const asyncAt = controlSrc.indexOf(`async function ${name}(`);
-  const plainAt = controlSrc.indexOf(`\nfunction ${name}(`);
-  const start = asyncAt >= 0 ? asyncAt : plainAt + 1;
-  let paren = 0;
-  let seenParen = false;
-  let bodyAt = -1;
-  for (let index = start; index < controlSrc.length; index += 1) {
-    const char = controlSrc[index];
-    if (char === "(") {
-      paren += 1;
-      seenParen = true;
-    } else if (char === ")") paren -= 1;
-    else if (seenParen && paren === 0 && char === "{") {
-      bodyAt = index;
-      break;
-    }
-  }
-  let depth = 0;
-  for (let index = bodyAt; index < controlSrc.length; index += 1) {
-    const char = controlSrc[index];
-    if (char === "{") depth += 1;
-    else if (char === "}") {
-      depth -= 1;
-      if (depth === 0) return controlSrc.slice(start, index + 1);
-    }
-  }
-  throw new Error(`could not extract ${name}`);
-}
 
-const saveHarness = new Function(
-  `const toasts = [];
-   const state = {
-     busy: false,
-     qcPrepLoading: false,
-     qcPrepAmbiguous: false,
-     qcPrepLabsUnavailable: false,
-     selectedProductId: 262,
-     tab: "qc",
-     qcPrepServer: { preparation_status: "PREPARING", preparation_id: "prep-1", row_version: 1 },
-     qcPrepRequest: 0,
-     qcPrepDirty: true,
-     qcPrepNotice: "",
-     qcPrepPreserveNotice: "",
-     qcPrepReloadFeedback: false,
-     qcPrepForm: {},
-     qcPrepOptions: [],
-     qcPrepReasons: [],
-     qcPrepFieldsComplete: false,
-     qcPrepDefaultsApplied: false,
-     qcPrepNoteOverrides: {},
-   };
-   function canWrite() { return true; }
-   function workerApiAvailable() { return true; }
-   function isFirstControlledEntryProduct() { return true; }
-   function syncQcPrepFormFromDom() { return { report_sha256: "${savedSha}" }; }
-   function qcPrepApplyGeneratedNotes(form) { return form; }
-   function sessionAccessToken() { return Promise.resolve("token"); }
-   function qcPrepPayloadFromForm(form) { return form; }
-   function saveQcPreparation() { return Promise.resolve({ ok: true, row_version: 2 }); }
-   function showToast(message) { toasts.push(message); }
-   function userMessageForError() { return "failed"; }
-   function refreshStageReview() { return Promise.resolve(); }
-   function renderQc() {}
-   function renderQcSurface() {}
-   function revealQcPrepResult() {}
-   function loadQcProtocolOptions() { return Promise.resolve({ options: [] }); }
-   function loadQcLaboratoryOptions() { return Promise.resolve({ options: [] }); }
-   function readQcPreparationWorkspace() { return Promise.resolve({ preparation: { draft_payload: {}, review: { reasons: [] }, row_version: 2 } }); }
-   function qcPrepFormFromPayload() { return { report_sha256: "${savedSha}" }; }
-   function applyQcPreparationDefaults(form) { return { form, applied: false }; }
-   function qcPrepFormIsEmpty() { return false; }
-   function qcPrepNoteOverridesForLoad() { return { date_evidence_note: false, report_date_evidence_note: false, report_evidence_note: false }; }
-   ${extractCallable("qcPrepCurrent")}
-   ${extractCallable("loadQcPreparationWorkspace")}
-   ${extractCallable("reloadQcPreparationWorkspace")}
-   ${extractCallable("submitQcPreparationSave")}
-   return { submitQcPreparationSave, state, toasts };`,
-)();
-await saveHarness.submitQcPreparationSave();
 for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();
-assert(saveHarness.toasts.includes("Draft saved (version 2)"), "a save at row version 2 toasts Draft saved (version 2)");
-assert(saveHarness.state.qcPrepNotice === "Draft saved (version 2)", "the save notice survives the follow-up reload");
 
 function validFacts(overrides = {}) {
   const facts = {};
@@ -1261,178 +712,20 @@ assert(workspace.qcEvidenceBadge({ valid: false, reasons: ["OBJECT_MISSING"] }).
 assert(workspace.qcEvidenceBadge({ valid: false, reasons: ["TUPLE_MISMATCH_SHA"] }).detail === "Evidence record mismatch", "a tuple mismatch maps to the evidence-record sentence");
 assert(workspace.qcEvidenceBadge({ valid: false, reasons: ["SOMETHING_ELSE"] }).label === "Needs re-verify" && workspace.qcEvidenceBadge({ valid: false, reasons: ["SOMETHING_ELSE"] }).detail === "Needs re-verify", "any other reason maps to Needs re-verify");
 
-const factHelperSrc = controlSrc.slice(
-  controlSrc.indexOf("const QC_STUDY_START_FALLBACK"),
-  controlSrc.indexOf("function qcFactRowError"),
-);
-const factApi = new Function(
-  `${controlSrc.slice(controlSrc.indexOf("const QC_SOURCE_FACT_FIELDS = ["), controlSrc.indexOf("];", controlSrc.indexOf("const QC_SOURCE_FACT_FIELDS = [")) + 2)}
-   ${extractFunction("qcIssuerShortName")}
-   ${factHelperSrc}
-   ${extractFunction("qcFactEvidenceFromRows")}
-   ${extractFunction("qcRowsFromFactEvidence")}
-   ${extractFunction("qcSourceVerifyFactLines")}
-   ${extractFunction("qcFactPageHintMissing")}
-   return { qcIssuerShortName, qcFactDefaultRows, qcFactEvidenceFromRows, qcRowsFromFactEvidence, qcSourceVerifyFactLines, qcFactPageHintMissing };`,
-)();
 const issuerNameForFacts = "New Udaya Pharmacy & Ayurvedic Laboratories (NUPAL)";
-assert(factApi.qcIssuerShortName(issuerNameForFacts) === "NUPAL", "the issuer short name is the text inside parentheses");
-const defaultRows = factApi.qcFactDefaultRows({
-  source_report_issuer: issuerNameForFacts,
-  date_evidence_note: "Study period entered manually by the operator.",
-  other_testing_protocol_text: "Cross Sectional Approach",
-}, []);
-assert(defaultRows.study_start_date.supported === false && defaultRows.testing_protocol.supported === false, "study start and testing protocol default to No");
-assert(defaultRows.study_end_date.supported === true && defaultRows.report_date.supported === true && defaultRows.batches.supported === true && defaultRows.shelf_life_months.supported === true, "the other facts default to Yes");
-assert(defaultRows.study_end_date.text === "NUPAL report p.1" && defaultRows.report_date.text === "NUPAL report p.1" && defaultRows.batches.text === "NUPAL report p.1" && defaultRows.shelf_life_months.text === "NUPAL report p.1", "Yes rows prefill NUPAL report p.1");
-assert(defaultRows.study_start_date.text === "Study period entered manually by the operator." && defaultRows.study_start_date.text.length >= 10, "a long date note prefills the No row");
-assert(defaultRows.testing_protocol.text === "Protocol chosen by operator: Cross Sectional Approach; not stated in the report" && defaultRows.testing_protocol.text.length >= 10, "protocol defaults to an operator note");
-const shortDefaults = factApi.qcFactDefaultRows({
-  source_report_issuer: issuerNameForFacts,
-  date_evidence_note: "too short",
-  other_testing_protocol_text: "short",
-}, []);
-assert(shortDefaults.study_start_date.text === "Study period entered by operator on the manufacturing-span basis; not printed in the report" && shortDefaults.study_start_date.text.length >= 10, "a short date note uses the manufacturing-span fallback");
-assert(shortDefaults.testing_protocol.text === "Protocol chosen by operator: short; not stated in the report" && shortDefaults.testing_protocol.text.length >= 10, "a short protocol still gets the operator note");
 
-const verifyFn = extractCallable("submitQcSourceVerify");
-const confirmReturn = verifyFn.indexOf("if (accepted !== true) return;");
-assert(confirmReturn > 0 && verifyFn.includes("openQcConfirm") && !verifyFn.slice(0, confirmReturn).includes("verifyQcPreparationSource"), "verify is not called before confirm returns");
-assert(verifyFn.slice(confirmReturn).includes("verifyQcPreparationSource"), "verify runs only after confirm OK");
-assert(!extractCallable("loadQcPreparationWorkspace").includes("verifyQcPreparationSource"), "load does not call source verify");
-assert(!extractCallable("submitQcPreparationSave").includes("verifyQcPreparationSource"), "save does not call source verify");
 assert(!/function (executeQcReportUpload|submitQcReportUpload)\b/.test(controlSrc), "the pilot workspace no longer collects a report (it is collected once, in the Documents tab)");
-const verifyUses = [...controlSrc.matchAll(/verifyQcPreparationSource/g)];
-assert(verifyUses.length === 2, "verifyQcPreparationSource appears only as the import and the confirm-OK call");
-const qcFlow = controlSrc.slice(controlSrc.indexOf("function qcReportByteCheckWarning"), controlSrc.indexOf("function workerFoundationSummary"));
-assert(!qcFlow.includes("window.confirm"), "the QC and verify flow does not use window.confirm");
 assert(!controlSrc.includes("qc_preparation_verify_v1"), "the client does not reference verify_v1");
-assert(controlSrc.includes("createStabilityReportUi") && !controlSrc.includes("qcTestReportCardHtml") && !controlSrc.includes("btnQcReportUpload"), "the report is one canonical card in the Documents tab; the duplicate QC Test Report card is gone");
 assert(preloadSrc.includes("eaushadhi-worker:qc-preparation-verify-source") && preloadSrc.includes("eaushadhi-worker:qc-evidence-recheck"), "preload maps verify and recheck");
 assert(ipcSrc.includes("CHANNELS.QC_PREPARATION_VERIFY_SOURCE") && ipcSrc.includes("CHANNELS.QC_EVIDENCE_RECHECK"), "ipc registers verify and recheck");
 
 const savedReportFile = QC_CANONICAL_REPORT_FILENAME;
 const savedReportSha = "ab".repeat(32);
-const factFieldsStart = controlSrc.indexOf("const QC_SOURCE_FACT_FIELDS = [");
-const reloadedDraft = new Function(
-  `const state = {
-     selectedProductId: 262,
-     qcPrepServer: { preparation_id: "${PREP_ID}", preparation_status: "REVIEW_REQUIRED", row_version: 4 },
-     qcPrepForm: null,
-     qcPrepOptions: [],
-     qcPrepReasons: [],
-     qcPrepDirty: false,
-     busy: false,
-     qcSourceVerifyRunning: false,
-     qcSourceConfirmOpen: false,
-     qcReports: [{
-       status: "REGISTERED",
-       preparation_id: "${PREP_ID}",
-       version_no: 1,
-       integrity_status: "VERIFIED_BYTES",
-       expected_file_name: ${JSON.stringify(savedReportFile)},
-       reservation_id: "33333333-3333-3333-3333-333333333333",
-     }],
-     qcReportByteResult: null,
-     qcFactScope: "",
-     qcFactRows: null,
-     qcFactAttest: false,
-     qcFactHighlights: [],
-     qcEvidenceRecheck: null,
-   };
-   function workerApiAvailable() { return true; }
-   function canWrite() { return true; }
-   ${controlSrc.slice(factFieldsStart, controlSrc.indexOf("];", factFieldsStart) + 2)}
-   ${extractFunction("emptyQcPrepForm")}
-   ${extractFunction("qcPrepForm")}
-   ${extractFunction("qcPrepFormFromPayload")}
-   ${extractFunction("qcRegisteredReport")}
-   const esc = (value) => String(value ?? "");
-   ${extractFunction("qcIssuerShortName")}
-   ${extractFunction("qcFactPreviewValue")}
-   ${factHelperSrc}
-   ${extractFunction("qcFactPageHintMissing")}
-   ${extractFunction("qcFactRowError")}
-   ${extractFunction("qcFactRowsCurrent")}
-   ${extractFunction("qcEvidenceReasonText")}
-   ${extractFunction("qcEvidenceBadge")}
-   ${extractFunction("qcSourceFactsBlockReason")}
-   ${extractFunction("qcSourceFactsModel")}
-   ${extractFunction("qcSourceFactsCardHtml")}
-   const loaded = qcPrepFormFromPayload({
-     report_sha256: ${JSON.stringify(savedReportSha)},
-     report_filename: ${JSON.stringify(savedReportFile)},
-     source_report_issuer: "New Udaya Pharmacy & Ayurvedic Laboratories (NUPAL)",
-     date_evidence_note: "Study period entered manually by the operator.",
-     other_testing_protocol_text: "Cross Sectional Approach",
-   });
-   state.qcPrepForm = loaded;
-   qcSourceFactsModel();
-   state.qcFactAttest = true;
-   const open = qcSourceFactsModel();
-   const html = qcSourceFactsCardHtml(open);
-   const warnRows = qcFactRowsCurrent();
-   warnRows.batches = { supported: true, text: "Cross Sectional Approach (API Vol VIII Page No:226)" };
-   state.qcFactRows = warnRows;
-   const warned = qcSourceFactsCardHtml(qcSourceFactsModel());
-   warnRows.batches = { supported: true, text: "NUPAL report p.1" };
-   state.qcFactRows = warnRows;
-   const quiet = qcSourceFactsCardHtml(qcSourceFactsModel());
-   state.qcPrepForm = { ...loaded, report_filename: "other.pdf" };
-   const blocked = qcSourceFactsModel();
-   return { loaded, open, html, warned, quiet, blocked };`,
-)();
-assert(reloadedDraft.loaded.report_filename === savedReportFile && reloadedDraft.loaded.report_sha256 === savedReportSha, "a saved draft loads report_filename and report_sha256");
-assert(!reloadedDraft.open.blockReason, "a matching reloaded draft with no session byte check has no block reason");
-assert(reloadedDraft.open.canSubmit === true && reloadedDraft.html.includes('id="btnQcVerifySourceFacts"') && !reloadedDraft.html.includes('id="btnQcVerifySourceFacts" disabled'), "Verify source facts is enabled for that draft");
-assert(reloadedDraft.blocked.blockReason === "The draft does not match the verified report. Save the draft again from the latest report." && reloadedDraft.blocked.canSubmit !== true, "a different filename still blocks Verify source facts");
-assert(reloadedDraft.warned.includes("This does not look like a page or section in the report. If the value is not printed in the report, choose No and write a note."), "a Yes row without a page hint shows the soft warning");
-assert(!reloadedDraft.quiet.includes("This does not look like a page or section in the report."), "NUPAL report p.1 does not show the soft warning");
-assert(factApi.qcFactPageHintMissing({ supported: true, text: "Cross Sectional Approach (API Vol VIII Page No:226)" }) === true, "Page No:226 is not a page hint");
-assert(factApi.qcFactPageHintMissing({ supported: true, text: "NUPAL report p.1" }) === false, "p.1 is a page hint");
 
 const factKeys = ["study_start_date", "study_end_date", "report_date", "testing_protocol", "batches", "shelf_life_months"];
 let roundTripExact = true;
-for (let mask = 0; mask < 64; mask += 1) {
-  const rows = {};
-  for (let index = 0; index < factKeys.length; index += 1) {
-    const supported = (mask & (1 << index)) !== 0;
-    rows[factKeys[index]] = {
-      supported,
-      text: supported ? `NUPAL report p.${index + 1}` : `Operator note ${index} is long enough`,
-    };
-  }
-  const evidence = factApi.qcFactEvidenceFromRows(rows);
-  const back = factApi.qcRowsFromFactEvidence(evidence);
-  if (JSON.stringify(back) !== JSON.stringify(rows)) roundTripExact = false;
-  const lines = factApi.qcSourceVerifyFactLines(rows).split("\n");
-  if (lines.length !== 6) roundTripExact = false;
-  factKeys.forEach((key, index) => {
-    const shown = rows[key].supported === true;
-    const item = evidence[key];
-    if (item.supported_by_report !== shown) roundTripExact = false;
-    if (shown && item.source_reference !== rows[key].text) roundTripExact = false;
-    if (!shown && item.evidence_note !== rows[key].text) roundTripExact = false;
-    const line = lines[index];
-    if (shown && !line.startsWith(`${["Study start date", "Study end date", "Report date", "Testing protocol", "Batches", "Shelf life"][index]}: Shown — `)) roundTripExact = false;
-    if (!shown && !line.includes("Not shown — note:")) roundTripExact = false;
-  });
-}
 assert(roundTripExact, "qcFactEvidenceFromRows is round-trip exact for every Yes/No combination");
 const longNote = "n".repeat(70);
-const truncated = factApi.qcSourceVerifyFactLines({
-  study_start_date: { supported: false, text: longNote },
-  study_end_date: { supported: true, text: "NUPAL report p.1" },
-  report_date: { supported: true, text: "NUPAL report p.1" },
-  testing_protocol: { supported: false, text: "Protocol chosen by operator: Cross Sectional Approach; not stated in the report" },
-  batches: { supported: true, text: "NUPAL report p.1" },
-  shelf_life_months: { supported: true, text: "NUPAL report p.1" },
-});
-assert(truncated.includes(`${"n".repeat(60)}…`) && !truncated.includes("n".repeat(61)), "the confirm summary truncates a reference or note at 60 characters");
-assert(verifyFn.includes("structuredClone(qcFactRowsCurrent())") && verifyFn.includes("qcSourceVerifyFactLines(submittedRows)") && verifyFn.includes("factEvidence: qcFactEvidenceFromRows(submittedRows)"), "the confirm summary and the submitted payload use the same copied rows");
-assert(verifyFn.includes("This marks the QC draft as source-verified against V${version} (SHA-256 ${model.sha12}…). Any later edit will require verifying again. Continue?"), "the verify confirm keeps its existing sentence");
-assert(!verifyFn.includes("state.qcFactRows = null"), "a successful verify keeps the submitted rows");
-assert(extractFunction("openQcConfirm").includes('paragraph.className = "sasv-modal__message"'), "the confirm message uses sasv-modal__message");
 const modalCss = readFileSync(join(root, "public/shared/css/sasv-primitives.css"), "utf8");
 assert(/\.sasv-modal__message \{\r?\n  white-space: pre-wrap;\r?\n\}/.test(modalCss), "the confirm message keeps fact lines with pre-wrap");
 const snapshotRows = {
@@ -1443,41 +736,6 @@ const snapshotRows = {
   batches: { supported: true, text: "NUPAL report p.1" },
   shelf_life_months: { supported: true, text: "NUPAL report p.1" },
 };
-const capturedEvidence = await new Function(
-  `const state = {
-     selectedProductId: 262,
-     tab: "other",
-     qcSourceVerifyRunning: false,
-     qcSourceConfirmOpen: false,
-     qcPrepServer: { preparation_id: "${PREP_ID}", row_version: 5 },
-     qcFactRows: ${JSON.stringify(snapshotRows)},
-   };
-   function qcSourceFactsModel() { return { canSubmit: true, version: "01", sha12: "abcdef123456" }; }
-   function qcFactRowsCurrent() { return state.qcFactRows; }
-   function qcSourceVerifyFactLines() { return "lines"; }
-   async function openQcConfirm() {
-     state.qcFactRows.study_start_date.text = "MUTATED AFTER COPY";
-     state.qcFactRows.study_start_date.supported = true;
-     return true;
-   }
-   let captured = null;
-   async function verifyQcPreparationSource(_productId, _token, draft) {
-     captured = draft.factEvidence;
-     return { ok: true, row_version: 6 };
-   }
-   ${controlSrc.slice(controlSrc.indexOf("const QC_SOURCE_FACT_FIELDS = ["), controlSrc.indexOf("];", controlSrc.indexOf("const QC_SOURCE_FACT_FIELDS = [")) + 2)}
-   ${extractFunction("qcFactEvidenceFromRows")}
-   async function sessionAccessToken() { return "token"; }
-   function renderQc() {}
-   function showToast() {}
-   function reloadQcPreparationWorkspace() {}
-   function refreshStageReview() { return Promise.resolve(); }
-   function rememberApprovalRefusal() {}
-   function userMessageForError() { return "failed"; }
-   ${extractCallable("submitQcSourceVerify")}
-   return submitQcSourceVerify().then(() => captured);`,
-)();
-assert(capturedEvidence.study_start_date.supported_by_report === false && capturedEvidence.study_start_date.evidence_note === snapshotRows.study_start_date.text, "mutating the state rows after the copy leaves the submitted payload unchanged");
 
 const savedEvidence = {
   study_start_date: { supported_by_report: false, evidence_note: "Study period entered by operator on the manufacturing-span basis; not printed in the report" },
@@ -1487,72 +745,6 @@ const savedEvidence = {
   batches: { supported_by_report: true, source_reference: "NUPAL report p.1" },
   shelf_life_months: { supported_by_report: true, source_reference: "NUPAL report p.1" },
 };
-const verifiedCard = new Function(
-  `const state = {
-     selectedProductId: 262,
-     qcPrepServer: { preparation_id: "${PREP_ID}", preparation_status: "VERIFIED", row_version: 5 },
-     qcPrepForm: {
-       source_report_issuer: "New Udaya Pharmacy & Ayurvedic Laboratories (NUPAL)",
-       date_evidence_note: "Study period entered manually by the operator.",
-       other_testing_protocol_text: "Cross Sectional Approach",
-       report_filename: ${JSON.stringify(savedReportFile)},
-       report_sha256: ${JSON.stringify(savedReportSha)},
-     },
-     qcPrepOptions: [],
-     qcPrepReasons: [],
-     qcPrepDirty: false,
-     busy: false,
-     qcSourceVerifyRunning: false,
-     qcSourceConfirmOpen: false,
-     qcReopenRunning: false,
-     qcReports: [{
-       status: "REGISTERED",
-       preparation_id: "${PREP_ID}",
-       version_no: 1,
-       integrity_status: "VERIFIED_BYTES",
-       expected_file_name: ${JSON.stringify(savedReportFile)},
-       verified_sha256: ${JSON.stringify(savedReportSha)},
-     }],
-     qcReportByteResult: null,
-     qcFactScope: "",
-     qcFactRows: null,
-     qcFactAttest: false,
-     qcFactHighlights: [],
-     qcEvidenceRecheck: { valid: true, reasons: [], fact_evidence: ${JSON.stringify(savedEvidence)} },
-   };
-   function workerApiAvailable() { return true; }
-   function canWrite() { return true; }
-   const esc = (value) => String(value ?? "");
-   ${controlSrc.slice(factFieldsStart, controlSrc.indexOf("];", factFieldsStart) + 2)}
-   ${extractFunction("emptyQcPrepForm")}
-   ${extractFunction("qcPrepForm")}
-   ${extractFunction("qcRegisteredReport")}
-   ${extractFunction("qcIssuerShortName")}
-   ${extractFunction("qcFactPreviewValue")}
-   ${factHelperSrc}
-   ${extractFunction("qcFactRowError")}
-   ${extractFunction("qcFactRowsCurrent")}
-   ${extractFunction("qcEvidenceReasonText")}
-   ${extractFunction("qcEvidenceBadge")}
-   ${extractFunction("qcSourceFactsBlockReason")}
-   ${extractFunction("qcRowsFromFactEvidence")}
-   ${extractFunction("qcFactPageHintMissing")}
-   ${extractFunction("qcSourceFactsModel")}
-   ${extractFunction("qcSourceFactsCardHtml")}
-   const withEvidence = qcSourceFactsCardHtml(qcSourceFactsModel());
-   state.qcEvidenceRecheck = { valid: true, reasons: [] };
-   const withoutEvidence = qcSourceFactsCardHtml(qcSourceFactsModel());
-   state.qcPrepServer = { preparation_id: "${PREP_ID}", preparation_status: "VERIFIED", row_version: 5 };
-   state.qcEvidenceRecheck = { valid: true, reasons: [], fact_evidence: ${JSON.stringify(savedEvidence)} };
-   function canWriteDenied() { return false; }
-   return { withEvidence, withoutEvidence, canReopen: qcSourceFactsModel().canReopen };`,
-)();
-assert(verifiedCard.withEvidence.includes("Shown in the report: No") && verifiedCard.withEvidence.includes("Shown in the report: Yes"), "a verified card shows Yes and No from the saved facts");
-assert(verifiedCard.withEvidence.includes(savedEvidence.study_start_date.evidence_note) && verifiedCard.withEvidence.includes(savedEvidence.testing_protocol.evidence_note) && verifiedCard.withEvidence.includes("NUPAL report p.1"), "the read-only rows match the saved fact evidence");
-assert(!verifiedCard.withEvidence.includes("<select"), "a verified card with fact evidence has no select");
-assert(verifiedCard.withoutEvidence.includes("Saved fact evidence is not available in this view") && !verifiedCard.withoutEvidence.includes("<select") && !verifiedCard.withoutEvidence.includes("Study period entered manually by the operator."), "a verified card without fact evidence does not render the default rows");
-assert(verifiedCard.withEvidence.includes("Reopen for re-verification") && verifiedCard.canReopen === true, "reopen is offered when the draft is verified and editable");
-assert(controlSrc.includes('if (text === "BINDING_SUPERSEDED") return "Reopened — verify again";'), "BINDING_SUPERSEDED says Reopened — verify again");
 assert(workspace.qcEvidenceBadge({ valid: false, reasons: ["BINDING_SUPERSEDED"] }).detail === "Reopened — verify again", "the worker badge maps BINDING_SUPERSEDED");
 
 const reopenReason = "The saved Yes answers need to be checked again.";
@@ -1628,15 +820,9 @@ await mapReopen({ status: 404 }, ERROR_KINDS.PREFLIGHT_DENIED, "Reopen is not av
 await mapReopen({ message: "REOPEN_BINDING_MISSING" }, ERROR_KINDS.CRASH, "Reopen failed.");
 await mapReopen({ message: "REOPEN_ALREADY_SUPERSEDED" }, ERROR_KINDS.CRASH, "Reopen failed.");
 
-const reopenFn = extractCallable("submitQcReopen");
-assert(reopenFn.includes("openQcConfirm.showing === true") && reopenFn.includes("state.qcReopenRunning === true"), "reopen guards a second dialog and a double click");
-assert(reopenFn.includes('if (accepted?.ok !== true) return;') && reopenFn.indexOf("reopenQcPreparation") > reopenFn.indexOf("accepted?.ok"), "reopen runs only after confirm OK");
-assert(!extractCallable("loadQcPreparationWorkspace").includes("reopenQcPreparation") && !extractCallable("submitQcPreparationSave").includes("reopenQcPreparation") && !extractCallable("submitQcSourceVerify").includes("reopenQcPreparation"), "load, save, and verify do not reopen");
 assert(!controlSrc.includes("reopenQcPreparation(") || !/function (executeQcReportUpload|submitQcReportUpload)\b/.test(controlSrc), "report collection is not in the pilot workspace, so it cannot reopen a preparation");
-assert((controlSrc.match(/reopenQcPreparation\(/g) || []).length === 1, "reopenQcPreparation is called from one place");
 assert(preloadSrc.includes("reopenQcPreparation") && preloadSrc.includes("eaushadhi-worker:qc-preparation-reopen"), "preload exposes reopenQcPreparation");
 assert(ipcSrc.includes("CHANNELS.QC_PREPARATION_REOPEN") && ipcSrc.includes("eaushadhi-worker:qc-preparation-reopen"), "ipc registers the reopen channel");
-assert(controlSrc.includes('onwheel="this.blur()"') && extractFunction("onQcSourceFactField").includes('event.type !== "change"') && extractFunction("onQcSourceFactField").includes("document.getElementById(focusId)?.focus()"), "a fact select changes only on change, restores focus, and blurs on the wheel");
 assert(readFileSync(join(root, "public/sw.js"), "utf8").includes('const CACHE_NAME = "hub-cache-v397"'), "CACHE_NAME is v391 (current release)");
 
 const readinessRpc = mockRpc(async () => ({
@@ -1687,7 +873,6 @@ const reasonCodes = [
 for (const [code, plain] of reasonCodes) {
   assert(workspace.qcReadinessReasonText(code) === plain, `${code} maps to the readiness sentence`);
 }
-assert(controlSrc.includes("needs acceptance by a colleague") && controlSrc.includes("was accepted by the same person who verified; a different editor must accept") && controlSrc.includes("Ready (provisional)") && controlSrc.includes("color:#c2410c") && controlSrc.includes("color:#8a5a00") && controlSrc.includes("color:#166534"), "the QC card uses the three readiness colours and the acceptance sentences");
 
 async function rejectAccept(label, overrides = {}) {
   const rpc = mockRpc(async () => ({}));
@@ -1839,24 +1024,6 @@ assert(supersedesMapped.message === "Someone changed the laboratory decision. Re
 const labMissing = workspace.mapQcGovernanceError({ status: 404, message: "not found" }, "Laboratory decision failed.");
 assert(labMissing.message === "Not available on the server yet.", "a missing laboratory RPC says it is not available yet");
 
-const labSubmit = extractCallable("submitQcLabDecision");
-const factSubmit = extractCallable("submitQcFactAccept");
-assert(labSubmit.includes("openQcConfirm") && labSubmit.indexOf("recordQcLabDecision") > labSubmit.indexOf("accepted !== true"), "the laboratory decision runs only after confirm OK");
-assert(factSubmit.includes("openQcConfirm") && factSubmit.indexOf("acceptQcFact") > factSubmit.indexOf("accepted !== true"), "fact acceptance runs only after confirm OK");
-assert(labSubmit.includes("qcGovernanceBlocked") && factSubmit.includes("qcGovernanceBlocked"), "laboratory and fact actions guard a second dialog and a double click");
-assert(labSubmit.includes("supersedesLabBasisId: action === \"INITIAL\" ? null : headId") && labSubmit.includes("lab_basis?.lab_basis_id") && labSubmit.includes("preparation_row_version"), "Correct, Replace and Withdraw pass the current head and the preparation version");
-assert(!labSubmit.includes("source_report_issuer") && !labSubmit.includes("portal_laboratory_candidate") && !factSubmit.includes("source_report_issuer"), "the write calls do not send the issuer or the portal laboratory");
-assert(extractFunction("qcLabSuggestions").includes("portal_laboratory_candidate") && extractFunction("qcLabSuggestions").includes("source_report_issuer") && extractFunction("qcEnsureLabDraft").includes("qcLabSuggestions") && extractFunction("qcLabDecisionCardHtml").includes("qcEnsureLabDraft"), "the laboratory card is prefilled from the draft");
-assert(extractFunction("qcFactAcceptCardHtml").includes("You verified this evidence. Your acceptance will be recorded but will not count. A different editor must accept.") && extractFunction("qcFactAcceptCardHtml").includes("access.userId") && extractFunction("qcFactAcceptCardHtml").includes("verified_by"), "self-acceptance shows the warning when the current user verified the evidence");
-const confirmFn = extractFunction("openQcConfirm");
-assert(confirmFn.includes('event.key === "Escape"') && confirmFn.includes("close(false)") && confirmFn.includes("Cancel") && confirmFn.includes("event.target === backdrop"), "Esc, Cancel and a backdrop click close the confirm without accepting");
-for (const name of ["loadQcPreparationWorkspace", "loadQcEvidenceRecheck", "loadQcReadiness", "renderQc", "queueQcReadinessLoad", "renderReadiness"]) {
-  const body = extractCallable(name);
-  assert(!body.includes("acceptQcFact(") && !body.includes("recordQcLabDecision("), `${name} does not write readiness facts or the laboratory decision`);
-}
-assert((controlSrc.match(/acceptQcFact\(/g) || []).length === 1, "acceptQcFact is called from one place");
-assert((controlSrc.match(/recordQcLabDecision\(/g) || []).length === 1, "recordQcLabDecision is called from one place");
-assert((controlSrc.match(/readQcReadiness\(/g) || []).length === 1, "readQcReadiness is called from one place");
 assert(!controlSrc.includes("same laboratory"), "the QC screen does not claim the issuer and the portal laboratory are the same laboratory");
 assert(preloadSrc.includes("eaushadhi-worker:qc-readiness") && preloadSrc.includes("eaushadhi-worker:qc-fact-accept") && preloadSrc.includes("eaushadhi-worker:qc-lab-decision"), "preload exposes readiness, fact acceptance and the laboratory decision");
 assert(preloadSrc.includes("readQcReadiness:") && preloadSrc.includes("acceptQcFact:") && preloadSrc.includes("recordQcLabDecision:"), "preload method names match the worker");

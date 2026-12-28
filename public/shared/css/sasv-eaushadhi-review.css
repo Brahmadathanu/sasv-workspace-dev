@@ -6233,6 +6233,15 @@ body.sasv-eaushadhi-review #tab-qc fieldset.qcr-mode legend { padding: 0; margin
 body.sasv-eaushadhi-review #tab-qc .sasv-control:disabled { opacity: 0.55; cursor: not-allowed; }
 body.sasv-eaushadhi-review #tab-qc .qcr-report-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 body.sasv-eaushadhi-review #tab-qc .qcr-report-row p { margin: 0; }
+body.sasv-eaushadhi-review #tab-qc .qcp-steps { list-style: none; margin: 0; padding: 0; }
+body.sasv-eaushadhi-review #tab-qc .qcp-step { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid rgba(100, 116, 139, 0.18); }
+body.sasv-eaushadhi-review #tab-qc .qcp-step:first-child { border-top: 0; }
+body.sasv-eaushadhi-review #tab-qc .qcp-step p { margin: 2px 0 0; }
+body.sasv-eaushadhi-review #tab-qc .qcp-mark { width: 22px; height: 22px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; border: 1px solid currentColor; font-size: 12px; opacity: 0.6; }
+body.sasv-eaushadhi-review #tab-qc .qcp-step.is-done .qcp-mark { color: #15803d; opacity: 1; }
+body.sasv-eaushadhi-review #tab-qc .qcp-text { flex: 1 1 220px; min-width: 0; }
+body.sasv-eaushadhi-review #tab-qc .qcp-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+body.sasv-eaushadhi-review #tab-qc .qcp-blockers { margin: 6px 0 0; padding-left: 18px; }
 @media (max-width: 900px) {
   body.sasv-eaushadhi-review #tab-qc .qcr-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   body.sasv-eaushadhi-review #tab-qc .qcr-notes { grid-template-columns: minmax(0, 1fr); }

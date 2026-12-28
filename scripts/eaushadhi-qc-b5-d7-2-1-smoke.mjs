@@ -116,53 +116,6 @@ function extractFunction(src, name) {
   throw new Error(`unclosed ${name}`);
 }
 
-const ui = new Function(
-  `const state = {
-     selectedProductId: 262,
-     qcPrepServer: { preparation_id: ${JSON.stringify(PREP)} },
-     qcFillPreflight: null,
-     qcFillLoadedFor: null,
-     qcFillAckScope: "",
-     qcFillAckSeeded: false,
-     qcFillProvisionalAck: false,
-     qcFillProvisionalNote: "",
-     qcFillDerivedAck: false,
-     qcFillDerivedNote: "",
-     qcFillDerivedNoteTouched: false,
-     qcFillInspectOk: false,
-     qcFillChosenReportName: "",
-     qcFillInspectFileResult: null,
-     qcPrepRunBusy: false,
-     qcGovernanceConfirmOpen: false,
-     qcFillRun: null,
-     qcFillRunNotice: "",
-     qcFillNotice: "",
-     qcFillLoading: false,
-     qcFillDryRun: null,
-     qcFillRecapture: null
-   };
-   const access = { canView: true, canEdit: true };
-   let workerOn = true;
-   function canWrite() { return access.canEdit === true; }
-   function workerApiAvailable() { return workerOn; }
-   function qcHtmlEscape(value) {
-     return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-   }
-   function qcIstStamp() { return ""; }
-   function qcReadinessFactLabel(fact) { return String(fact || ""); }
-   const QC_FILL_PROVISIONAL_PREFILL = ${JSON.stringify(NOTE)};
-   const QC_FILL_SAVE_BLOCKED = "The portal control that runs Save is labelled Submit. Save was not pressed.";
-   const QC_FILL_QUALIFICATION = "Portal laboratory is an internal provisional selection. It is not the report issuer, and legal laboratory identity and portal eligibility are not verified.";
-   const QC_FILL_FIELD_ROWS = [["typeOfStudy", "Type of study"]];
-   const QC_FILL_BLOCKER_TEXT = { READINESS_NOT_READY: "Readiness is not Ready (provisional) yet" };
-   ${extractFunction(controlSrc, "qcFillBlockerText")}
-   ${extractFunction(controlSrc, "qcSeedFillAcks")}
-   ${extractFunction(controlSrc, "qcFillArmBlockReason")}
-   ${extractFunction(controlSrc, "qcFillArmReady")}
-   ${extractFunction(controlSrc, "qcFillPreflightCardHtml")}
-   return { state, access, setWorker(value) { workerOn = value; }, qcFillPreflightCardHtml, qcFillArmReady };
-  `,
-)();
 
 function preflight(extra = {}) {
   return {
@@ -179,66 +132,10 @@ function preflight(extra = {}) {
   };
 }
 
-function readyCard() {
-  ui.access.canEdit = true;
-  ui.setWorker(true);
-  ui.state.qcPrepRunBusy = false;
-  ui.state.qcGovernanceConfirmOpen = false;
-  ui.state.qcFillInspectOk = true;
-  ui.state.qcFillLoadedFor = PREP;
-  ui.state.qcFillPreflight = preflight();
-  ui.state.qcFillAckScope = "";
-  ui.qcFillPreflightCardHtml();
-  ui.state.qcFillProvisionalAck = true;
-  ui.state.qcFillDerivedAck = true;
-}
 
-ui.qcFillPreflightCardHtml();
-assert(ui.state.qcFillDerivedNote === "", "the derived note stays empty before preflight loads");
-ui.state.qcFillLoadedFor = PREP;
-ui.state.qcFillPreflight = preflight();
-ui.qcFillPreflightCardHtml();
-assert(ui.state.qcFillDerivedNote === BASIS, "the derived note is filled from the basis note");
-ui.state.qcFillProvisionalAck = true;
-ui.state.qcFillDerivedAck = true;
-const armedHtml = ui.qcFillPreflightCardHtml();
-assert(armedHtml.includes('id="btnQcFillArm">') && ui.qcFillArmReady() === true, "Arm becomes enabled once both ticks are set");
 
-ui.state.qcFillDerivedNote = "Operator typed this acknowledgement and it must stay.";
-ui.state.qcFillDerivedNoteTouched = true;
-ui.state.qcFillAckScope = `${ui.state.selectedProductId}:${PREP}:pending`;
-ui.state.qcFillPreflight = preflight();
-ui.state.qcFillPreflight.context.derived_facts = [{ fact: "study_start_date", basis_note: `${BASIS} replacement` }];
-ui.qcFillPreflightCardHtml();
-assert(ui.state.qcFillDerivedNote === "Operator typed this acknowledgement and it must stay.", "an operator-typed note is not overwritten");
 
-const reasons = [
-  ["preflight", () => { ui.state.qcFillPreflight = null; }, "Preflight has not loaded."],
-  ["blockers", () => { readyCard(); ui.state.qcFillPreflight = preflight({ blockers: ["READINESS_NOT_READY"] }); }, "Blockers are still present."],
-  ["rights", () => { readyCard(); ui.access.canEdit = false; }, "You do not have edit rights."],
-  ["worker", () => { readyCard(); ui.setWorker(false); }, "The portal worker is not available."],
-  ["busy", () => { readyCard(); ui.state.qcPrepRunBusy = true; }, "A QC filling step is already running."],
-  ["lab tick", () => { readyCard(); ui.state.qcFillProvisionalAck = false; }, "Tick the provisional laboratory acknowledgement."],
-  ["lab note", () => { readyCard(); ui.state.qcFillProvisionalNote = "short"; }, "The laboratory note must be 10–2000 characters."],
-  ["derived tick", () => { readyCard(); ui.state.qcFillDerivedAck = false; }, "Tick the derived-date acknowledgement."],
-  ["derived note", () => { readyCard(); ui.state.qcFillDerivedNote = "short"; ui.state.qcFillDerivedNoteTouched = true; }, "The derived note must be 10–2000 characters."],
-];
-for (const [name, setup, text] of reasons) {
-  setup();
-  const html = ui.qcFillPreflightCardHtml();
-  const reason = html.slice(html.indexOf('id="qcFillButtonsReason"'), html.indexOf("</p>", html.indexOf('id="qcFillButtonsReason"')));
-  assert(reason.includes(text), `${name} appears in the button reason`);
-}
 
-readyCard();
-ui.state.qcFillInspectOk = false;
-const beforeInspect = ui.qcFillPreflightCardHtml();
-assert(beforeInspect.includes("Run Check portal page first (it must pass).") && beforeInspect.includes('id="btnQcFillDryRun" disabled'), "Dry run explains that Check portal page must pass first");
-ui.state.qcFillInspectOk = true;
-const afterInspect = ui.qcFillPreflightCardHtml();
-assert(afterInspect.includes('id="btnQcFillDryRun">'), "Dry run is enabled after a passing check and ready acknowledgements");
-ui.state.qcFillChosenReportName = LOCAL_NAME;
-assert(ui.qcFillPreflightCardHtml().includes(`id="qcFillInspectFileName">Report to check: ${LOCAL_NAME}`), "choosing a file shows the report name");
 
 function page() {
   return {
@@ -310,7 +207,7 @@ async function runDry({ bytes = REPORT_BYTES, filename = LOCAL_NAME, runs = [], 
           readiness: { status: "READY_PROVISIONAL", readiness_tuple: TUPLE },
           fill_fields: FILL,
           context: {
-            portal_product_ref: "MTIzNDU2Nzgx",
+            portal_product_ref: "MTIzNDU2Nzgx", product_name: "Karpooradi Thailam",
             study_type_select_value: "Others",
             derived_facts: [{ fact: "study_start_date" }],
             report_sha256: REPORT_SHA,

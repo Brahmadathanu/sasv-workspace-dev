@@ -49,7 +49,6 @@ check(!js.includes("CompositionActionHint"), "A1/A4: the Composition tab helper 
 const tabButtonFns = {
   "Product Details": ["renderDetails"],
   "Pharmacological Action": ["renderActions"],
-  "QC Register": ["qcTestReportCardHtml", "qcPrepWorkspaceHtml", "qcSourceFactsCardHtml", "qcLabDecisionCardHtml", "qcFactAcceptCardHtml", "qcFactCorrectCardHtml", "qcProtocolMappingCardHtml", "qcFillPreflightCardHtml"],
   Evidence: ["renderEvidence", "copyCardActions"],
   Readiness: ["renderReadiness", "renderFillOnPortalSection", "renderWorkerFoundationCard", "renderEntryDryRunCard"],
 };

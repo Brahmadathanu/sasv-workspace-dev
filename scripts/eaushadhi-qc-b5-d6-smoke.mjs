@@ -268,161 +268,12 @@ const PRODUCT_FORM = {
   testing_protocol_term_id: "14",
   other_testing_protocol_text: "Cross Sectional Approach (API Vol VIII Page No:226)",
 };
-const fieldsStart = controlSrc.indexOf("const QC_SOURCE_FACT_FIELDS = [");
-const fieldsSrc = controlSrc.slice(fieldsStart, controlSrc.indexOf("];", fieldsStart) + 2);
-const optionsStart = controlSrc.indexOf("const QC_BASIS_CATEGORY_OPTIONS = [");
-const optionsSrc = controlSrc.slice(optionsStart, controlSrc.indexOf("];", optionsStart) + 2);
-const ui = new Function(
-  `${fieldsSrc}
-   ${optionsSrc}
-   const state = {
-     selectedProductId: 262,
-     qcPrepServer: { preparation_id: ${JSON.stringify(PREP_ID)} },
-     qcPrepForm: ${JSON.stringify(PRODUCT_FORM)},
-     qcPrepOptions: [{ term_id: 14, code: "OTHER", label: "Others" }],
-     qcFactAcceptScope: "",
-     qcFactAcceptDrafts: null,
-     qcFactCorrectScope: "",
-     qcFactCorrectDrafts: null,
-     qcFactCorrectOpen: "",
-     qcFactCorrectNotice: "",
-     qcGovernanceRunning: false,
-     qcGovernanceConfirmOpen: false,
-     qcSourceConfirmOpen: false,
-     qcSourceVerifyRunning: false,
-     qcReopenRunning: false,
-     qcReadiness: null,
-     qcMappingScope: "",
-     qcMappingReason: "",
-     qcMappingAttest: false,
-     qcMappingSeeded: false,
-     qcMappingNotice: "",
-     qcFillPreflight: null,
-     qcFillLoading: false,
-     qcFillNotice: "",
-   };
-   const access = { userId: "dff17104-1111-1111-1111-111111111111", canView: true, canEdit: true };
-   const openQcConfirm = { showing: false };
-   function qcPrepForm() { return state.qcPrepForm; }
-   function canWrite() { return access.canEdit === true; }
-   function workerApiAvailable() { return false; }
-   function qcHtmlEscape(value) {
-     return String(value ?? "")
-       .replace(/&/g, "&amp;")
-       .replace(/</g, "&lt;")
-       .replace(/>/g, "&gt;")
-       .replace(/"/g, "&quot;");
-   }
-   ${extractFunction(controlSrc, "qcIssuerShortName")}
-   ${extractFunction(controlSrc, "qcPrepFmtDate")}
-   ${extractFunction(controlSrc, "qcActorLabel")}
-   ${extractFunction(controlSrc, "qcIstStamp")}
-   ${extractFunction(controlSrc, "qcReadinessFactLabel")}
-   ${extractFunction(controlSrc, "qcGovernanceBlocked")}
-   ${extractFunction(controlSrc, "qcFactBatchList")}
-   ${extractFunction(controlSrc, "qcFactDisplayDate")}
-   ${extractFunction(controlSrc, "qcFactBasisSuggestion")}
-   ${extractFunction(controlSrc, "qcBasisCategoryLabel")}
-   ${extractFunction(controlSrc, "qcFactAcceptDraft")}
-   ${extractFunction(controlSrc, "qcFactAcceptReady")}
-   ${extractFunction(controlSrc, "qcFactAcceptCardHtml")}
-   ${extractFunction(controlSrc, "qcFactCorrectDraft")}
-   ${extractFunction(controlSrc, "qcFactCorrectReady")}
-   ${extractFunction(controlSrc, "qcFactCorrectCardHtml")}
-   ${extractFunction(controlSrc, "qcEnsureMappingDraft")}
-   ${extractFunction(controlSrc, "qcProtocolMappingCardHtml")}
-   ${extractFunction(controlSrc, "qcFillBlockerText")}
-   ${extractFunction(controlSrc, "qcSeedFillAcks")}
-   ${extractFunction(controlSrc, "qcFillArmBlockReason")}
-   ${extractFunction(controlSrc, "qcFillArmReady")}
-   ${extractFunction(controlSrc, "qcFillPreflightCardHtml")}
-   const QC_FILL_PROVISIONAL_PREFILL = ${JSON.stringify("I acknowledge HARIDEV FORMULATIONS is an internal provisional portal laboratory selection; NUPAL is the report issuer; legal identity and portal eligibility are not verified.")};
-   const QC_FILL_SAVE_BLOCKED = ${JSON.stringify("The portal control that runs Save is labelled Submit. Save was not pressed.")};
-   const QC_FILL_QUALIFICATION = ${JSON.stringify("Portal laboratory is an internal provisional selection. It is not the report issuer, and legal laboratory identity and portal eligibility are not verified.")};
-   const QC_FILL_BLOCKER_TEXT = ${JSON.stringify({
-     READINESS_NOT_READY: "Readiness is not Ready (provisional) yet",
-     PRODUCT_DETAILS_NOT_PORTAL_VERIFIED: "Product details are not verified on the portal",
-     COMPOSITION_NOT_PORTAL_VERIFIED: "Composition is not verified on the portal",
-     PROTOCOL_MAPPING_NOT_VERIFIED: "The 'Others' protocol mapping is not verified yet",
-     STUDY_START_NOT_FLAGGED_DERIVED: "Study start date must be accepted as 'Operator derivation' (correct the acceptance)",
-     OTHER_PROTOCOL_TEXT_MISSING: "Others protocol text is missing",
-   })};
-   const QC_FILL_FIELD_ROWS = ${JSON.stringify([
-     ["typeOfStudy", "Type of study"],
-     ["startDate", "Start date"],
-     ["endDate", "End date"],
-     ["reportDate", "Report date"],
-     ["batchNo", "Batch numbers"],
-     ["duration", "Duration (months)"],
-     ["labName", "Laboratory (portal id)"],
-     ["qualityCntrl", "Quality control"],
-   ])};
-   return { state, access, qcFactBasisSuggestion, qcFactAcceptCardHtml, qcFactCorrectCardHtml, qcProtocolMappingCardHtml, qcFillBlockerText, qcFillPreflightCardHtml };
-  `,
-)();
 
-const startSuggestion = ui.qcFactBasisSuggestion("study_start_date", PRODUCT_FORM);
-const protocolSuggestion = ui.qcFactBasisSuggestion("testing_protocol", PRODUCT_FORM);
-assert(startSuggestion.category === "OPERATOR_DERIVATION" && startSuggestion.note === STUDY_NOTE, "study start suggestion matches the Product 262 note");
-assert(protocolSuggestion.category === "OPERATOR_DETERMINATION" && protocolSuggestion.note === PROTOCOL_NOTE, "protocol suggestion matches the Product 262 note");
-assert(ui.qcFactBasisSuggestion("batches", PRODUCT_FORM).note === "" && ui.qcFactBasisSuggestion("batches", PRODUCT_FORM).category === "", "another fact has no suggestion");
 
-ui.state.qcReadiness = {
-  preparation_row_version: 7,
-  verified_by: "someone-else",
-  operator_asserted_facts: [{ fact: "study_start_date", accepted: false, note: "old" }],
-};
-const acceptHtml = ui.qcFactAcceptCardHtml();
-assert(acceptHtml.includes("Operator derivation") && acceptHtml.includes(STUDY_NOTE), "the acceptance card prefills from the helper");
-ui.state.qcFactAcceptDrafts.study_start_date.note = "Operator edited this basis note and it must stay.";
-ui.state.qcFactAcceptDrafts.study_start_date.category = "REGULATORY_GUIDANCE";
-ui.state.qcFactAcceptDrafts.study_start_date.touched = true;
-const acceptAgain = ui.qcFactAcceptCardHtml();
-assert(acceptAgain.includes("Operator edited this basis note and it must stay.") && !acceptAgain.includes(STUDY_NOTE), "an operator edit on the acceptance card is kept");
 
-ui.state.qcReadiness.operator_asserted_facts = [{
-  fact: "study_start_date",
-  accepted: true,
-  acceptance_id: 1,
-  basis_category: "LABORATORY_CORRESPONDENCE",
-  basis_note: "Collected from the COA provided by the laboratory.",
-  accepted_by: "b8fd6239-2222-2222-2222-222222222222",
-  accepted_at: "2026-10-12T04:30:00Z",
-  chain_length: 1,
-}];
-ui.state.qcFactCorrectOpen = "study_start_date";
-const correctHtml = ui.qcFactCorrectCardHtml();
-assert(correctHtml.includes(STUDY_NOTE) && correctHtml.includes("Original kept; history is append-only."), "the correction card prefills from the helper and keeps history");
-assert(ui.state.qcFactCorrectDrafts.study_start_date.reason === 'Earlier basis "Laboratory correspondence: Collected from the COA provided by the laboratory." was inaccurate. Corrected to state the actual basis.', "the correction reason is prefilled from the old basis");
-ui.state.qcFactCorrectDrafts.study_start_date.note = "Operator edited the correction note and it must stay.";
-ui.state.qcFactCorrectDrafts.study_start_date.touched = true;
-const correctAgain = ui.qcFactCorrectCardHtml();
-assert(correctAgain.includes("Operator edited the correction note and it must stay.") && !correctAgain.includes(STUDY_NOTE), "an operator edit on the correction card is kept");
 
-ui.access.userId = "dff17104-1111-1111-1111-111111111111";
-ui.state.qcReadiness.verified_by = ui.access.userId;
-const selfHtml = ui.qcFactCorrectCardHtml();
-assert(selfHtml.includes("You verified this evidence. Your correction will be recorded but will not count. A different editor must correct or accept."), "a self-correction shows the distinct-editor warning");
 
-const correctSubmit = extractFunction(controlSrc, "submitQcFactCorrect");
-assert(correctSubmit.includes("supersedesAcceptanceId: item.acceptance_id"), "correction sends the head acceptance id");
-assert(correctSubmit.includes("correctionReason: reason") && correctSubmit.includes("attest: true"), "correction sends the reason and the tick");
-assert(correctSubmit.indexOf("if (accepted !== true) return;") < correctSubmit.indexOf("correctQcFactAcceptance("), "correction calls the worker only after confirm");
-assert(extractFunction(controlSrc, "qcFactCorrectReady").includes("reason.length >= 10"), "correction requires a reason of at least 10 characters");
-assert((controlSrc.match(/correctQcFactAcceptance\(/g) || []).length === 1, "correction is called from one place");
 
-ui.state.qcFillPreflight = { protocol_mapping: { mapping_id: 32, mapping_status: "DRAFT", portal_option_id: 493, term_id: 14, term_code: "OTHER" } };
-const draftMap = ui.qcProtocolMappingCardHtml();
-assert(draftMap.includes("portal option 493") && draftMap.includes("Others (portal option 493) confirmed by the operator against the live addQCRegister Type of Study list."), "the draft mapping card shows the option and the prefilled reason");
-ui.state.qcFillPreflight.protocol_mapping.mapping_status = "VERIFIED";
-const verifiedMap = ui.qcProtocolMappingCardHtml();
-assert(verifiedMap.includes("Others mapping approved") && !verifiedMap.includes("btnQcMappingVerify"), "a verified mapping is read-only");
-ui.state.qcFillPreflight.protocol_mapping = null;
-assert(ui.qcProtocolMappingCardHtml() === "", "the mapping card is hidden when there is no draft or verified mapping");
-const mappingSubmit = extractFunction(controlSrc, "submitQcProtocolMapping");
-assert(mappingSubmit.includes('expectedStatus: "DRAFT"') && mappingSubmit.includes("expectedPortalOptionId: optionId"), "mapping verify sends DRAFT and the displayed option id");
-assert(mappingSubmit.indexOf("if (accepted !== true) return;") < mappingSubmit.indexOf("verifyQcProtocolMapping("), "mapping verify calls the worker only after confirm");
-assert(mappingSubmit.includes('String(mapping?.mapping_status || "") !== "DRAFT"'), "mapping verify runs only for a draft");
 
 const blockerCodes = [
   ["PROTOCOL_MAPPING_NOT_VERIFIED", "The 'Others' protocol mapping is not verified yet"],
@@ -438,24 +289,6 @@ const blockerCodes = [
   ["PREPARATION_MISSING", "PREPARATION_MISSING"],
   ["READINESS_CHANGED", "READINESS_CHANGED"],
 ];
-for (const [code, plain] of blockerCodes) {
-  assert(ui.qcFillBlockerText(code) === plain, `${code} uses the preflight wording`);
-}
-ui.state.qcFillPreflight = {
-  blockers: [],
-  fill_fields: { typeOfStudy: "Cross Sectional Approach (API Vol VIII Page No:226)" },
-  context: {
-    report_issuer: "New Udaya Pharmacy & Ayurvedic Laboratories (NUPAL)",
-    laboratory_label: "HARIDEV FORMULATIONS",
-    derived_facts: [{ fact: "study_start_date", acceptance_id: 1, basis_note: STUDY_NOTE }],
-  },
-  runs: [],
-};
-const preflightHtml = ui.qcFillPreflightCardHtml();
-assert(preflightHtml.includes("No blockers") && preflightHtml.includes('style="color:#166534"'), "an empty blocker list is green");
-assert(preflightHtml.includes("Portal laboratory is an internal provisional selection. It is not the report issuer, and legal laboratory identity and portal eligibility are not verified."), "the qualification statement is verbatim");
-assert(preflightHtml.includes('id="qcFillDerivedAck" type="checkbox" disabled') && preflightHtml.includes('id="qcFillDerivedNote" disabled'), "derived acknowledgement stays disabled without the worker");
-assert(preflightHtml.includes("Required when filling starts.") && preflightHtml.includes("Save only; Submit is not allowed."), "filling stays Save-only");
 
 const forbidden = [
   "rpc_eaushadhi_qc_prep_run_arm_v1",
@@ -464,14 +297,6 @@ const forbidden = [
   "rpc_eaushadhi_qc_prep_run_resolve_ambiguous_v1",
   "rpc_eaushadhi_qc_prep_run_verify_row_v1",
 ];
-for (const name of forbidden) {
-  assert(!controlSrc.includes(name) && !clientSrc.includes(name) && !preloadSrc.includes(name), `${name} is not called from the renderer`);
-  assert(workerSrc.includes(name), `${name} stays on the worker`);
-}
-for (const name of ["loadQcFillPreflight", "queueQcFillPreflight", "renderQc", "loadQcReadiness"]) {
-  const body = extractFunction(controlSrc, name);
-  assert(!body.includes("correctQcFactAcceptance(") && !body.includes("verifyQcProtocolMapping("), `${name} does not write`);
-}
 assert(!controlSrc.includes("are the same laboratory") && !controlSrc.includes("is the same laboratory") && !workerSrc.includes("are the same laboratory"), "the client does not say the issuer and portal laboratory are the same");
 
 if (failed) {

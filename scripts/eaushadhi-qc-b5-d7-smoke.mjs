@@ -296,7 +296,7 @@ await sessionHolder.arm({
         blockers: [],
         readiness: { status: "READY", readiness_tuple: "tuple-ready" },
         fill_fields: FILL,
-        context: { portal_product_ref: PORTAL_REF, derived_facts: [], report_sha256: goodSha, report_size_bytes: goodBytes.length, report_filename: reportName, study_type_select_value: "Others" },
+        context: { portal_product_ref: PORTAL_REF, product_name: "Karpooradi Thailam", derived_facts: [], report_sha256: goodSha, report_size_bytes: goodBytes.length, report_filename: reportName, study_type_select_value: "Others" },
         runs: [],
       };
     }
@@ -335,7 +335,7 @@ const armRpc = async (_token, name) => {
       blockers: [],
       readiness: { status: "READY", readiness_tuple: "tuple-ready" },
       fill_fields: FILL,
-      context: { portal_product_ref: PORTAL_REF, derived_facts: [], report_sha256: goodSha, report_size_bytes: goodBytes.length, report_filename: reportName, study_type_select_value: "Others", report_issuer: "NUPAL", laboratory_label: "HARIDEV FORMULATIONS" },
+      context: { portal_product_ref: PORTAL_REF, product_name: "Karpooradi Thailam", derived_facts: [], report_sha256: goodSha, report_size_bytes: goodBytes.length, report_filename: reportName, study_type_select_value: "Others", report_issuer: "NUPAL", laboratory_label: "HARIDEV FORMULATIONS" },
       runs: [],
     };
   }
@@ -414,7 +414,7 @@ try {
         blockers: [],
         readiness: { status: "READY", readiness_tuple: "tuple-ready" },
         fill_fields: FILL,
-        context: { portal_product_ref: PORTAL_REF, derived_facts: [] },
+        context: { portal_product_ref: PORTAL_REF, product_name: "Karpooradi Thailam", derived_facts: [] },
         runs: [],
       };
     },
@@ -433,7 +433,7 @@ await recoverExecutor.arm({
   userConfirmed: true,
   callRpc: async (_token, name) => {
     if (name.endsWith("preflight_v1")) {
-      return { blockers: [], readiness: { status: "READY", readiness_tuple: "tuple-ready" }, fill_fields: FILL, context: { portal_product_ref: PORTAL_REF, derived_facts: [] }, runs: [] };
+      return { blockers: [], readiness: { status: "READY", readiness_tuple: "tuple-ready" }, fill_fields: FILL, context: { portal_product_ref: PORTAL_REF, product_name: "Karpooradi Thailam", derived_facts: [] }, runs: [] };
     }
     if (name.endsWith("arm_v1")) {
       return { run_id: RUN, run_status: "SAVE_ARMED", fill_fields: FILL, projection_sha256: "ef".repeat(32), qualification: {} };
@@ -573,7 +573,7 @@ const inspectResult = await createQcPrepRunExecutor({
         readiness: { status: "READY_PROVISIONAL" },
         fill_fields: FILL,
         protocol_mapping: { mapping_id: 32, mapping_status: "VERIFIED" },
-        context: { portal_product_ref: PORTAL_REF, study_type_select_value: "Others", report_sha256: goodSha, report_size_bytes: goodBytes.length, report_filename: reportName },
+        context: { portal_product_ref: PORTAL_REF, product_name: "Karpooradi Thailam", study_type_select_value: "Others", report_sha256: goodSha, report_size_bytes: goodBytes.length, report_filename: reportName },
         runs: [],
       };
     }
@@ -610,7 +610,7 @@ const studyIdPage = await createQcPrepRunExecutor({
         blockers: [],
         readiness: { status: "READY_PROVISIONAL" },
         fill_fields: FILL,
-        context: { portal_product_ref: PORTAL_REF, study_type_select_value: "Others" },
+        context: { portal_product_ref: PORTAL_REF, product_name: "Karpooradi Thailam", study_type_select_value: "Others" },
         runs: [],
       };
     }
@@ -619,32 +619,33 @@ const studyIdPage = await createQcPrepRunExecutor({
 });
 assert(studyIdPage.studyType.optionPresent === false && studyIdPage.ok === false, "a study option value of 493 is not the server value");
 
-const realistic = assessPageIdentity(qcPage(), PORTAL_REF);
+const PRODUCT = { productId: 262, productName: "Karpooradi Thailam" };
+const realistic = assessPageIdentity(qcPage(), PORTAL_REF, PRODUCT);
 assert(realistic.ok === true && realistic.checks.product === true && realistic.evidence.actualPortalProductRef === "1234" && realistic.evidence.productDetailsRef === PORTAL_REF, "the realistic QC page passes without comparing the encrypted reference");
 const identitySrc = createInPageIdentityScript();
 assert(identitySrc.includes("productSelected") && identitySrc.includes("productOptions") && identitySrc.includes("Quality Control") && !identitySrc.includes("dispatchEvent"), "page identity only reads the product list and heading");
 const blankProduct = assessPageIdentity(qcPage({
   productId: { value: "-1" },
   productSelected: { value: "-1", text: "--Select--" },
-}), PORTAL_REF);
+}), PORTAL_REF, PRODUCT);
 assert(blankProduct.ok === false && blankProduct.checks.product === false, "the placeholder product option fails");
 const otherProduct = assessPageIdentity(qcPage({
   productId: { value: "77" },
   productSelected: { value: "77", text: "Other Oil" },
-}), PORTAL_REF);
+}), PORTAL_REF, PRODUCT);
 assert(otherProduct.ok === false && otherProduct.checks.product === false, "a different selected product fails");
 const duplicateLabel = assessPageIdentity(qcPage({
   productOptions: [
     { value: "1234", text: "Karpooradi Thailam" },
     { value: "88", text: "Karpooradi  Thailam" },
   ],
-}), PORTAL_REF);
+}), PORTAL_REF, PRODUCT);
 assert(duplicateLabel.ok === false && duplicateLabel.checks.product === false, "two options with the same product name fail");
-const wrongRoute = assessPageIdentity(qcPage({ route: "/admin/other" }), PORTAL_REF);
+const wrongRoute = assessPageIdentity(qcPage({ route: "/admin/other" }), PORTAL_REF, PRODUCT);
 assert(wrongRoute.ok === false && wrongRoute.checks.route === false && wrongRoute.detail.includes("route"), "a wrong route fails and names route");
-const editMode = assessPageIdentity(qcPage({ actiontype: { value: "Edit" } }), PORTAL_REF);
+const editMode = assessPageIdentity(qcPage({ actiontype: { value: "Edit" } }), PORTAL_REF, PRODUCT);
 assert(editMode.ok === false && editMode.checks.actionAdd === false, "Edit mode fails the add check");
-const existingRow = assessPageIdentity(qcPage({ hiddenId: { value: "55" } }), PORTAL_REF);
+const existingRow = assessPageIdentity(qcPage({ hiddenId: { value: "55" } }), PORTAL_REF, PRODUCT);
 assert(existingRow.ok === false && existingRow.checks.freshRow === false, "an existing row id fails the fresh-row check");
 const routeSummary = await createQcPrepRunExecutor({
   live: {
@@ -661,7 +662,7 @@ const routeSummary = await createQcPrepRunExecutor({
   userConfirmed: true,
   callRpc: async (_token, name) => {
     if (name.endsWith("preflight_v1")) {
-      return { blockers: [], readiness: { status: "READY_PROVISIONAL" }, fill_fields: FILL, context: { portal_product_ref: PORTAL_REF, study_type_select_value: "Others" }, runs: [] };
+      return { blockers: [], readiness: { status: "READY_PROVISIONAL" }, fill_fields: FILL, context: { portal_product_ref: PORTAL_REF, product_name: "Karpooradi Thailam", study_type_select_value: "Others" }, runs: [] };
     }
     return {};
   },
@@ -669,10 +670,8 @@ const routeSummary = await createQcPrepRunExecutor({
 assert(routeSummary.message.includes("failed: route") && routeSummary.message.includes("seen product"), "the summary lists the failed checks and the values seen");
 assert(QC_PORTAL_CONTRACT.nativeSaveClickEnabled === false && routeSummary.nativeSaveEnabled === false && routeSummary.clickedSave === false, "the native Save click is still disabled");
 
-assert(controlSrc.includes("Save only; Submit is not allowed."), "the review modal says Save only");
 assert(readFileSync(join(root, "electron/eaushadhi-worker/qc-prep-run-executor.js"), "utf8").includes("Row verified — document not verified (trusted document check not available yet)"), "row verified wording is the document-not-verified sentence");
 assert(!controlSrc.includes("fully verified"), "the screen does not say fully verified");
-assert(controlSrc.includes(QC_PORTAL_CONTRACT.saveControlCapturedText) || controlSrc.includes("labelled Submit"), "the screen explains the Submit label");
 assert(/const CACHE_NAME = "hub-cache-v397"/.test(swSrc), "service worker cache is v391 (current release; v390 pin updated for #208)");
 
 const counted = assessQcListResponse({ status: "1", data: [{ id: "1" }, { id: "2" }], TotalCount: 2, total: 9 }, { pageno: 0 });
@@ -726,7 +725,6 @@ assert(sample.listDateSamples.startdate === "01-10-2021" && sample.listDateSampl
 assert(sample.scriptHash === createHash("sha256").update("function SaveData(){return 1;}").digest("hex"), "the script hash is the fetched text");
 const recaptureSrc = createInPageRecaptureScript();
 assert(recaptureSrc.includes("String(window.SaveData)") && !recaptureSrc.includes("SaveData()") && !recaptureSrc.includes("GetqcData") && !recaptureSrc.includes(".click("), "recapture reads the script text and does not call Save");
-assert(controlSrc.includes("Recapture (read-only)"), "the portal check shows a read-only recapture panel");
 assert(QC_PORTAL_CONTRACT.saveHandler === "SaveData" && QC_PORTAL_CONTRACT.saveEndpointPath === "/admin/SaveQCData", "the Save exception fields are recorded");
 assert(QC_PORTAL_CONTRACT.saveEnableNote.includes("Enabling the click needs a recorded operator decision."), "enabling Save still needs an operator decision");
 

@@ -1,7 +1,6 @@
 /* eslint-env node */
 
 const { ERROR_KINDS, WorkerError, workerError } = require("./errors");
-const { FIRST_CONTROLLED_PRODUCT_ID } = require("./product-lock");
 const { validateAccessToken } = require("./validate");
 
 const QC_PROTOCOL_OPTIONS_RPC = "rpc_eaushadhi_qc_protocol_options_v1";
@@ -88,10 +87,10 @@ const TEXT_KEYS = [
 
 function assertWorkspaceProduct(productId) {
   const id = typeof productId === "number" ? productId : Number(productId);
-  if (!Number.isInteger(id) || id !== FIRST_CONTROLLED_PRODUCT_ID) {
+  if (!Number.isInteger(id) || id <= 0) {
     throw workerError(
       ERROR_KINDS.PRODUCT_NOT_ALLOWED,
-      "QC preparation workspace accepts only product 262.",
+      "Choose a product first.",
     );
   }
   return id;
@@ -1299,7 +1298,7 @@ function mapQcPrepRunError(error) {
     ["READINESS_CHANGED", ERROR_KINDS.STALE, "Readiness changed. Reload preflight. Nothing was armed."],
     ["PROVISIONAL_LAB_ACK_REQUIRED", ERROR_KINDS.CONTRACT_INCOMPLETE, "Tick the provisional laboratory acknowledgement and write at least 10 characters."],
     ["DERIVED_FACT_ACK_REQUIRED", ERROR_KINDS.CONTRACT_INCOMPLETE, "Tick the derived-date acknowledgement and write at least 10 characters."],
-    ["PAGE_IDENTITY_INVALID", ERROR_KINDS.CONTRACT_INCOMPLETE, "The portal page is not Add QC Register for product 262. Nothing was armed."],
+    ["PAGE_IDENTITY_INVALID", ERROR_KINDS.CONTRACT_INCOMPLETE, "The portal page is not Add QC Register for this product. Nothing was armed."],
     ["BEFORE_LIST_EVIDENCE_REQUIRED", ERROR_KINDS.CONTRACT_INCOMPLETE, "The QC list was not fully read. Nothing was armed."],
     ["AFTER_LIST_EVIDENCE_REQUIRED", ERROR_KINDS.CONTRACT_INCOMPLETE, "The QC list was not fully read."],
     ["ACTIVE_RUN_EXISTS", ERROR_KINDS.STALE, "A QC filling run is already open. Continue that run."],

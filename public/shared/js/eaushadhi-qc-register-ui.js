@@ -31,7 +31,7 @@ const ICONS = {
 const qcrButton = (action, label, icon, { primary = false, attrs = "", hint = true } = {}) =>
   `<button type="button" class="icon-btn with-label ea-doc-btn ${primary ? "primary ea-btn ea-btn--primary" : "ea-btn ea-btn--secondary"}" data-qcr="${action}"${hint ? ` title="${esc(label)}"` : ""}${attrs}>${ICONS[icon]}<span class="ea-doc-btn-label">${esc(label)}</span></button>`;
 
-export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () => {}, confirmDiscard = async () => true, onOpenDocuments = () => {}, onOpenReport = null, onLoaded = () => {}, approvalBlock = () => "" }) {
+export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () => {}, confirmDiscard = async () => true, onOpenDocuments = () => {}, onOpenReport = null, onLoaded = () => {}, approvalBlock = () => "", portal = null }) {
   const S = { notYet: false, productId: null, loading: false, error: "", data: null, selected: null, draft: {}, ack: false, verifyOpen: false, facts: emptyFactEvidence(),
     attest: false, reopenOpen: false, reopenReason: REOPEN_REASON, reopenWord: "", busy: false, notice: "", dirty: false, token: 0, labsFailed: false, labsBusy: false,
     saveState: "", edits: 0 };
@@ -324,6 +324,15 @@ export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () 
     ].join("");
   }
 
+  /** The portal steps belong to one study only: the approved one chosen for portal entry. Desktop app only. */
+  function portalHtml() {
+    if (!portal?.available() || S.selected === "new" || !verified() || S.dirty) return "";
+    if (S.data.state?.designation?.preparation_id !== S.selected) return "";
+    if (code() === NA_CODE) return card("Portal entry", `<p class="muted-note">The app cannot yet enter a 'Not applicable' study on the portal.</p>`);
+    portal.show(S.productId, S.selected, prep()?.row_version);
+    return portal.html();
+  }
+
   function paint() {
     const el = host();
     if (!el) return;
@@ -334,7 +343,7 @@ export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () 
     const active = typeof document !== "undefined" ? document.activeElement : null;
     const keep = active && el.contains(active) && active.dataset?.qcrField ? { field: active.dataset.qcrField, value: active.value, at: active.selectionStart } : null;
     const ticked = active && el.contains(active) && active.type === "checkbox" ? (active.dataset.qcrFact ? `[data-qcr-fact="${active.dataset.qcrFact}"]` : "") : "";
-    el.innerHTML = protocolCard() + cards() + studyBar();
+    el.innerHTML = protocolCard() + cards() + studyBar() + portalHtml();
     const dialog = el.querySelector?.("[data-qcr-dialog]");
     if (dialog?.showModal) {
       dialog.showModal();
@@ -378,6 +387,8 @@ export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () 
   function edited() { S.dirty = true; S.edits += 1; if (S.selected !== "new") S.saveState = "unsaved"; paintSaveState(); syncButtons(); }
 
   function onClick(event) {
+    const step = event.target.closest("[data-qcp]");
+    if (step && host()?.contains(step)) { portal?.click(step.dataset.qcp); return; }
     const btn = event.target.closest("[data-qcr]");
     if (!btn || !host()?.contains(btn)) return;
     const name = btn.dataset.qcr;
@@ -387,6 +398,7 @@ export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () 
   }
   function onInput(event) {
     const t = event.target;
+    if (t.dataset?.qcpTick) { portal?.tick(t.dataset.qcpTick, t.checked); return; }
     if (t.dataset?.qcrField) {
       const k = t.dataset.qcrField;
       if (!editable()) return;
@@ -418,6 +430,8 @@ export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () 
       else paint();
     },
     reload: () => load(S.productId),
+    /** Redraws after the portal panel changes. */
+    paintPortal: () => { if (S.data && !S.verifyOpen && !S.reopenOpen) paint(); },
     cardStates: (productId) => (S.productId === productId ? qcCardStates(S.data) : null),
     hasUnsaved: () => S.dirty === true,
     repaint: () => { if (S.data && !S.verifyOpen && !S.reopenOpen) paint(); },
