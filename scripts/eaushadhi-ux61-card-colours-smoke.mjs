@@ -17,7 +17,7 @@ const withoutTint = control
   .replace('${portalTextEntryLocked() ? " is-locked" : ""}', '');
 const detailsOf = (source) => source.slice(source.indexOf('function renderDetails()'), Math.max(source.indexOf('function renderCompositionLegacy()'), source.indexOf('function renderComposition()')));
 // Re-baselined (housekeeping): the byte comparison with commit 2f7674d is retired; the two approved class expressions are asserted directly.
-check(control.includes('${isVerifiedStatus(portalTextStatus) || portalTextEntryLocked() ? " is-locked" : ""}') && control.includes('${portalTextEntryLocked() ? " is-locked" : ""}'), 'the two approved card class expressions are present in Details (Portal Text and entry fields)');
+check(control.includes('${isVerifiedStatus(portalTextStatus) || portalTextEntryLocked() ? " is-locked" : ""}') && control.includes('${portalTextEntryLocked() || locked ? " is-locked" : ""}'), 'the two approved card class expressions are present in Details (Portal Text and entry fields)');
 check(detailsOf(control).includes('function renderDetails()') && detailsOf(control).length > 2000, 'the Details renderer is intact');
 const cardCss = css.split('/* UX-6.2:')[0].trimEnd();
 check(cardCss.includes('.section-card.is-locked') && cardCss.includes('.reference-mapping-block') && cardCss.includes('.readiness-banner'), 'is-locked, reference-mapping and Readiness colour contracts remain present');

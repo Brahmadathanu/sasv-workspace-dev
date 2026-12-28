@@ -347,18 +347,13 @@ function portalText(details) {
   sync();
 }
 
-export function portalChip(chip, label) {
-  if (!chip.querySelector(".ea-chip-prefix")) chip.replaceChildren(el("span", "ea-chip-prefix", "Portal text: "), label);
-}
-
 // ---- action buttons: an icon, and the reason on hover or tap instead of a line of text -------------------------
 const ICONS = {
   approve: '<path d="M3 8.4l3.2 3.2L13 4.8"/>',
   reopen: '<path d="M3.2 7.2A5 5 0 1 1 4 11"/><path d="M3 3.6v3.8h3.8"/>',
-  accept: '<path d="M1.8 8.6l2.8 2.8 5.2-5.6"/><path d="M8.2 11.2l.3.2 5.6-6"/>',
   save: '<path d="M3 2.5h8l2.5 2.5v8.5H3z"/><path d="M5.5 2.8v3.4h4.6V2.8M5.3 13.2V9.4h5.4v3.8"/>',
 };
-const iconFor = (id) => (id === "btnVerifyPortalDiseases" ? "accept" : /^btnSave/.test(id) ? "save" : /^btnReopen/.test(id) ? "reopen" : "approve");
+const iconFor = (id) => (/^btnSave/.test(id) ? "save" : /^btnReopen/.test(id) ? "reopen" : "approve");
 
 function actionButtons(host, notify) {
   for (const button of host.querySelectorAll(".ux6-section-actions .action-row button")) {
@@ -452,9 +447,6 @@ export function enhanceProductDetails({ details, actions, productId, states = []
   portalCounter(details);
   actionButtons(details, notify);
   portalText(details);
-  // the chip in Product description speaks for the portal text only; say so where there is room
-  const chip = details.querySelector("#portalDiseasesCard")?.closest(".section-card")?.querySelector(".section-title-row .status-chip");
-  if (chip) portalChip(chip, chip.textContent.trim());
   refreshQuickButtons({ details, actions, states });
 }
 

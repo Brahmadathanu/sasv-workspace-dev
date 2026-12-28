@@ -11,11 +11,12 @@
 const { FIRST_CONTROLLED_PRODUCT_ID } = require("./product-lock");
 const {
   EXPECTED_PORTAL_PRODUCT_NAME,
-  EXPECTED_APPROVED_COPY_NAME,
   assessRequiredFieldGate,
   resolvePermissionPurposeByExactLabel,
   buildFillPlan,
 } = require("./product-details-field-map");
+const isProductId = (value) => Number.isInteger(Number(value)) && Number(value) > 0;
+const { entryTargetFor, requireEntryTarget, portalNameFor } = require("./entry-target");
 const { evaluateDuplicateGuard, DUPLICATE_OUTCOME, deriveExactOnePortalProductId } = require("./portal-duplicate-guard");
 const { buildDependentClassificationSteps } = require("./portal-dom-fill");
 const {
@@ -327,8 +328,10 @@ function buildPreviewModel({
   resumeMessage = null,
 }) {
   const blockers = [];
-  if (Number(productId) !== FIRST_CONTROLLED_PRODUCT_ID) {
-    blockers.push("PRODUCT_LOCK_REJECTED");
+  const resolved = entryTargetFor(productId, content);
+  const target = resolved.target || null;
+  if (!isProductId(productId) || !target) {
+    blockers.push(resolved.code || "PRODUCT_LOCK_REJECTED");
   }
   if (fieldGate && !fieldGate.ok) blockers.push(fieldGate.code || "FIELD_GOVERNANCE_INCOMPLETE");
   if (duplicate && duplicate.ok === false && !resumeMode) blockers.push(duplicate.outcome);
@@ -336,18 +339,19 @@ function buildPreviewModel({
   if (!contentHash) blockers.push("CONTENT_HASH_MISSING");
 
   return {
-    productId: FIRST_CONTROLLED_PRODUCT_ID,
-    productName: EXPECTED_PORTAL_PRODUCT_NAME,
+    productId: Number(productId),
+    productName: target?.portalName || "",
     operation: resumeMode ? "Resume/reconcile Product Details" : "Create Product Details only",
     warning:
-      "Karpooradi Thailam\nProduct 262\nProduct Details only\nWill write to Government e-Aushadhi portal\nWill NOT add Composition\nWill NOT final-submit",
+      `${target?.portalName || "Unknown product"}\nProduct ${Number(productId)}\n` +
+      "Product Details only\nWill write to Government e-Aushadhi portal\nWill NOT add Composition\nWill NOT final-submit",
     lifecyclePath: "NOT_STARTED -> IN_PROGRESS -> ENTERED -> PORTAL_VERIFIED (stop)",
     classification: content?.classification || null,
     fieldSummary: (fieldGate?.fields || [])
       .filter((f) => f.fill)
       .map((f) => ({ key: f.key, expected: f.expected })),
     governanceBlockers: fieldGate?.blockers || [],
-    approvedFileName: EXPECTED_APPROVED_COPY_NAME,
+    approvedFileName: target?.approvedCopyName || "",
     contentHash: contentHash || null,
     workflowRowVersion: workflowRowVersion || null,
     startEnabled: resumeMode ? false : blockers.length === 0,
@@ -380,7 +384,7 @@ function buildExpectedCompare(preflight) {
   const permissionField = (preflight.fillPlan.fields || []).find((f) => f.key === "permissionPurpose");
   const permissionResolved = permissionField?.resolved || null;
   return {
-    name: EXPECTED_PORTAL_PRODUCT_NAME,
+    name: preflight.fillPlan.expectedPortalProductName,
     type: preflight.fillPlan.fields.find((f) => f.key === "type")?.expected,
     categoryId: preflight.fillPlan.fields.find((f) => f.key === "categoryId")?.expected,
     subTypeId: preflight.fillPlan.fields.find((f) => f.key === "subTypeId")?.expected,
@@ -402,7 +406,7 @@ function buildExpectedCompare(preflight) {
     drugsValue: preflight.fillPlan.fields.find((f) => f.key === "drugsValue")?.expected,
     remarks: preflight.fillPlan.fields.find((f) => f.key === "remarks")?.expected,
     shelfmonth: preflight.fillPlan.fields.find((f) => f.key === "shelfmonth")?.expected,
-    attachmentFileName: EXPECTED_APPROVED_COPY_NAME,
+    attachmentFileName: preflight.fillPlan.expectedApprovedCopyName,
   };
 }
 
@@ -421,7 +425,7 @@ function assessProductDetailsPreflight(input = {}) {
   const authorityMode = input.authorityMode === true;
   phaseLog(phases, PHASE.PRECHECK, "begin");
 
-  if (productId !== FIRST_CONTROLLED_PRODUCT_ID) {
+  if (!isProductId(productId)) {
     return {
       ok: false,
       code: "PRODUCT_LOCK_REJECTED",
@@ -492,11 +496,15 @@ function assessProductDetailsPreflight(input = {}) {
   const allowOverrides = input.allowTestFieldGovernanceOverrides === true;
   const gateOptions = {
     approvedFileName: input.approvedFileName,
+    target: entryTargetFor(input.productId, content).target,
     fieldGovernanceOverrides: allowOverrides ? input.fieldGovernanceOverrides || null : null,
   };
   const fieldGate = assessRequiredFieldGate(content, gateOptions);
   const duplicate = input.duplicateSearch
-    ? evaluateDuplicateGuard(input.duplicateSearch)
+    ? evaluateDuplicateGuard(
+      input.duplicateSearch,
+      portalNameFor(input.productId, input.content),
+    )
     : { ok: false, outcome: DUPLICATE_OUTCOME.SEARCH_INCOMPLETE, message: "Duplicate search not provided." };
   const pageGuard = input.pageState
     ? assertPageGuards(input.pageState)
@@ -613,13 +621,19 @@ async function executeProductDetails(input = {}, adapters = {}) {
 
     phaseLog(phases, PHASE.RUN_BEGIN, "before_first_dom_fill");
     const beginResult = await adapters.runBegin({
-      productId: FIRST_CONTROLLED_PRODUCT_ID,
+      productId: Number(input.productId),
       expectedWorkflowRowVersion: workflowRowVersion,
       expectedContentHash: contentHash,
       expectedPayloadHash: input.payloadHash || null,
       startContext: {
         operation: "product_details_only",
-        productName: EXPECTED_PORTAL_PRODUCT_NAME,
+        productName: portalNameFor(input.productId, input.content),
+        // Sent only after the operator pressed the confirm button (checked above). The server
+        // refuses a run without it.
+        save_authorization: {
+          confirmed: true,
+          typed_confirmation: `SAVE PRODUCT ${Number(input.productId)}`,
+        },
       },
     });
     runId = beginResult?.run_id || beginResult?.runId || null;
@@ -801,7 +815,8 @@ async function executeProductDetails(input = {}, adapters = {}) {
         hiddenIdBefore: saveClassified.hiddenIdBefore || null,
         hiddenIdAfter: saveClassified.hiddenIdAfter || null,
         // Fill-time exact approved copy proof — not re-proven via #uploadAttachment after reread.
-        approvedCopyFileName: EXPECTED_APPROVED_COPY_NAME,
+        approvedCopyFileName: requireEntryTarget(input.productId, input.content)
+          .approvedCopyName,
         approvedCopyProof: "fill_time_exact_v01",
       },
     });
@@ -935,7 +950,10 @@ function planResumeAction(context = {}) {
     context.duplicateOutcome ??
     context.duplicate?.outcome ??
     (context.duplicateSearch
-      ? evaluateDuplicateGuard(context.duplicateSearch).outcome
+      ? evaluateDuplicateGuard(
+          context.duplicateSearch,
+          portalNameFor(context.productId ?? context.content?.product?.product_id, context.content),
+        ).outcome
       : null);
 
   if (activeRunCount === 0) {
@@ -1067,7 +1085,7 @@ function assessProductDetailsResumePreflight(input = {}) {
   const authorityMode = input.authorityMode === true;
   phaseLog(phases, PHASE.PRECHECK, "resume_begin");
 
-  if (productId !== FIRST_CONTROLLED_PRODUCT_ID) {
+  if (!isProductId(productId)) {
     return {
       ok: false,
       code: "PRODUCT_LOCK_REJECTED",
@@ -1126,9 +1144,14 @@ function assessProductDetailsResumePreflight(input = {}) {
       activeRun,
       workflowPortalRef: input.workflowPortalRef,
       duplicateOutcome: input.duplicateSearch
-        ? evaluateDuplicateGuard(input.duplicateSearch).outcome
+        ? evaluateDuplicateGuard(
+          input.duplicateSearch,
+          portalNameFor(input.productId, input.content),
+        ).outcome
         : input.duplicateOutcome,
       duplicateSearch: input.duplicateSearch,
+      content: input.content,
+      productId: input.productId,
     });
 
   if (resumePlan.resumeEnabled !== true) {
@@ -1155,7 +1178,10 @@ function assessProductDetailsResumePreflight(input = {}) {
       activeRun.portal_product_ref ?? activeRun.portalProductRef,
     );
     const duplicate = input.duplicateSearch
-      ? evaluateDuplicateGuard(input.duplicateSearch)
+      ? evaluateDuplicateGuard(
+        input.duplicateSearch,
+        portalNameFor(input.productId, input.content),
+      )
       : { outcome: input.duplicateOutcome };
     if (
       runStatus !== "RUNNING" ||
@@ -1175,7 +1201,10 @@ function assessProductDetailsResumePreflight(input = {}) {
 
   if (resumePlan.action === RESUME_ACTION.READ_ONLY_RECONCILE_EXACT_ONE) {
     const duplicate = input.duplicateSearch
-      ? evaluateDuplicateGuard(input.duplicateSearch)
+      ? evaluateDuplicateGuard(
+        input.duplicateSearch,
+        portalNameFor(input.productId, input.content),
+      )
       : null;
     const portalId = extractPortalIdFromDuplicateMatch(duplicate?.matches?.[0]);
     if (duplicate?.outcome !== DUPLICATE_OUTCOME.EXACT_ONE || !portalId) {
@@ -1263,10 +1292,14 @@ function assessProductDetailsResumePreflight(input = {}) {
   const allowOverrides = input.allowTestFieldGovernanceOverrides === true;
   const gateOptions = {
     approvedFileName: input.approvedFileName,
+    target: entryTargetFor(input.productId, content).target,
     fieldGovernanceOverrides: allowOverrides ? input.fieldGovernanceOverrides || null : null,
   };
   const fieldGate = assessRequiredFieldGate(content, gateOptions);
-  const duplicate = evaluateDuplicateGuard(input.duplicateSearch);
+  const duplicate = evaluateDuplicateGuard(
+    input.duplicateSearch,
+    portalNameFor(input.productId, input.content),
+  );
   const pageGuard = assertPageGuards(input.pageState);
   const preview = buildPreviewModel({
     productId,
@@ -1314,7 +1347,7 @@ function assessExactOneIdentityRecoveryPreflight(input = {}) {
   const phases = [];
   phaseLog(phases, PHASE.PRECHECK, "exact_one_identity_recovery_begin");
 
-  if (productId !== FIRST_CONTROLLED_PRODUCT_ID) {
+  if (!isProductId(productId)) {
     return { ok: false, code: "PRODUCT_LOCK_REJECTED", phases };
   }
   if (input.authorityMode !== true) {
@@ -1352,7 +1385,10 @@ function assessExactOneIdentityRecoveryPreflight(input = {}) {
   const duplicateOutcome =
     input.duplicateOutcome ??
     (input.duplicateSearch
-      ? evaluateDuplicateGuard(input.duplicateSearch).outcome
+      ? evaluateDuplicateGuard(
+        input.duplicateSearch,
+        portalNameFor(input.productId, input.content),
+      ).outcome
       : null);
   const resumePlan =
     input.resumePlan ||
@@ -1363,6 +1399,8 @@ function assessExactOneIdentityRecoveryPreflight(input = {}) {
       workflowPortalRef: input.workflowPortalRef,
       duplicateOutcome,
       duplicateSearch: input.duplicateSearch,
+      content: input.content,
+      productId: input.productId,
     });
 
   // Ordinary Resume must remain blocked for this state.
@@ -1463,10 +1501,14 @@ function assessExactOneIdentityRecoveryPreflight(input = {}) {
   const allowOverrides = input.allowTestFieldGovernanceOverrides === true;
   const gateOptions = {
     approvedFileName: input.approvedFileName,
+    target: entryTargetFor(input.productId, content).target,
     fieldGovernanceOverrides: allowOverrides ? input.fieldGovernanceOverrides || null : null,
   };
   const fieldGate = assessRequiredFieldGate(content, gateOptions);
-  const duplicate = evaluateDuplicateGuard(input.duplicateSearch);
+  const duplicate = evaluateDuplicateGuard(
+    input.duplicateSearch,
+    portalNameFor(input.productId, input.content),
+  );
   const pageGuard = assertPageGuards(input.pageState);
   const fillPlan = buildFillPlan(content, gateOptions);
   const ok =
@@ -1879,7 +1921,8 @@ async function executeProductDetailsResume(input = {}, adapters = {}) {
         enteredAudit: {
           phase: resumePlan.action,
           resume: true,
-          approvedCopyFileName: EXPECTED_APPROVED_COPY_NAME,
+          approvedCopyFileName: requireEntryTarget(input.productId, input.content)
+          .approvedCopyName,
         },
       });
       phaseLog(phases, PHASE.ENTERED_MARKED, portalProductId);

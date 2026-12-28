@@ -246,24 +246,8 @@ check(
 );
 
 check(
-  api.includes("rpc_eaushadhi_portal_entry_gate_get_v1")
-    && api.includes("rpc_eaushadhi_portal_entry_gate_set_v1")
-    && api.includes("export async function fetchPortalEntryGate")
-    && api.includes("export async function setPortalEntryGate"),
-  "B1 gate get/set wrappers exist in api",
-);
-check(
-  control.includes("btnPortalEntryGateOn")
-    && control.includes("btnPortalEntryGateOff")
-    && control.includes("fldPortalEntryGateReason")
-    && control.includes("submitPortalEntryGateToggle")
-    && control.includes("loadPortalEntryGate"),
-  "B1 Approver gate toggle is wired in Fill on portal",
-);
-check(
-  control.includes("loadPortalEntryGate(id)")
-    && /await setPortalEntryGate\([\s\S]*?await loadPortalEntryGate\(id\)/.test(control),
-  "B1 gate is re-read after set",
+  !api.includes("portal_entry_gate") && !control.includes("btnPortalEntryGate") && !control.includes("PortalEntryGate"),
+  "B1 there is no per-product entry switch",
 );
 
 const fillFn = control.slice(

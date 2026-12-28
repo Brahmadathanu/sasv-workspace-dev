@@ -148,7 +148,7 @@ function transportSearchIsBlank(res) {
 /**
  * @param {object} searchResponse
  */
-function assessSearchCoverage(searchResponse) {
+function assessSearchCoverage(searchResponse, expectedName = EXPECTED_PORTAL_PRODUCT_NAME) {
   const res = searchResponse && typeof searchResponse === "object" ? searchResponse : null;
   if (!res) {
     return { ok: false, outcome: DUPLICATE_OUTCOME.SEARCH_INCOMPLETE, reason: "missing_search_response" };
@@ -175,12 +175,15 @@ function assessSearchCoverage(searchResponse) {
       reason: "local_exact_evaluation_not_asserted",
     };
   }
-  const targetName = res.targetName || res.searchTerm || EXPECTED_PORTAL_PRODUCT_NAME;
-  if (!namesEqualExact(normalizeLookupName(targetName), EXPECTED_PORTAL_PRODUCT_NAME)) {
+  const targetName = res.targetName || res.searchTerm || expectedName;
+  if (!expectedName || !namesEqualExact(normalizeLookupName(targetName), expectedName)) {
     return {
       ok: false,
       outcome: DUPLICATE_OUTCOME.SEARCH_INCOMPLETE,
-      reason: "target_name_not_karpooradi",
+      reason:
+        expectedName === EXPECTED_PORTAL_PRODUCT_NAME
+          ? "target_name_not_karpooradi"
+          : "target_name_mismatch",
     };
   }
   if (!Array.isArray(res.rows)) {
@@ -241,7 +244,7 @@ function assessSearchCoverage(searchResponse) {
 }
 
 function evaluateDuplicateGuard(searchResponse, expectedName = EXPECTED_PORTAL_PRODUCT_NAME) {
-  const coverage = assessSearchCoverage(searchResponse || {});
+  const coverage = assessSearchCoverage(searchResponse || {}, expectedName);
   if (!coverage.ok) {
     return {
       ok: false,
@@ -267,7 +270,7 @@ function evaluateDuplicateGuard(searchResponse, expectedName = EXPECTED_PORTAL_P
       message:
         coverage.totalCount === 0
           ? "Blank-list coverage proved empty catalog; no exact-name match."
-          : "Blank-list coverage complete; no exact-name match for Karpooradi Thailam.",
+          : `Blank-list coverage complete; no exact-name match for ${expectedName}.`,
     };
   }
   if (classified.outcome === "EXACT_ONE") {

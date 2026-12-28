@@ -52,7 +52,6 @@ const { createQcPrepRunExecutor } = require("./qc-prep-run-executor");
 const { buildQcPrepRunLive } = require("./qc-prep-run-live");
 
 /** Phase A: capability exists; live mutation remains disarmed until Phase B. */
-const PRODUCT_DETAILS_LIVE_ARMED = isProductDetailsLiveArmedFor(PD_PRODUCT_ID);
 const { validateProductId, validateAccessToken, publicStatus } = require("./validate");
 const { captureOpenPages } = require("./capture");
 const { capturesRoot, isPathInsideRoot } = require("./capture/persist");
@@ -886,12 +885,12 @@ function createEaushadhiWorker({
     }
   }
 
-  function buildProductDetailsTrustedDeps(accessToken) {
+  function buildProductDetailsTrustedDeps(accessToken, productId) {
     // Snapshot the controlled Playwright page. There is no closure-level `page`.
     const activePage = controlledPage;
-    const liveArmed = isProductDetailsLiveArmedFor(PD_PRODUCT_ID);
+    const liveArmed = isProductDetailsLiveArmedFor(productId);
     return {
-      productId: PD_PRODUCT_ID,
+      productId,
       liveArmed,
       page: activePage,
       callRpc: (name, args) => rpcCall(accessToken, name, args),
@@ -904,7 +903,7 @@ function createEaushadhiWorker({
         enumerateLivePermissionOptions(activePage),
       resolveApprovedCopy: async ({ evidence, expectedFileName }) =>
         resolveApprovedProductCopyFile({
-          productId: PD_PRODUCT_ID,
+          productId,
           accessToken,
           userDataPath: getUserDataPath(),
           callRpc: (name, args) => rpcCall(accessToken, name, args),
@@ -915,7 +914,7 @@ function createEaushadhiWorker({
       reportPreviewStageFailure: ({ stage, code, error }) => {
         log({
           phase: "product-details-preview",
-          productId: PD_PRODUCT_ID,
+          productId,
           stage,
           errorKind: code,
           error: sanitizeText(error?.message || String(error || code)),
@@ -923,7 +922,7 @@ function createEaushadhiWorker({
       },
       // Adapters are constructed only when Phase B arms live execution.
       buildAdapters: async ({ authority, mode } = {}) => {
-        if (!isProductDetailsLiveArmedFor(PD_PRODUCT_ID)) {
+        if (!isProductDetailsLiveArmedFor(productId)) {
           throw workerError(
             ERROR_KINDS.CRASH,
             "Trusted Product Details adapters are not armed in this build.",
@@ -1042,23 +1041,16 @@ function createEaushadhiWorker({
     const id = validateProductId(rawProductId);
     const accessToken = validateAccessToken(rawAccessToken);
     sanitizeRendererCommand(rawOptions);
-    if (id !== PD_PRODUCT_ID) {
-      return {
-        ok: false,
-        code: "PRODUCT_LOCK_REJECTED",
-        message: `Product Details preview accepts only product_id ${PD_PRODUCT_ID}.`,
-      };
-    }
     // Renderer evidence is discarded. Authority comes from server + connected page only.
     try {
       return await runTrustedProductDetailsPreview(
-        buildProductDetailsTrustedDeps(accessToken),
+        buildProductDetailsTrustedDeps(accessToken, id),
       );
     } catch (error) {
       if (error instanceof WorkerError) throw error;
       log({
         phase: "product-details-preview",
-        productId: PD_PRODUCT_ID,
+        productId: id,
         errorKind: ERROR_KINDS.CRASH,
         error: sanitizeText(error?.message || String(error || "preview_failed")),
       });
@@ -1067,7 +1059,7 @@ function createEaushadhiWorker({
         code: "PRODUCT_DETAILS_PREVIEW_FAILED",
         message: "Product Details preview failed in the worker.",
         preview: {
-          productId: PD_PRODUCT_ID,
+          productId: id,
           startEnabled: false,
           blockers: ["PRODUCT_DETAILS_PREVIEW_FAILED"],
         },
@@ -1079,16 +1071,8 @@ function createEaushadhiWorker({
     const id = validateProductId(rawProductId);
     const accessToken = validateAccessToken(rawAccessToken);
     const command = sanitizeRendererCommand(rawOptions);
-    if (id !== PD_PRODUCT_ID) {
-      return {
-        ok: false,
-        code: "PRODUCT_LOCK_REJECTED",
-        message: `Product Details execution accepts only product_id ${PD_PRODUCT_ID}.`,
-        inventedFailureRpcCalled: false,
-      };
-    }
     // Never forward renderer adapters / content / governance fields.
-    return runTrustedProductDetailsStart(buildProductDetailsTrustedDeps(accessToken), {
+    return runTrustedProductDetailsStart(buildProductDetailsTrustedDeps(accessToken, id), {
       userConfirmed: command.userConfirmed === true,
       correlationId: command.correlationId,
     });
@@ -1098,16 +1082,7 @@ function createEaushadhiWorker({
     const id = validateProductId(rawProductId);
     const accessToken = validateAccessToken(rawAccessToken);
     const command = sanitizeRendererCommand(rawOptions);
-    if (id !== PD_PRODUCT_ID) {
-      return {
-        ok: false,
-        code: "PRODUCT_LOCK_REJECTED",
-        message: `Product Details resume accepts only product_id ${PD_PRODUCT_ID}.`,
-        inventedFailureRpcCalled: false,
-        runResumed: false,
-      };
-    }
-    return runTrustedProductDetailsResume(buildProductDetailsTrustedDeps(accessToken), {
+    return runTrustedProductDetailsResume(buildProductDetailsTrustedDeps(accessToken, id), {
       userConfirmed: command.userConfirmed === true,
       correlationId: command.correlationId,
     });
@@ -1121,16 +1096,7 @@ function createEaushadhiWorker({
     const id = validateProductId(rawProductId);
     const accessToken = validateAccessToken(rawAccessToken);
     const command = sanitizeRendererCommand(rawOptions);
-    if (id !== PD_PRODUCT_ID) {
-      return {
-        ok: false,
-        code: "PRODUCT_LOCK_REJECTED",
-        message: `Ambiguous-save reconciliation accepts only product_id ${PD_PRODUCT_ID}.`,
-        inventedFailureRpcCalled: false,
-        rebaseEligible: false,
-      };
-    }
-    return runTrustedAmbiguousSaveReconcile(buildProductDetailsTrustedDeps(accessToken), {
+    return runTrustedAmbiguousSaveReconcile(buildProductDetailsTrustedDeps(accessToken, id), {
       userConfirmed: command.userConfirmed === true,
       correlationId: command.correlationId,
     });
@@ -1144,16 +1110,7 @@ function createEaushadhiWorker({
     const id = validateProductId(rawProductId);
     const accessToken = validateAccessToken(rawAccessToken);
     const command = sanitizeRendererCommand(rawOptions);
-    if (id !== PD_PRODUCT_ID) {
-      return {
-        ok: false,
-        code: "PRODUCT_LOCK_REJECTED",
-        message: `Portal projection rebase accepts only product_id ${PD_PRODUCT_ID}.`,
-        inventedFailureRpcCalled: false,
-        rebased: false,
-      };
-    }
-    return runTrustedPortalProjectionRebase(buildProductDetailsTrustedDeps(accessToken), {
+    return runTrustedPortalProjectionRebase(buildProductDetailsTrustedDeps(accessToken, id), {
       userConfirmed: command.userConfirmed === true,
       correlationId: command.correlationId,
     });
@@ -1167,16 +1124,7 @@ function createEaushadhiWorker({
     const id = validateProductId(rawProductId);
     const accessToken = validateAccessToken(rawAccessToken);
     const command = sanitizeRendererCommand(rawOptions);
-    if (id !== PD_PRODUCT_ID) {
-      return {
-        ok: false,
-        code: "PRODUCT_LOCK_REJECTED",
-        message: `Ambiguous-save EXACT_ONE identity recovery accepts only product_id ${PD_PRODUCT_ID}.`,
-        inventedFailureRpcCalled: false,
-        adopted: false,
-      };
-    }
-    return runTrustedAmbiguousSaveExactOneRecovery(buildProductDetailsTrustedDeps(accessToken), {
+    return runTrustedAmbiguousSaveExactOneRecovery(buildProductDetailsTrustedDeps(accessToken, id), {
       userConfirmed: command.userConfirmed === true,
       correlationId: command.correlationId,
     });

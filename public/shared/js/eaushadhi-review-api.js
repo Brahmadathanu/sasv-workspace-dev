@@ -48,7 +48,6 @@ export const REVIEW_WRITE_RPCS = Object.freeze(new Set([
   "rpc_eaushadhi_composition_line_remove_v1",
   "rpc_eaushadhi_composition_line_save_v1",
   "rpc_eaushadhi_correct_working_source_line",
-  "rpc_eaushadhi_portal_entry_gate_set_v1",
   "rpc_eaushadhi_post_entry_reconcile_line_ingredient_form",
   "rpc_eaushadhi_product_actions_save",
   "rpc_eaushadhi_product_classification_review_save",
@@ -142,38 +141,6 @@ export async function fetchStageReviewState(productId) {
 }
 
 /** PKG3a: missing row means enabled = false. */
-export async function fetchPortalEntryGate(productId) {
-  const row = asFirst(
-    await callRpc("rpc_eaushadhi_portal_entry_gate_get_v1", {
-      p_product_id: Number(productId),
-    }),
-  );
-  if (!row) {
-    return {
-      product_id: Number(productId),
-      enabled: false,
-      enabled_by: null,
-      enabled_at: null,
-      notes: null,
-      updated_at: null,
-    };
-  }
-  return {
-    ...row,
-    product_id: Number(row.product_id ?? productId),
-    enabled: row.enabled === true,
-  };
-}
-
-/** Approver-only on the server. Client must re-read with fetchPortalEntryGate after. */
-export async function setPortalEntryGate({ productId, enabled, reason }) {
-  return await callRpc("rpc_eaushadhi_portal_entry_gate_set_v1", {
-    p_product_id: Number(productId),
-    p_enabled: enabled === true,
-    p_reason: String(reason || "").trim(),
-  });
-}
-
 export async function fetchPortalOptions(domainCode) {
   const domain = String(domainCode || "").toUpperCase();
   if (!PORTAL_DOMAINS.includes(domain)) {

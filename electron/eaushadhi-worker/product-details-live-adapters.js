@@ -10,8 +10,8 @@
  */
 
 const fs = require("fs");
-const { FIRST_CONTROLLED_PRODUCT_ID } = require("./product-lock");
 const { EXPECTED_APPROVED_COPY_NAME } = require("./product-details-field-map");
+const { requireEntryTarget } = require("./entry-target");
 const { createInPageFillScript } = require("./portal-dom-fill");
 const { createInPageSaveOnceScript } = require("./portal-save-observe");
 const { isProductDetailsLiveArmedFor } = require("./product-details-live-arm");
@@ -28,7 +28,7 @@ const APPROVED_COPY_MIME_TYPE = "application/pdf";
  * Never derives browser File.name from a temp path — name is the trusted constant.
  * Throws Error with .code set to a structured APPROVED_COPY_* class (no filesystem path in message).
  */
-function prepareApprovedCopyFilePayload(localPath) {
+function prepareApprovedCopyFilePayload(localPath, fileName = EXPECTED_APPROVED_COPY_NAME) {
   const pathStr = localPath == null ? "" : String(localPath).trim();
   if (!pathStr) {
     const err = new Error("APPROVED_COPY_LOCAL_FILE_MISSING");
@@ -80,7 +80,7 @@ function prepareApprovedCopyFilePayload(localPath) {
     throw err;
   }
   return {
-    name: EXPECTED_APPROVED_COPY_NAME,
+    name: fileName,
     mimeType: APPROVED_COPY_MIME_TYPE,
     buffer,
   };
@@ -444,9 +444,13 @@ function buildProductDetailsLiveAdapters(deps = {}) {
   if (typeof callRpc !== "function") {
     throw new Error("buildProductDetailsLiveAdapters requires callRpc");
   }
-  if (!isProductDetailsLiveArmedFor(FIRST_CONTROLLED_PRODUCT_ID)) {
+  // The product is the one the trusted authority was collected for.
+  const productId = Number(authority.productId ?? authority.content?.product?.product_id);
+  if (!isProductDetailsLiveArmedFor(productId)) {
     throw new Error("Live Product Details adapters refused: execution is disarmed");
   }
+
+  const approvedCopyName = requireEntryTarget(productId, authority.content).approvedCopyName;
 
   const shared = {
     async fillForm({ fillPlan, classificationSteps, permissionResolution } = {}) {
@@ -476,7 +480,7 @@ function buildProductDetailsLiveAdapters(deps = {}) {
           throw err;
         }
         // Read into FilePayload in trusted Node — do not pass filesystem path to Playwright.
-        const filePayload = prepareApprovedCopyFilePayload(localPath);
+        const filePayload = prepareApprovedCopyFilePayload(localPath, approvedCopyName);
         const handle = await page.$("#uploadAttachment");
         if (!handle) {
           const err = new Error("uploadAttachment_input_missing");
@@ -485,7 +489,7 @@ function buildProductDetailsLiveAdapters(deps = {}) {
         }
         try {
           await handle.setInputFiles({
-            name: EXPECTED_APPROVED_COPY_NAME,
+            name: approvedCopyName,
             mimeType: APPROVED_COPY_MIME_TYPE,
             buffer: filePayload.buffer,
           });
@@ -496,7 +500,7 @@ function buildProductDetailsLiveAdapters(deps = {}) {
           err.code = "APPROVED_COPY_SET_INPUT_FILES_FAILED";
           log({
             phase: "product-details-fill",
-            productId: FIRST_CONTROLLED_PRODUCT_ID,
+            productId,
             detail: "setInputFiles_failed",
             errorClass: "APPROVED_COPY_SET_INPUT_FILES_FAILED",
           });
@@ -510,7 +514,7 @@ function buildProductDetailsLiveAdapters(deps = {}) {
             type: el && el.files && el.files[0] ? el.files[0].type : null,
           };
         });
-        if (proof.length !== 1 || proof.name !== EXPECTED_APPROVED_COPY_NAME) {
+        if (proof.length !== 1 || proof.name !== approvedCopyName) {
           const err = new Error("APPROVED_COPY_NOT_APPLIED");
           err.code = "APPROVED_COPY_NOT_APPLIED";
           throw err;
@@ -523,16 +527,16 @@ function buildProductDetailsLiveAdapters(deps = {}) {
         };
         log({
           phase: "product-details-fill",
-          productId: FIRST_CONTROLLED_PRODUCT_ID,
+          productId,
           detail: "uploadAttachment_set_filepayload",
-          expectedFileName: EXPECTED_APPROVED_COPY_NAME,
+          expectedFileName: approvedCopyName,
           mimeType: APPROVED_COPY_MIME_TYPE,
           bufferBytes: filePayload.buffer.length,
         });
       }
       log({
         phase: "product-details-fill",
-        productId: FIRST_CONTROLLED_PRODUCT_ID,
+        productId,
         detail: "dom_fill_complete",
         filledCount: Array.isArray(result?.filled) ? result.filled.length : null,
       });
@@ -550,7 +554,7 @@ function buildProductDetailsLiveAdapters(deps = {}) {
       }, createInPageSaveOnceScript());
       log({
         phase: "product-details-save",
-        productId: FIRST_CONTROLLED_PRODUCT_ID,
+        productId,
         detail: "save_once",
         invoked: observation?.invoked === true,
         settled: observation?.settled === true,
@@ -568,7 +572,7 @@ function buildProductDetailsLiveAdapters(deps = {}) {
     async markSaveAmbiguous(args = {}) {
       log({
         phase: "product-details-save-ambiguous",
-        productId: FIRST_CONTROLLED_PRODUCT_ID,
+        productId,
         detail: "mark_save_ambiguous",
         reason: args.saveEvidence?.reason || null,
       });
@@ -587,7 +591,7 @@ function buildProductDetailsLiveAdapters(deps = {}) {
       }
       log({
         phase: "product-details-entered",
-        productId: FIRST_CONTROLLED_PRODUCT_ID,
+        productId,
         detail: "mark_entered",
         hasPortalId: true,
       });
@@ -619,7 +623,7 @@ function buildProductDetailsLiveAdapters(deps = {}) {
       );
       log({
         phase: "product-details-reread",
-        productId: FIRST_CONTROLLED_PRODUCT_ID,
+        productId,
         detail: "GetproductDataUpdate",
         ok: retained?.ok === true,
       });
@@ -678,7 +682,7 @@ function buildProductDetailsLiveAdapters(deps = {}) {
     async markPortalVerified(args = {}) {
       log({
         phase: "product-details-portal-verified",
-        productId: FIRST_CONTROLLED_PRODUCT_ID,
+        productId,
         detail: "mark_portal_verified",
       });
       return callRpc(MARK_PORTAL_VERIFIED_RPC, {
@@ -694,7 +698,7 @@ function buildProductDetailsLiveAdapters(deps = {}) {
     return {
       ...shared,
       async runResume(args = {}) {
-        log({ phase: "product-details-run-resume", productId: FIRST_CONTROLLED_PRODUCT_ID });
+        log({ phase: "product-details-run-resume", productId });
         return callRpc(RUN_RESUME_RPC, {
           p_run_id: args.runId,
           p_expected_workflow_row_version: Number(args.expectedWorkflowRowVersion),
@@ -707,9 +711,9 @@ function buildProductDetailsLiveAdapters(deps = {}) {
   return {
     ...shared,
     async runBegin(args = {}) {
-      log({ phase: "product-details-run-begin", productId: FIRST_CONTROLLED_PRODUCT_ID });
+      log({ phase: "product-details-run-begin", productId });
       return callRpc(RUN_BEGIN_RPC, {
-        p_product_id: FIRST_CONTROLLED_PRODUCT_ID,
+        p_product_id: productId,
         p_expected_workflow_row_version: Number(args.expectedWorkflowRowVersion),
         p_expected_content_hash: args.expectedContentHash,
         p_expected_payload_hash: args.expectedPayloadHash ?? null,

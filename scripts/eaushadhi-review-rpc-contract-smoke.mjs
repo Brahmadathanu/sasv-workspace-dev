@@ -506,7 +506,7 @@ assert(controlSrc.includes("createSignedUrl") || apiSrc.includes("createSignedUr
 assert(!/correctAll|correct all sources|auto.?correct/i.test(controlSrc), "no bulk/auto source correction");
 const STOP_BROWSER_TOOLTIP =
   "Stop Browser — closes the dedicated browser; does not log out of e-Aushadhi.";
-const QC_PREP_VERIFIED_NOTE = "Verified — editing is not available in C1.";
+const QC_PREP_VERIFIED_NOTE = "Approved — editing is not available in C1.";
 // Canonical Stop wording, the frozen C1 verified-state sentence, and the C1b
 // checklist / defaults sentences intentionally use an em dash. Exclude those
 // approved literals before scanning for other mojibake-prone punctuation.

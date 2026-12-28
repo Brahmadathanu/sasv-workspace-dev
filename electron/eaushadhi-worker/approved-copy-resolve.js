@@ -11,6 +11,7 @@ const { randomUUID } = require("crypto");
 const { FIRST_CONTROLLED_PRODUCT_ID } = require("./product-lock");
 const { EXPECTED_APPROVED_COPY_NAME } = require("./product-details-field-map");
 const { namesEqualExact } = require("./lookup-equality");
+const { verifyApprovedCopyBytes } = require("./entry-target");
 const serverClient = require("./server-client");
 const { isPathInsideRoot } = require("./capture/persist");
 
@@ -32,10 +33,10 @@ function pickCopyRecord(raw) {
   return null;
 }
 
-function filenameMatchesGoverned(name) {
-  // Product 262: exact governed filename only (NFC/trim/case-insensitive via namesEqualExact).
+function filenameMatchesGoverned(name, expected = EXPECTED_APPROVED_COPY_NAME) {
+  // Exact filename only (NFC/trim/case-insensitive via namesEqualExact).
   // No regex / substring / version-variant acceptance.
-  return namesEqualExact(String(name || ""), EXPECTED_APPROVED_COPY_NAME);
+  return Boolean(expected) && namesEqualExact(String(name || ""), expected);
 }
 
 /**
@@ -51,13 +52,15 @@ function filenameMatchesGoverned(name) {
  */
 async function resolveApprovedProductCopyFile(args = {}) {
   const productId = Number(args.productId);
-  if (productId !== FIRST_CONTROLLED_PRODUCT_ID) {
+  if (!Number.isInteger(productId) || productId <= 0) {
     return {
       ok: false,
       code: "PRODUCT_LOCK_REJECTED",
-      message: `Approved copy resolver accepts only product_id ${FIRST_CONTROLLED_PRODUCT_ID}.`,
+      message: "A product is required.",
     };
   }
+  // The first product keeps its pinned file name; any other uses the trusted target's name and must carry a fingerprint.
+  const pinned = productId === FIRST_CONTROLLED_PRODUCT_ID;
   if (typeof args.callRpc !== "function") {
     return {
       ok: false,
@@ -122,18 +125,19 @@ async function resolveApprovedProductCopyFile(args = {}) {
 
   const fileName = String(copy.original_file_name || "").trim();
   const evidenceName = String(args.evidence?.original_file_name || "").trim();
-  const expected = EXPECTED_APPROVED_COPY_NAME;
+  const expected = pinned ? EXPECTED_APPROVED_COPY_NAME : String(args.expectedFileName || "").trim();
+  const matches = (name) => filenameMatchesGoverned(name, expected);
   // Both evidence and RPC record must resolve to the exact governed V01 filename.
   if (
-    !filenameMatchesGoverned(fileName) ||
-    (evidenceName && !filenameMatchesGoverned(evidenceName)) ||
-    (args.expectedFileName && !filenameMatchesGoverned(args.expectedFileName)) ||
-    !filenameMatchesGoverned(expected)
+    !matches(fileName) ||
+    (evidenceName && !matches(evidenceName)) ||
+    (args.expectedFileName && !matches(args.expectedFileName)) ||
+    !matches(expected)
   ) {
     return {
       ok: false,
       code: "APPROVED_COPY_NAME_MISMATCH",
-      message: `Expected governed filename ${EXPECTED_APPROVED_COPY_NAME}.`,
+      message: `Expected governed filename ${expected || "(none)"}.`,
       fileName: fileName || evidenceName || null,
     };
   }
@@ -165,11 +169,11 @@ async function resolveApprovedProductCopyFile(args = {}) {
   // Preserve exact governed basename for Playwright File.name proof.
   // Uniqueness is via parent directory only — never prefix the filename.
   const safeName = path.basename(fileName).replace(/[^\w.\-]+/g, "_");
-  if (!filenameMatchesGoverned(safeName)) {
+  if (!matches(safeName)) {
     return {
       ok: false,
       code: "APPROVED_COPY_NAME_MISMATCH",
-      message: `Expected governed filename ${EXPECTED_APPROVED_COPY_NAME}.`,
+      message: `Expected governed filename ${expected || "(none)"}.`,
       fileName: safeName || fileName || null,
     };
   }
@@ -259,6 +263,15 @@ async function resolveApprovedProductCopyFile(args = {}) {
         code: "APPROVED_COPY_EMPTY",
         message: "Approved copy download was empty.",
       };
+    }
+    const proof = verifyApprovedCopyBytes(buffer, {
+      sha256: args.evidence?.content_sha256,
+      sizeBytes: copy.file_size_bytes,
+      requireFingerprint: !pinned,
+    });
+    if (!proof.ok) {
+      removeTempArtifacts();
+      return proof;
     }
     fs.writeFileSync(localPath, buffer);
   } catch (error) {

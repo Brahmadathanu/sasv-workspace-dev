@@ -263,9 +263,9 @@ async function workspaceAndDocuments() {
     const at = (re) => after.findIndex((c) => re.test(c.name));
     check(at(/qc_preparation_save/) >= 0 && at(/qc.*report.*reserv|reserve.*report/) > at(/qc_preparation_save/) && after[at(/qc.*report.*reserv|reserve.*report/)].args.p_preparation_id === "new-study", "uploading starts the study first, then reserves the report for it: " + after.map((c) => c.name).join(", "));
     h.table.rpc_eaushadhi_document_state_v1 = plainState;
-    // final approval and portal entry sit on Overview
+    // final approval sits on Overview; there is no entry switch
     await h.page.click("#wf-tab-overview");
-    check((await h.page.locator("#tab-readiness #finalApprovalSection").isVisible()) && (await h.page.locator("#tab-readiness #fillOnPortalSection").isVisible()), "Overview carries final approval and portal entry");
+    check((await h.page.locator("#tab-readiness #finalApprovalSection").isVisible()) && (await h.page.locator("#fillOnPortalSection").count()) === 0, "Overview carries final approval and no entry switch");
     // Back restores the list, filter and focus
     await h.page.click("#backToQueueBtn");
     await h.page.waitForSelector(".eap-table--products");

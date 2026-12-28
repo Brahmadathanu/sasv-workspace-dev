@@ -17,7 +17,7 @@ import { createStabilityReportUi, docButton, docInfo } from "./eaushadhi-documen
 import { pill } from "./eaushadhi-programme-dom.js";
 import { itemRow } from "./eaushadhi-programme-workspace.js";
 import { createSharedCopyActions, confirmUploadText } from "./eaushadhi-shared-copy.js";
-import { enhancePharmActions, enhanceProductDetails, refreshQuickButtons, PORTAL_DISEASES_MAX, STANDARD_WORDING, toPortalText, installHoverHints, portalChip, searchableSelect, suggestInput } from "./eaushadhi-details-enhance.js";
+import { enhancePharmActions, enhanceProductDetails, refreshQuickButtons, PORTAL_DISEASES_MAX, STANDARD_WORDING, toPortalText, installHoverHints, searchableSelect, suggestInput } from "./eaushadhi-details-enhance.js";
 import { openLineReferenceWindow, lineReferenceDetail } from "./eaushadhi-line-reference.js";
 import { createQcRegisterApi, newStudyDraft, payloadFromDraft, sourceKeyFor } from "./eaushadhi-qc-register.js";
 import { createQcRegisterUi } from "./eaushadhi-qc-register-ui.js";
@@ -128,11 +128,8 @@ import {
   optionId,
   parseOptionalNumericQuantity,
   portalFieldSpecs,
-  portalFillStepperModel,
-  portalGateReasonOk,
-  portalGateRefusalMessage,
+  PORTAL_PRODUCT_CLOSED_COPY,
   PORTAL_ENTRY_ON_NO_AUTOSAVE_COPY,
-  PORTAL_GATE_REASON_RANGE_COPY,
   classificationSelectedOptionDisplay,
   productDetailsVerifyPendingCopy,
   provenanceLabel,
@@ -189,8 +186,6 @@ import {
   fetchMyRoles,
   fetchActivity,
   fetchStageReviewState,
-  fetchPortalEntryGate,
-  setPortalEntryGate,
   fetchDocumentUploadContract,
   fetchProductClassificationOptions,
   fetchProductPortalText,
@@ -343,11 +338,6 @@ const state = {
   stageReview: [],
   stageReviewLoaded: false,
   stageReviewFailed: false,
-  portalEntryGate: null,
-  portalEntryGateLoading: false,
-  portalEntryGateError: "",
-  portalEntryGateReason: "",
-  portalEntryGateBusy: false,
   approvalNotice: null,
   pendingApproval: null,
   worklist: null,
@@ -403,7 +393,6 @@ const state = {
   lineBaselines: new Map(),
   actionsDraft: [],
   actionsBaseline: [],
-  portalEntryGateReasonOrigin: "unset",
   unlinkedLineIds: null,
   linkCache: new Map(),
   promoteNotes: "",
@@ -689,7 +678,8 @@ function syncPortalFieldsUi() {
 }
 
 function portalFieldsEditable() {
-  return canWrite() && normalizeEntryStatus(editingEntryStatus()) === "NOT_STARTED";
+  return canWrite() && normalizeEntryStatus(editingEntryStatus()) === "NOT_STARTED"
+    && !isVerifiedStatus(state.review?.review_status);
 }
 
 function currentPreEntryReopenAvailability(kind, lineId = null) {
@@ -799,6 +789,23 @@ function portalTextEntryLocked() {
   );
 }
 
+function portalTextApproved() {
+  return isVerifiedStatus(state.portalTextRow?.portal_review_status);
+}
+
+/** The server refuses a change once both the text and Product Details are approved; reopening Product Details opens it. */
+function portalTextApprovalLocked() {
+  return portalTextApproved() && isVerifiedStatus(state.review?.review_status)
+    && normalizeEntryStatus(state.queueRow?.entry_status) !== "IN_PROGRESS";
+}
+
+/** One status for the Product description card: its text approval first, then the Product Details approval. */
+function productDescriptionStatus() {
+  const portal = state.portalTextRow?.portal_review_status || "PENDING";
+  if (!isVerifiedStatus(portal)) return portal === "REVIEW_REQUIRED" ? "IN_REVIEW" : portal;
+  return state.review?.review_status || "PENDING";
+}
+
 function portalTextBlockingReason() {
   if (portalTextEntryLocked() && currentPortalStage() === "update") return "Locked: reopen Product description to change the portal text.";
   if (portalTextEntryLocked()) {
@@ -849,15 +856,19 @@ function portalTextApprovalReason() {
 }
 
 function syncPortalTextUi() {
-  const locked = portalTextEntryLocked();
+  const locked = portalTextEntryLocked() || portalTextApprovalLocked();
   ["fldPortalDiseases", "fldPortalDiseasesReason"].forEach((id) => {
     const field = $(id);
     if (!field) return;
     field.readOnly = locked;
     field.setAttribute("aria-readonly", String(locked));
   });
-  const hint = portalTextApprovalReason();
-  const ok = !hint && canWrite();
+  // approved and unchanged: nothing to press and nothing to explain
+  const settled = portalTextApproved()
+    && safeText(state.portalTextDraft?.editableText) === safeText(state.portalTextRow?.selected_portal_text);
+  $("btnVerifyPortalDiseases")?.closest?.(".action-row")?.classList.toggle("ea-hidden", settled);
+  const hint = settled ? "" : portalTextApprovalReason();
+  const ok = !settled && !hint && canWrite();
   ["btnVerifyPortalDiseases"].forEach((id) => {
     const btn = $(id);
     if (!btn) return;
@@ -1215,7 +1226,7 @@ function syncProductLock() {
 }
 
 function lockNoteHtml() {
-  return `<span class="ea-lock-note"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false"><rect x="4" y="7" width="8" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"></rect><path d="M6 7V5a2 2 0 0 1 4 0v2" fill="none" stroke="currentColor" stroke-width="1.4"></path></svg> ${["started", "entered"].includes(portalLockLevel()) ? "Locked" : productLocked() ? "Verified" : "Verified - reopen to edit"}</span>`;
+  return `<span class="ea-lock-note"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false"><rect x="4" y="7" width="8" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"></rect><path d="M6 7V5a2 2 0 0 1 4 0v2" fill="none" stroke="currentColor" stroke-width="1.4"></path></svg> ${["started", "entered"].includes(portalLockLevel()) ? "Locked" : productLocked() ? "Approved" : "Approved - reopen to edit"}</span>`;
 }
 
 function autosaveForReview(id) {
@@ -1828,14 +1839,13 @@ function detailsCardStates() {
   const fields = state.dossierPortalFields || {};
   const answered = [draft.containsBhang, draft.containsOpium, draft.containsOtherNarcotic, draft.containsScheduleE1, draft.containsSelfGeneratedAlcohol]
     .every((v) => v === true || v === false);
-  const portalStatus = state.portalTextRow?.portal_review_status || "PENDING";
   return [
     stage("Portal Classification", state.classification?.review_status, Boolean(cls.productTypeOptionId && cls.productCategoryOptionId)),
     stage("Regulatory purpose", review.review_status, Boolean(draft.permissionPurposeTermId)),
     // one card, two approvals: it shows whichever of the two is further from done
     [
       stage("Product description", review.review_status, Boolean(safeText(draft.compositionTitle) && safeText(draft.diseasesConditions))),
-      stage("Product description", portalStatus === "REVIEW_REQUIRED" ? "IN_REVIEW" : portalStatus, Boolean(safeText(state.portalTextRow?.selected_portal_text))),
+      stage("Product description", productDescriptionStatus(), Boolean(safeText(state.portalTextRow?.selected_portal_text))),
     ].sort((a, b) => ["attention", "todo", "waiting", "done"].indexOf(a.state) - ["attention", "todo", "waiting", "done"].indexOf(b.state))[0],
     stage("Pharmacological action", state.actionsReviewStatus, (state.actionsDraft || []).some((a) => safeText(a))),
     safeText(fields.remarks) && safeText(fields.portal_shelfmonth_route)
@@ -2153,8 +2163,6 @@ function renderDetails() {
   const portalDisable = portalEditable ? "" : ' disabled aria-disabled="true" data-force-disabled="true"';
   const canonicalLocked = canonicalDiseasesLocked();
   const portalTextStatus = portalTextDraft.portalReviewStatus || "PENDING";
-  const portalTextChipClass =
-    portalTextStatus === "REVIEW_REQUIRED" ? "warning" : reviewStatusChipClass(portalTextStatus);
   const portalTextHint = portalTextBlockingReason();
   const portalReasonRequired = portalTextReasonRequired();
   const portalTextAvailable = state.portalTextRow != null;
@@ -2228,8 +2236,7 @@ function renderDetails() {
       <div class="action-row">
         ${
           classLocked
-            ? `${chip("success", "Verified")}
-        ${
+            ? `${
           preEntryReopenButton({
             kind: "classification",
             id: "btnReopenClassification",
@@ -2314,8 +2321,7 @@ function renderDetails() {
       <div class="ux6-section-head">
       <div class="section-title-row">
         <h3 class="section-title">Product description</h3>
-        ${chip(portalTextChipClass, humanStatus(portalTextStatus === "REVIEW_REQUIRED" ? "IN_REVIEW" : portalTextStatus))}
-        ${chip(reviewStatusChipClass(review.review_status), `Details: ${humanStatus(review.review_status)}`)}
+        ${chip(reviewStatusChipClass(productDescriptionStatus()), humanStatus(productDescriptionStatus()))}
         ${tipHtml("Portal text", "It fills itself from Diseases / Conditions, and approving it approves only this text. Only this version is typed into the government portal, which accepts up to 100 characters. The entered Diseases / Conditions text is kept as it is.")}
       </div>
       ${portalTextAvailable ? `<div class="ux6-section-actions">
@@ -2323,7 +2329,7 @@ function renderDetails() {
       <div class="action-row">
         <button type="button" class="icon-btn with-label primary ea-btn ea-btn--primary" id="btnVerifyPortalDiseases" data-edit-action="true" data-reason-elsewhere="true"${
           portalTextHint ? ` data-force-disabled="true" title="${escapeHtml(portalTextHint)}"` : ""
-        }>Accept &amp; Verify Portal Text</button>
+        }>Approve</button>
       </div>
       <p class="disabled-reason" id="portalDiseasesHint"${portalTextHint ? "" : " hidden"}>${escapeHtml(portalTextHint)}</p>
       </div>` : ""}
@@ -2374,12 +2380,12 @@ function renderDetails() {
     </div>
     </div>
     <div id="detailsActionsSlot"></div>
-    <div class="section-card${portalTextEntryLocked() ? " is-locked" : ""}">
+    <div class="section-card${portalTextEntryLocked() || locked ? " is-locked" : ""}">
       <div class="ux6-section-head">
         <div class="section-title-row">
           <h3 class="section-title">Portal entry fields</h3>
           ${tipHtml("Portal entry fields", "These are typed into the government portal. A change saves by itself; the standard values are saved with your next approval.")}
-          ${portalEditable ? "" : factHtml(currentPortalStage() === "update" ? "Locked: reopen Product description to change" : "Locked: portal entry has begun", { tone: "warn" })}
+          ${portalEditable ? "" : factHtml(locked || currentPortalStage() === "update" ? "Locked: reopen Product Details to change" : "Locked: portal entry has begun", { tone: "warn" })}
         </div>
         ${portalEditable && !safeText(state.dossierPortalFields?.portal_shelfmonth_route)
           ? factHtml("Saves with your next approval", { id: "portalFieldsPending" })
@@ -2403,7 +2409,7 @@ function renderDetails() {
       <div class="ux6-section-head">
       <div class="section-title-row">
         <h3 class="section-title">Controlled declarations</h3>
-        ${locked ? "" : chip(reviewStatusChipClass(review.review_status), humanStatus(review.review_status))}
+        ${chip(reviewStatusChipClass(review.review_status), humanStatus(review.review_status))}
         ${tipHtml("Controlled declarations", `SASV in-scope products are recorded as No. An unanswered item stays Not reviewed. Changes save automatically. ${DETAILS_APPROVAL_TIP}`)}
       </div>
       <div class="ux6-section-actions">
@@ -2412,8 +2418,7 @@ function renderDetails() {
       <div class="action-row">
         ${
           locked
-            ? `${chip("success", "Verified")}
-        ${
+            ? `${
           preEntryReopenButton({
             kind: "details",
             id: "btnReopenDetails",
@@ -2880,7 +2885,7 @@ function compositionPortalExecutionHtml() {
 
 function dictionaryStatusLabel(status) {
   const value = String(status || "").toUpperCase();
-  if (value === "VERIFIED") return "Verified";
+  if (value === "VERIFIED") return "Approved";
   if (value === "DRAFT") return "Suggested";
   return "Mapping required";
 }
@@ -3981,8 +3986,7 @@ function renderActions() {
       <div class="action-row">
         ${
           locked
-            ? `${chip("success", "Verified")}
-        ${
+            ? `${
           preEntryReopenButton({
             kind: "actions",
             id: "btnReopenActions",
@@ -5069,7 +5073,7 @@ function qcPrepWorkspaceHtml(model) {
     <section class="section-card qc-prep-workspace" id="qcPreparationWorkspace">
       <h3 class="section-title">QC Register</h3>
       <p class="muted-note">${esc(model.status)}</p>
-      ${model.verified ? `<p class="muted-note">Verified — editing is not available in C1.</p>` : ""}
+      ${model.verified ? `<p class="muted-note">Approved — editing is not available in C1.</p>` : ""}
       <p class="muted-note">Reference for Product 262: the current report issuer appears to be NUPAL; New Udaya Pharmacy and Ayurvedic Laboratories is the usual portal laboratory. Neither is saved or verified automatically.</p>
       <p class="muted-note">PDF bytes are not uploaded or verified. QC portal readiness remains blocked.</p>
       ${model.defaultsNote ? `<p class="muted-note">Defaults filled — review every value before saving.</p>` : ""}
@@ -5344,7 +5348,7 @@ function qcFactRowsCurrent() {
 
 function qcEvidenceReasonText(code) {
   const text = String(code || "");
-  if (text === "NOT_SOURCE_VERIFIED") return "Not verified yet";
+  if (text === "NOT_SOURCE_VERIFIED") return "Not approved yet";
   if (text === "BINDING_SUPERSEDED") return "Reopened — verify again";
   if (text === "BINDING_STALE_PREPARATION_VERSION" || text === "PAYLOAD_HASH_CHANGED") return "Draft edited after verification";
   if (text === "SUPERSEDED_BY_NEWER_REPORT") return "A newer report version was registered";
@@ -5357,7 +5361,7 @@ function qcEvidenceBadge(recheck) {
   const reasons = Array.isArray(recheck?.reasons) ? recheck.reasons.map((reason) => String(reason)) : [];
   const unique = new Set(reasons);
   if (unique.size === 2 && unique.has("NOT_SOURCE_VERIFIED") && unique.has("NO_BINDING")) {
-    return { tone: "pending", label: "Not verified yet", detail: "" };
+    return { tone: "pending", label: "Not approved yet", detail: "" };
   }
   if (recheck?.valid === true) return { tone: "valid", label: "Evidence valid ✓", detail: "" };
   const detail = reasons.length ? qcEvidenceReasonText(reasons[0]) : "Needs re-verify";
@@ -5370,7 +5374,7 @@ function qcSourceFactsBlockReason(input) {
   if (input?.busy === true) return "Wait for the current action to finish.";
   if (input?.dirty === true) return "Save or reload the QC form first.";
   const status = input?.preparation?.preparation_status || "";
-  if (status === "VERIFIED") return "Already verified.";
+  if (status === "VERIFIED") return "Already approved.";
   if (status !== "REVIEW_REQUIRED") return "Save a QC draft before verifying source facts.";
   if (Array.isArray(input?.serverReasons) && input.serverReasons.length > 0) return "The server review still has items to correct.";
   const report = input?.latestRegistered;
@@ -5486,7 +5490,7 @@ function qcSourceFactsCardHtml(model) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
-  const badge = model.badge || { tone: "pending", label: "Not verified yet", detail: "" };
+  const badge = model.badge || { tone: "pending", label: "Not approved yet", detail: "" };
   const badgeClass = badge.tone === "valid" ? "ea-autosave is-verified" : "muted-note";
   const badgeStyle = badge.tone === "attention" ? "color:#8a5a00" : "";
   const rows = model.readOnly === true
@@ -5859,7 +5863,7 @@ function qcReadinessCardHtml() {
     }
   }
   const verified = readiness?.verified_by
-    ? `Verified by ${qcActorLabel(readiness.verified_by)} on ${qcIstStamp(readiness.verified_at)}`
+    ? `Approved by ${qcActorLabel(readiness.verified_by)} on ${qcIstStamp(readiness.verified_at)}`
     : "";
   const lab = readiness?.lab_basis;
   const statement = lab?.statement ? String(lab.statement) : "";
@@ -6487,7 +6491,7 @@ function qcProtocolMappingCardHtml() {
   if (status === "VERIFIED") {
     return `<section class="section-card" id="qcProtocolMappingCard">
       <h3 class="section-title">Verify 'Others' protocol mapping</h3>
-      <p id="qcProtocolMappingVerified">Others mapping verified</p>
+      <p id="qcProtocolMappingVerified">Others mapping approved</p>
     </section>`;
   }
   if (canWrite() !== true) return "";
@@ -6546,7 +6550,7 @@ async function submitQcProtocolMapping() {
       state.qcMappingNotice = result.message || "Protocol mapping verification failed.";
       return;
     }
-    showToast("Others mapping verified", "success");
+    showToast("Others mapping approved", "success");
     state.qcMappingAttest = false;
     refreshQcAfterGovernanceWrite();
   } catch (error) {
@@ -7814,7 +7818,7 @@ function workerDryRunSummary(result) {
 
 function productDetailsConfirmBodyHtml(mode) {
   if (mode === "recover") {
-    return `<p><strong>Karpooradi Thailam</strong> already exists in e-Aushadhi.</p>
+    return `<p><strong>${escapeHtml(selectedEntryProductName())}</strong> already exists in e-Aushadhi.</p>
       <p>No Save will occur.</p>
       <p>The existing portal record will be reread and adopted only if all governed Product Details fields match exactly.</p>
       <p>No Composition or final Submit will occur.</p>`;
@@ -7824,7 +7828,7 @@ function productDetailsConfirmBodyHtml(mode) {
       ? "<p>An interrupted Product Details run was detected. Confirming will resume/reconcile the existing run on the same worker run id.</p>"
       : "";
   return `${resumeNote}
-    <p><strong>Karpooradi Thailam</strong> (Product ${FIRST_CONTROLLED_PRODUCT_ID})</p>
+    <p><strong>${escapeHtml(selectedEntryProductName())}</strong> (Product ${Number(state.selectedProductId)})</p>
     <ul>
       <li>Product Details only - will write to the Government e-Aushadhi portal</li>
       <li>Will NOT add Composition</li>
@@ -7858,7 +7862,7 @@ function openProductDetailsConfirmModal({ mode, trigger }) {
       normalizedMode === "recover"
         ? "Recover Saved Portal Identity"
         : normalizedMode === "resume"
-        ? "Resume Karpooradi Product Details"
+        ? "Resume Product Details"
         : "Start Product Details";
   }
   if (body) body.innerHTML = productDetailsConfirmBodyHtml(normalizedMode);
@@ -7946,7 +7950,9 @@ function workerProductDetailsPreviewSummary(preview) {
 }
 
 function renderEntryDryRunCard() {
-  if (!isFirstControlledEntryProduct(state.selectedProductId)) return "";
+  const showDryRun = isFirstControlledEntryProduct(state.selectedProductId);
+  const showDetails = isProductDetailsEntryProduct(state.selectedProductId);
+  if (!showDryRun && !showDetails) return "";
   const available = workerApiAvailable();
   const busy = state.busy;
   const workerState = state.workerStatus?.state || "IDLE";
@@ -7985,7 +7991,7 @@ function renderEntryDryRunCard() {
   const rebaseDone = state.workerRebaseResult?.ok === true;
   const reconcileDisabled = !available || busy;
   const exactOneRecoveryDisabled = !available || busy;
-  return `
+  const dryRunCard = !showDryRun ? "" : `
     <div class="section-card worker-entry-dryrun-card">
       <h3>First controlled entry readiness</h3>
       <p class="muted-note">Product ${FIRST_CONTROLLED_PRODUCT_ID} only. This check does not enter the portal, Save, or Submit.</p>
@@ -7997,10 +8003,12 @@ function renderEntryDryRunCard() {
         }>Check Entry Readiness</button>
       </div>
       <p class="muted-note" id="workerDryRunResult">${escapeHtml(workerDryRunSummary(state.workerDryRunResult))}</p>
-    </div>
+    </div>`;
+  if (!showDetails) return dryRunCard;
+  return `${dryRunCard}
     <div class="section-card worker-product-details-card">
-      <h3>Karpooradi Product Details execution</h3>
-      <p class="muted-note">Product ${FIRST_CONTROLLED_PRODUCT_ID} - Karpooradi Thailam - Create Product Details only.</p>
+      <h3>Product Details entry</h3>
+      <p class="muted-note">Product ${Number(state.selectedProductId)} - ${escapeHtml(selectedEntryProductName())} - Create Product Details only.</p>
       <p class="muted-note">${escapeHtml(warning)}</p>
       ${
         resumePath
@@ -8304,7 +8312,7 @@ async function submitWorkerEntryDryRun() {
 }
 
 async function submitWorkerProductDetailsPreview() {
-  if (!canWrite() || state.busy || !isFirstControlledEntryProduct(state.selectedProductId)) return;
+  if (!canWrite() || state.busy || !isProductDetailsEntryProduct(state.selectedProductId)) return;
   state.busy = true;
   syncWorkerToolbarUi();
   try {
@@ -8332,7 +8340,7 @@ async function submitWorkerProductDetailsPreview() {
 }
 
 async function submitWorkerProductDetailsStart() {
-  if (!canWrite() || state.busy || !isFirstControlledEntryProduct(state.selectedProductId)) return;
+  if (!canWrite() || state.busy || !isProductDetailsEntryProduct(state.selectedProductId)) return;
   if (state.workerProductDetailsPreview?.preview?.resumeEnabled === true) {
     showToast("Use Resume Product Details for the interrupted run.", "info");
     return;
@@ -8371,7 +8379,7 @@ async function submitWorkerProductDetailsStart() {
 }
 
 async function submitWorkerProductDetailsResume() {
-  if (!canWrite() || state.busy || !isFirstControlledEntryProduct(state.selectedProductId)) return;
+  if (!canWrite() || state.busy || !isProductDetailsEntryProduct(state.selectedProductId)) return;
   if (state.workerProductDetailsPreview?.preview?.resumeEnabled !== true) {
     showToast("Resume Product Details is disabled until preview enables resume.", "info");
     return;
@@ -8406,7 +8414,7 @@ async function submitWorkerProductDetailsResume() {
 }
 
 async function submitWorkerReconcileAmbiguousSave() {
-  if (!canWrite() || state.busy || !isFirstControlledEntryProduct(state.selectedProductId)) return;
+  if (!canWrite() || state.busy || !isProductDetailsEntryProduct(state.selectedProductId)) return;
   if (!isPortalDiseasesVerified(state.portalTextRow)) {
     showToast("Verify the portal projection before reconciling the ambiguous save.", "info");
     return;
@@ -8435,7 +8443,7 @@ async function submitWorkerReconcileAmbiguousSave() {
 }
 
 async function submitWorkerRebasePortalProjection() {
-  if (!canWrite() || state.busy || !isFirstControlledEntryProduct(state.selectedProductId)) return;
+  if (!canWrite() || state.busy || !isProductDetailsEntryProduct(state.selectedProductId)) return;
   if (!reconcileIsNoneReady(state.workerReconcileResult)) {
     showToast("Rebase becomes available after reconciliation proves no portal duplicate.", "info");
     return;
@@ -8467,7 +8475,7 @@ async function submitWorkerRebasePortalProjection() {
 }
 
 async function submitWorkerRecoverExactOneIdentity() {
-  if (!canWrite() || state.busy || !isFirstControlledEntryProduct(state.selectedProductId)) return;
+  if (!canWrite() || state.busy || !isProductDetailsEntryProduct(state.selectedProductId)) return;
   if (!isPortalDiseasesVerified(state.portalTextRow)) {
     showToast("Verify the portal projection before recovering the saved portal identity.", "info");
     return;
@@ -8677,82 +8685,7 @@ function renderQc() {
   applyPermissionUi();
 }
 
-async function loadPortalEntryGate(productId) {
-  const id = Number(productId);
-  if (!id || id === FIRST_CONTROLLED_PRODUCT_ID) {
-    state.portalEntryGate = null;
-    state.portalEntryGateLoading = false;
-    state.portalEntryGateError = "";
-    return null;
-  }
-  state.portalEntryGateLoading = true;
-  state.portalEntryGateError = "";
-  try {
-    const gate = await fetchPortalEntryGate(id);
-    if (!idsEqual(state.selectedProductId, id)) return null;
-    state.portalEntryGate = gate;
-    return gate;
-  } catch (err) {
-    if (!idsEqual(state.selectedProductId, id)) return null;
-    state.portalEntryGate = { product_id: id, enabled: false };
-    state.portalEntryGateError = portalGateRefusalMessage(err);
-    toastError(err);
-    return null;
-  } finally {
-    if (idsEqual(state.selectedProductId, id)) state.portalEntryGateLoading = false;
-  }
-}
-
-function queuePortalEntryGateLoad() {
-  const id = Number(state.selectedProductId);
-  if (!id || id === FIRST_CONTROLLED_PRODUCT_ID) return;
-  if (state.portalEntryGateLoading) return;
-  if (state.portalEntryGate && Number(state.portalEntryGate.product_id) === id) return;
-  void loadPortalEntryGate(id).then(() => {
-    if (state.tab === "overview" && idsEqual(state.selectedProductId, id)) renderReadiness();
-  });
-}
-
-async function submitPortalEntryGateToggle(enabled) {
-  const id = Number(state.selectedProductId);
-  if (!id || id === FIRST_CONTROLLED_PRODUCT_ID) return;
-  if (state.myRoles?.is_approver !== true) {
-    showToast(portalGateRefusalMessage({ message: "APPROVER_ROLE_REQUIRED" }), "error");
-    return;
-  }
-  const reason = safeText(state.portalEntryGateReason || $("fldPortalEntryGateReason")?.value);
-  if (!portalGateReasonOk(reason)) {
-    showToast(PORTAL_GATE_REASON_RANGE_COPY, "error");
-    return;
-  }
-  if (state.portalEntryGateBusy) return;
-  state.portalEntryGateBusy = true;
-  try {
-    await setPortalEntryGate({ productId: id, enabled: enabled === true, reason });
-    state.portalEntryGateReason = "";
-    state.portalEntryGateReasonOrigin = "unset";
-    await loadPortalEntryGate(id);
-    showToast(
-      enabled === true ? "Portal entry is turned on for this product." : "Portal entry is turned off for this product.",
-      "success",
-    );
-  } catch (err) {
-    showToast(portalGateRefusalMessage(err), "error", 5200);
-    await loadPortalEntryGate(id);
-  } finally {
-    state.portalEntryGateBusy = false;
-    if (state.tab === "overview") renderReadiness();
-  }
-}
-
 /* ---- Overview: the two cards after the status board (final approval, portal entry) and their pop-up windows ---- */
-
-const APPROVAL_DEFAULTS = Object.freeze({
-  gateOn: "Reviewed and ready for entry on the government portal.",
-  gateOff: "Portal entry turned off for further checking.",
-});
-
-const PORTAL_GATE_WAITING_COPY = "Available once the product is verified.";
 
 const approvalSvg = (paths) => `<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
 const APPROVAL_ICONS = {
@@ -8774,41 +8707,9 @@ function approvalCard({ id, title, info, step, rows, fields, actions }) {
 const approvalField = (id, label, value) => `<div class="form-field"><label for="${id}">${escapeHtml(label)}</label><textarea id="${id}" class="sasv-control" rows="2" data-edit-action="true">${escapeHtml(value)}</textarea></div>`;
 
 function renderFillOnPortalSection() {
-  const isApprover = state.myRoles?.is_approver === true;
-  const gateEnabled = state.portalEntryGate?.enabled === true;
-  const model = portalFillStepperModel({
-    productId: state.selectedProductId,
-    review: state.review,
-    classification: state.classification,
-    lines: state.lines,
-    actionsDraft: state.actionsDraft,
-    actionsReviewStatus: state.actionsReviewStatus,
-    stageReview: state.stageReview,
-    gateEnabled,
-    isApprover,
-  });
-  if (model.closedProduct) {
-    return approvalCard({ id: "fillOnPortalSection", title: "Portal entry", info: "", step: "Last step, after verification", fields: "", actions: "",
-      rows: `<li class="eap-chk" data-state="ok"><span class="eap-chk-main" id="fillOnPortalClosedNote">${escapeHtml(model.closedMessage)}</span></li>` });
-  }
-  queuePortalEntryGateLoad();
-  if (state.portalEntryGateReasonOrigin !== "user") state.portalEntryGateReason = gateEnabled ? APPROVAL_DEFAULTS.gateOff : APPROVAL_DEFAULTS.gateOn;
-  const reasonOk = portalGateReasonOk(state.portalEntryGateReason);
-  const busy = state.portalEntryGateBusy;
-  const waiting = !gateEnabled && !isVerifiedStatus(state.review?.review_status); // turning off stays possible
-  const rows = itemRow({ kind: gateEnabled ? "ok" : "warn", label: "Entry for this product", state: state.portalEntryGateLoading ? "Checking" : gateEnabled ? "On" : "Off" });
-  const notes = [model.portalEntryMessage, model.gateOnMessage, model.samePersonWarning].filter((t, n, all) => t && all.indexOf(t) === n);
-  const info = docInfo("Portal entry", ["An Approver switches entry on for one product at a time, with a reason of 10 to 1000 characters. The entry itself is made from the SASV desktop app.", ...notes].join(" "));
-  const error = state.portalEntryGateError ? `<p class="disabled-reason" id="fillOnPortalGateError">${escapeHtml(state.portalEntryGateError)}</p>` : "";
-  const hint = waiting && model.showGateToggle ? `<p class="ea-approval-step" id="fillOnPortalWaiting">${PORTAL_GATE_WAITING_COPY}</p>` : "";
-  const fields = `${hint}<span id="fillOnPortalGateStatus" class="eap-visually-hidden">Portal entry is ${gateEnabled ? "On" : "Off"}.</span>${error}`
-    + (model.showGateToggle
-      ? `<div id="fillOnPortalGateControls">${approvalField("fldPortalEntryGateReason", gateEnabled ? "Reason for turning entry off" : "Reason for turning entry on", state.portalEntryGateReason)}</div>`
-      : `<p class="ea-approval-step" id="fillOnPortalApproverOnly">${escapeHtml(model.approverOnlyCopy)}</p>`);
-  const toggle = model.showGateToggle
-    ? approvalButton(gateEnabled ? "btnPortalEntryGateOff" : "btnPortalEntryGateOn", "power", gateEnabled ? "Turn off entry" : "Turn on entry", reasonOk && !busy && !waiting, waiting ? PORTAL_GATE_WAITING_COPY : PORTAL_GATE_REASON_RANGE_COPY)
-    : "";
-  return approvalCard({ id: "fillOnPortalSection", title: "Portal entry", info, step: "Last step, after verification", rows, fields, actions: toggle });
+  if (Number(state.selectedProductId) !== FIRST_CONTROLLED_PRODUCT_ID) return "";
+  return approvalCard({ id: "fillOnPortalSection", title: "Portal entry", info: "", step: "Last step, after verification", fields: "", actions: "",
+    rows: `<li class="eap-chk" data-state="ok"><span class="eap-chk-main" id="fillOnPortalClosedNote">${escapeHtml(PORTAL_PRODUCT_CLOSED_COPY)}</span></li>` });
 }
 
 function renderReadiness() {
@@ -8835,7 +8736,7 @@ function renderReadiness() {
   const showPromote = evidence.approved_formulation_present !== true;
   const showVerify = normalizeReviewStatus(review.review_status ?? row.review_status) !== "VERIFIED";
   const rows = itemRow({ kind: showPromote ? "warn" : "ok", label: "Official formulation saved", state: showPromote ? "Waiting" : "Done" })
-    + itemRow({ kind: showVerify ? "warn" : "ok", label: "Product verified", state: showVerify ? "Waiting" : "Done" });
+    + itemRow({ kind: showVerify ? "warn" : "ok", label: "Product approved", state: showVerify ? "Waiting" : "Done" });
   const info = docInfo("Final approval", "Nothing to press here. When the last item above is approved or uploaded, the system saves the official formulation and marks the product verified. It needs Product Details, every composition line, the QC Register and the approved product copy. Nothing is sent to the government portal.");
   // said as soon as it is known, not only once the composition is approved: the formulation cannot be saved without the link
   const unlinked = showPromote ? (state.lines || []).filter(isUnlinkedLine).map((line) => sourceFieldDisplay(line.raw_ingredient_name)) : [];
@@ -9555,6 +9456,14 @@ async function loadMyRoles() {
   renderSignedInRole();
 }
 
+function isProductDetailsEntryProduct(productId) {
+  return Number(productId) > 0;
+}
+
+function selectedEntryProductName() {
+  return safeText(state.queueRow?.product_name) || `Product ${state.selectedProductId}`;
+}
+
 async function loadReviewHome() {
   state.worklistQueue = readWorklistQueue();
   await loadMyRoles();
@@ -9965,12 +9874,6 @@ async function openProduct(productId, returnFocus = null) {
     }
     applyStageReviewResult(stageReview);
     state.selectedProductId = Number(productId);
-    state.portalEntryGate = null;
-    state.portalEntryGateLoading = false;
-    state.portalEntryGateError = "";
-    state.portalEntryGateReason = "";
-    state.portalEntryGateReasonOrigin = "unset";
-    state.portalEntryGateBusy = false;
     state.worklistRow = (state.worklist || []).find((row) => Number(row.product_id) === Number(productId)) || null;
     state.queueRow = findQueueRow(state.queue, productId);
     state.tab = "overview";
@@ -10072,12 +9975,6 @@ async function leaveProduct(returnFocus = "backToQueueBtn") {
   state.stageReview = [];
   state.stageReviewLoaded = false;
   state.stageReviewFailed = false;
-  state.portalEntryGate = null;
-  state.portalEntryGateLoading = false;
-  state.portalEntryGateError = "";
-  state.portalEntryGateReason = "";
-  state.portalEntryGateReasonOrigin = "unset";
-  state.portalEntryGateBusy = false;
   state.approvalNotice = null;
   state.pendingApproval = null;
   state.workerFoundationResult = null;
@@ -10096,7 +9993,6 @@ async function leaveProduct(returnFocus = "backToQueueBtn") {
   state.portalTextSaveStatus = "";
   state.promoteNotes = "";
   state.promoteNotesOrigin = "unset";
-  state.portalEntryGateReasonOrigin = "unset";
   state.verifyNotes = "";
   state.verifyNotesOrigin = "unset";
   state.copyContract = null;
@@ -10605,7 +10501,7 @@ async function persistPortalText(verify, rowVersion) {
     const chipEl = $("portalDiseasesCard")?.closest(".section-card")?.querySelector(".section-title-row .status-chip");
     if (chipEl) {
       chipEl.replaceChildren();
-      portalChip(chipEl, humanStatus("IN_REVIEW"));
+      chipEl.textContent = humanStatus("IN_REVIEW");
     }
     paintQuickButtons();
   }
@@ -11020,7 +10916,7 @@ function reopenCopy(kind) {
   if (kind === "line") {
     return {
       title: "Reopen for correction",
-      body: "This ingredient has already been verified. Reopening it will return the line to In Review.",
+      body: "This ingredient has already been approved. Reopening it will return the line to In Review.",
       confirm: "Reopen line",
       reason: "Reopened to correct an approved ingredient line.",
     };
@@ -11028,7 +10924,7 @@ function reopenCopy(kind) {
   if (kind === "details") {
     return {
       title: "Reopen Product Details",
-      body: "Product Details have already been verified. Reopening will return the section to In Review.",
+      body: "Product Details have already been approved. Reopening will return the section to In Review.",
       confirm: "Reopen Product Details",
       reason: "Reopened to correct the approved Product Details.",
     };
@@ -11036,14 +10932,14 @@ function reopenCopy(kind) {
   if (kind === "classification") {
     return {
       title: "Reopen Portal Classification",
-      body: "Portal Classification has already been verified. Reopening will return the section to In Review.",
+      body: "Portal Classification has already been approved. Reopening will return the section to In Review.",
       confirm: "Reopen Portal Classification",
       reason: "Reopened to correct the approved Portal Classification.",
     };
   }
   return {
     title: "Reopen Actions",
-    body: "Pharmacological actions have already been verified. Reopening will return the section to In Review.",
+    body: "Pharmacological actions have already been approved. Reopening will return the section to In Review.",
     confirm: "Reopen Actions",
     reason: "Reopened to correct the approved pharmacological actions.",
   };
@@ -12860,8 +12756,6 @@ function wireEvents() {
     if (event.target.id === "btnWorkerFoundation") submitWorkerFoundationCheck();
     if (event.target.id === "btnQcPreparationRead") submitQcPreparationReadProbe();
     if (event.target.id === "btnQcReportRead") submitQcReportReadProbe();
-    if (event.target.id === "btnPortalEntryGateOn") void submitPortalEntryGateToggle(true);
-    if (event.target.id === "btnPortalEntryGateOff") void submitPortalEntryGateToggle(false);
     if (event.target.id === "btnWorkerEntryDryRun") submitWorkerEntryDryRun();
     if (event.target.id === "btnWorkerProductDetailsPreview") submitWorkerProductDetailsPreview();
     if (event.target.id === "btnWorkerProductDetailsStart") submitWorkerProductDetailsStart();
@@ -12874,25 +12768,6 @@ function wireEvents() {
     }
     if (event.target.id === "btnWorkerRecoverExactOneIdentity") {
       void submitWorkerRecoverExactOneIdentity();
-    }
-  });
-  $("tab-readiness")?.addEventListener("input", (event) => {
-    if (event.target.id === "fldPortalEntryGateReason") {
-      state.portalEntryGateReasonOrigin = "user";
-      state.portalEntryGateReason = event.target.value || "";
-      const onBtn = $("btnPortalEntryGateOn");
-      const offBtn = $("btnPortalEntryGateOff");
-      const reasonOk = portalGateReasonOk(state.portalEntryGateReason);
-      const gateOn = state.portalEntryGate?.enabled === true;
-      const busy = state.portalEntryGateBusy === true;
-      if (onBtn) {
-        onBtn.disabled = !reasonOk || gateOn || busy || !canWrite() || !isVerifiedStatus(state.review?.review_status);
-        onBtn.dataset.forceDisabled = onBtn.disabled ? "true" : "false";
-      }
-      if (offBtn) {
-        offBtn.disabled = !reasonOk || !gateOn || busy || !canWrite();
-        offBtn.dataset.forceDisabled = offBtn.disabled ? "true" : "false";
-      }
     }
   });
   $("tab-qc")?.addEventListener("click", (event) => {

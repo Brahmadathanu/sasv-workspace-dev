@@ -62,7 +62,7 @@ for (const [tab, fns] of Object.entries(tabButtonFns)) {
 check(fnBody("renderOverview").includes("section-card") && !/<button/.test(fnBody("renderOverview")), "(b) Overview has no buttons to restyle (unchanged)");
 check(fnBody("renderComposition").includes("renderCompositionLegacy();") && js.includes("state.compositionLineHtml.get(id)"), "(c) legacy line-card renderer still feeds the line modal, so it is kept");
 check(html.includes('id="worklistFallback"') && html.includes('id="legacyQueueControls"') && html.includes('id="queueTableWrap"'), "(c) worklist error fallback to the old queue is untouched");
-check(js.includes("isFirstControlledEntryProduct") && js.includes("btnPortalEntryGateOn") && js.includes("btnPortalEntryGateOff"), "safety: PKG3a portal-entry gate controls still present");
+check(!js.includes("btnPortalEntryGate"), "safety: the per-product entry switch is gone");
 
 const fixtureLines = Array.from({ length: 80 }, (_, index) => ({
   source_composition_line_id: 1000 + index,
