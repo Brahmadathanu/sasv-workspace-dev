@@ -416,7 +416,7 @@ const draftMap = ui.qcProtocolMappingCardHtml();
 assert(draftMap.includes("portal option 493") && draftMap.includes("Others (portal option 493) confirmed by the operator against the live addQCRegister Type of Study list."), "the draft mapping card shows the option and the prefilled reason");
 ui.state.qcFillPreflight.protocol_mapping.mapping_status = "VERIFIED";
 const verifiedMap = ui.qcProtocolMappingCardHtml();
-assert(verifiedMap.includes("Others mapping verified") && !verifiedMap.includes("btnQcMappingVerify"), "a verified mapping is read-only");
+assert(verifiedMap.includes("Others mapping approved") && !verifiedMap.includes("btnQcMappingVerify"), "a verified mapping is read-only");
 ui.state.qcFillPreflight.protocol_mapping = null;
 assert(ui.qcProtocolMappingCardHtml() === "", "the mapping card is hidden when there is no draft or verified mapping");
 const mappingSubmit = extractFunction(controlSrc, "submitQcProtocolMapping");

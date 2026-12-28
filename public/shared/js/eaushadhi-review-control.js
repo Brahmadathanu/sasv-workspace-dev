@@ -17,7 +17,7 @@ import { createStabilityReportUi, docButton, docInfo } from "./eaushadhi-documen
 import { pill } from "./eaushadhi-programme-dom.js";
 import { itemRow } from "./eaushadhi-programme-workspace.js";
 import { createSharedCopyActions, confirmUploadText } from "./eaushadhi-shared-copy.js";
-import { enhancePharmActions, enhanceProductDetails, refreshQuickButtons, PORTAL_DISEASES_MAX, STANDARD_WORDING, toPortalText, installHoverHints, portalChip, searchableSelect, suggestInput } from "./eaushadhi-details-enhance.js";
+import { enhancePharmActions, enhanceProductDetails, refreshQuickButtons, PORTAL_DISEASES_MAX, STANDARD_WORDING, toPortalText, installHoverHints, searchableSelect, suggestInput } from "./eaushadhi-details-enhance.js";
 import { openLineReferenceWindow, lineReferenceDetail } from "./eaushadhi-line-reference.js";
 import { createQcRegisterApi, newStudyDraft, payloadFromDraft, sourceKeyFor } from "./eaushadhi-qc-register.js";
 import { createQcRegisterUi } from "./eaushadhi-qc-register-ui.js";
@@ -678,7 +678,8 @@ function syncPortalFieldsUi() {
 }
 
 function portalFieldsEditable() {
-  return canWrite() && normalizeEntryStatus(editingEntryStatus()) === "NOT_STARTED";
+  return canWrite() && normalizeEntryStatus(editingEntryStatus()) === "NOT_STARTED"
+    && !isVerifiedStatus(state.review?.review_status);
 }
 
 function currentPreEntryReopenAvailability(kind, lineId = null) {
@@ -788,6 +789,23 @@ function portalTextEntryLocked() {
   );
 }
 
+function portalTextApproved() {
+  return isVerifiedStatus(state.portalTextRow?.portal_review_status);
+}
+
+/** The server refuses a change once both the text and Product Details are approved; reopening Product Details opens it. */
+function portalTextApprovalLocked() {
+  return portalTextApproved() && isVerifiedStatus(state.review?.review_status)
+    && normalizeEntryStatus(state.queueRow?.entry_status) !== "IN_PROGRESS";
+}
+
+/** One status for the Product description card: its text approval first, then the Product Details approval. */
+function productDescriptionStatus() {
+  const portal = state.portalTextRow?.portal_review_status || "PENDING";
+  if (!isVerifiedStatus(portal)) return portal === "REVIEW_REQUIRED" ? "IN_REVIEW" : portal;
+  return state.review?.review_status || "PENDING";
+}
+
 function portalTextBlockingReason() {
   if (portalTextEntryLocked() && currentPortalStage() === "update") return "Locked: reopen Product description to change the portal text.";
   if (portalTextEntryLocked()) {
@@ -838,15 +856,19 @@ function portalTextApprovalReason() {
 }
 
 function syncPortalTextUi() {
-  const locked = portalTextEntryLocked();
+  const locked = portalTextEntryLocked() || portalTextApprovalLocked();
   ["fldPortalDiseases", "fldPortalDiseasesReason"].forEach((id) => {
     const field = $(id);
     if (!field) return;
     field.readOnly = locked;
     field.setAttribute("aria-readonly", String(locked));
   });
-  const hint = portalTextApprovalReason();
-  const ok = !hint && canWrite();
+  // approved and unchanged: nothing to press and nothing to explain
+  const settled = portalTextApproved()
+    && safeText(state.portalTextDraft?.editableText) === safeText(state.portalTextRow?.selected_portal_text);
+  $("btnVerifyPortalDiseases")?.closest?.(".action-row")?.classList.toggle("ea-hidden", settled);
+  const hint = settled ? "" : portalTextApprovalReason();
+  const ok = !settled && !hint && canWrite();
   ["btnVerifyPortalDiseases"].forEach((id) => {
     const btn = $(id);
     if (!btn) return;
@@ -1204,7 +1226,7 @@ function syncProductLock() {
 }
 
 function lockNoteHtml() {
-  return `<span class="ea-lock-note"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false"><rect x="4" y="7" width="8" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"></rect><path d="M6 7V5a2 2 0 0 1 4 0v2" fill="none" stroke="currentColor" stroke-width="1.4"></path></svg> ${["started", "entered"].includes(portalLockLevel()) ? "Locked" : productLocked() ? "Verified" : "Verified - reopen to edit"}</span>`;
+  return `<span class="ea-lock-note"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false"><rect x="4" y="7" width="8" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"></rect><path d="M6 7V5a2 2 0 0 1 4 0v2" fill="none" stroke="currentColor" stroke-width="1.4"></path></svg> ${["started", "entered"].includes(portalLockLevel()) ? "Locked" : productLocked() ? "Approved" : "Approved - reopen to edit"}</span>`;
 }
 
 function autosaveForReview(id) {
@@ -1817,14 +1839,13 @@ function detailsCardStates() {
   const fields = state.dossierPortalFields || {};
   const answered = [draft.containsBhang, draft.containsOpium, draft.containsOtherNarcotic, draft.containsScheduleE1, draft.containsSelfGeneratedAlcohol]
     .every((v) => v === true || v === false);
-  const portalStatus = state.portalTextRow?.portal_review_status || "PENDING";
   return [
     stage("Portal Classification", state.classification?.review_status, Boolean(cls.productTypeOptionId && cls.productCategoryOptionId)),
     stage("Regulatory purpose", review.review_status, Boolean(draft.permissionPurposeTermId)),
     // one card, two approvals: it shows whichever of the two is further from done
     [
       stage("Product description", review.review_status, Boolean(safeText(draft.compositionTitle) && safeText(draft.diseasesConditions))),
-      stage("Product description", portalStatus === "REVIEW_REQUIRED" ? "IN_REVIEW" : portalStatus, Boolean(safeText(state.portalTextRow?.selected_portal_text))),
+      stage("Product description", productDescriptionStatus(), Boolean(safeText(state.portalTextRow?.selected_portal_text))),
     ].sort((a, b) => ["attention", "todo", "waiting", "done"].indexOf(a.state) - ["attention", "todo", "waiting", "done"].indexOf(b.state))[0],
     stage("Pharmacological action", state.actionsReviewStatus, (state.actionsDraft || []).some((a) => safeText(a))),
     safeText(fields.remarks) && safeText(fields.portal_shelfmonth_route)
@@ -2142,8 +2163,6 @@ function renderDetails() {
   const portalDisable = portalEditable ? "" : ' disabled aria-disabled="true" data-force-disabled="true"';
   const canonicalLocked = canonicalDiseasesLocked();
   const portalTextStatus = portalTextDraft.portalReviewStatus || "PENDING";
-  const portalTextChipClass =
-    portalTextStatus === "REVIEW_REQUIRED" ? "warning" : reviewStatusChipClass(portalTextStatus);
   const portalTextHint = portalTextBlockingReason();
   const portalReasonRequired = portalTextReasonRequired();
   const portalTextAvailable = state.portalTextRow != null;
@@ -2217,8 +2236,7 @@ function renderDetails() {
       <div class="action-row">
         ${
           classLocked
-            ? `${chip("success", "Verified")}
-        ${
+            ? `${
           preEntryReopenButton({
             kind: "classification",
             id: "btnReopenClassification",
@@ -2303,8 +2321,7 @@ function renderDetails() {
       <div class="ux6-section-head">
       <div class="section-title-row">
         <h3 class="section-title">Product description</h3>
-        ${chip(portalTextChipClass, humanStatus(portalTextStatus === "REVIEW_REQUIRED" ? "IN_REVIEW" : portalTextStatus))}
-        ${chip(reviewStatusChipClass(review.review_status), `Details: ${humanStatus(review.review_status)}`)}
+        ${chip(reviewStatusChipClass(productDescriptionStatus()), humanStatus(productDescriptionStatus()))}
         ${tipHtml("Portal text", "It fills itself from Diseases / Conditions, and approving it approves only this text. Only this version is typed into the government portal, which accepts up to 100 characters. The entered Diseases / Conditions text is kept as it is.")}
       </div>
       ${portalTextAvailable ? `<div class="ux6-section-actions">
@@ -2312,7 +2329,7 @@ function renderDetails() {
       <div class="action-row">
         <button type="button" class="icon-btn with-label primary ea-btn ea-btn--primary" id="btnVerifyPortalDiseases" data-edit-action="true" data-reason-elsewhere="true"${
           portalTextHint ? ` data-force-disabled="true" title="${escapeHtml(portalTextHint)}"` : ""
-        }>Accept &amp; Verify Portal Text</button>
+        }>Approve</button>
       </div>
       <p class="disabled-reason" id="portalDiseasesHint"${portalTextHint ? "" : " hidden"}>${escapeHtml(portalTextHint)}</p>
       </div>` : ""}
@@ -2363,12 +2380,12 @@ function renderDetails() {
     </div>
     </div>
     <div id="detailsActionsSlot"></div>
-    <div class="section-card${portalTextEntryLocked() ? " is-locked" : ""}">
+    <div class="section-card${portalTextEntryLocked() || locked ? " is-locked" : ""}">
       <div class="ux6-section-head">
         <div class="section-title-row">
           <h3 class="section-title">Portal entry fields</h3>
           ${tipHtml("Portal entry fields", "These are typed into the government portal. A change saves by itself; the standard values are saved with your next approval.")}
-          ${portalEditable ? "" : factHtml(currentPortalStage() === "update" ? "Locked: reopen Product description to change" : "Locked: portal entry has begun", { tone: "warn" })}
+          ${portalEditable ? "" : factHtml(locked || currentPortalStage() === "update" ? "Locked: reopen Product Details to change" : "Locked: portal entry has begun", { tone: "warn" })}
         </div>
         ${portalEditable && !safeText(state.dossierPortalFields?.portal_shelfmonth_route)
           ? factHtml("Saves with your next approval", { id: "portalFieldsPending" })
@@ -2392,7 +2409,7 @@ function renderDetails() {
       <div class="ux6-section-head">
       <div class="section-title-row">
         <h3 class="section-title">Controlled declarations</h3>
-        ${locked ? "" : chip(reviewStatusChipClass(review.review_status), humanStatus(review.review_status))}
+        ${chip(reviewStatusChipClass(review.review_status), humanStatus(review.review_status))}
         ${tipHtml("Controlled declarations", `SASV in-scope products are recorded as No. An unanswered item stays Not reviewed. Changes save automatically. ${DETAILS_APPROVAL_TIP}`)}
       </div>
       <div class="ux6-section-actions">
@@ -2401,8 +2418,7 @@ function renderDetails() {
       <div class="action-row">
         ${
           locked
-            ? `${chip("success", "Verified")}
-        ${
+            ? `${
           preEntryReopenButton({
             kind: "details",
             id: "btnReopenDetails",
@@ -2869,7 +2885,7 @@ function compositionPortalExecutionHtml() {
 
 function dictionaryStatusLabel(status) {
   const value = String(status || "").toUpperCase();
-  if (value === "VERIFIED") return "Verified";
+  if (value === "VERIFIED") return "Approved";
   if (value === "DRAFT") return "Suggested";
   return "Mapping required";
 }
@@ -3970,8 +3986,7 @@ function renderActions() {
       <div class="action-row">
         ${
           locked
-            ? `${chip("success", "Verified")}
-        ${
+            ? `${
           preEntryReopenButton({
             kind: "actions",
             id: "btnReopenActions",
@@ -5058,7 +5073,7 @@ function qcPrepWorkspaceHtml(model) {
     <section class="section-card qc-prep-workspace" id="qcPreparationWorkspace">
       <h3 class="section-title">QC Register</h3>
       <p class="muted-note">${esc(model.status)}</p>
-      ${model.verified ? `<p class="muted-note">Verified — editing is not available in C1.</p>` : ""}
+      ${model.verified ? `<p class="muted-note">Approved — editing is not available in C1.</p>` : ""}
       <p class="muted-note">Reference for Product 262: the current report issuer appears to be NUPAL; New Udaya Pharmacy and Ayurvedic Laboratories is the usual portal laboratory. Neither is saved or verified automatically.</p>
       <p class="muted-note">PDF bytes are not uploaded or verified. QC portal readiness remains blocked.</p>
       ${model.defaultsNote ? `<p class="muted-note">Defaults filled — review every value before saving.</p>` : ""}
@@ -5333,7 +5348,7 @@ function qcFactRowsCurrent() {
 
 function qcEvidenceReasonText(code) {
   const text = String(code || "");
-  if (text === "NOT_SOURCE_VERIFIED") return "Not verified yet";
+  if (text === "NOT_SOURCE_VERIFIED") return "Not approved yet";
   if (text === "BINDING_SUPERSEDED") return "Reopened — verify again";
   if (text === "BINDING_STALE_PREPARATION_VERSION" || text === "PAYLOAD_HASH_CHANGED") return "Draft edited after verification";
   if (text === "SUPERSEDED_BY_NEWER_REPORT") return "A newer report version was registered";
@@ -5346,7 +5361,7 @@ function qcEvidenceBadge(recheck) {
   const reasons = Array.isArray(recheck?.reasons) ? recheck.reasons.map((reason) => String(reason)) : [];
   const unique = new Set(reasons);
   if (unique.size === 2 && unique.has("NOT_SOURCE_VERIFIED") && unique.has("NO_BINDING")) {
-    return { tone: "pending", label: "Not verified yet", detail: "" };
+    return { tone: "pending", label: "Not approved yet", detail: "" };
   }
   if (recheck?.valid === true) return { tone: "valid", label: "Evidence valid ✓", detail: "" };
   const detail = reasons.length ? qcEvidenceReasonText(reasons[0]) : "Needs re-verify";
@@ -5359,7 +5374,7 @@ function qcSourceFactsBlockReason(input) {
   if (input?.busy === true) return "Wait for the current action to finish.";
   if (input?.dirty === true) return "Save or reload the QC form first.";
   const status = input?.preparation?.preparation_status || "";
-  if (status === "VERIFIED") return "Already verified.";
+  if (status === "VERIFIED") return "Already approved.";
   if (status !== "REVIEW_REQUIRED") return "Save a QC draft before verifying source facts.";
   if (Array.isArray(input?.serverReasons) && input.serverReasons.length > 0) return "The server review still has items to correct.";
   const report = input?.latestRegistered;
@@ -5475,7 +5490,7 @@ function qcSourceFactsCardHtml(model) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
-  const badge = model.badge || { tone: "pending", label: "Not verified yet", detail: "" };
+  const badge = model.badge || { tone: "pending", label: "Not approved yet", detail: "" };
   const badgeClass = badge.tone === "valid" ? "ea-autosave is-verified" : "muted-note";
   const badgeStyle = badge.tone === "attention" ? "color:#8a5a00" : "";
   const rows = model.readOnly === true
@@ -5848,7 +5863,7 @@ function qcReadinessCardHtml() {
     }
   }
   const verified = readiness?.verified_by
-    ? `Verified by ${qcActorLabel(readiness.verified_by)} on ${qcIstStamp(readiness.verified_at)}`
+    ? `Approved by ${qcActorLabel(readiness.verified_by)} on ${qcIstStamp(readiness.verified_at)}`
     : "";
   const lab = readiness?.lab_basis;
   const statement = lab?.statement ? String(lab.statement) : "";
@@ -6476,7 +6491,7 @@ function qcProtocolMappingCardHtml() {
   if (status === "VERIFIED") {
     return `<section class="section-card" id="qcProtocolMappingCard">
       <h3 class="section-title">Verify 'Others' protocol mapping</h3>
-      <p id="qcProtocolMappingVerified">Others mapping verified</p>
+      <p id="qcProtocolMappingVerified">Others mapping approved</p>
     </section>`;
   }
   if (canWrite() !== true) return "";
@@ -6535,7 +6550,7 @@ async function submitQcProtocolMapping() {
       state.qcMappingNotice = result.message || "Protocol mapping verification failed.";
       return;
     }
-    showToast("Others mapping verified", "success");
+    showToast("Others mapping approved", "success");
     state.qcMappingAttest = false;
     refreshQcAfterGovernanceWrite();
   } catch (error) {
@@ -8721,7 +8736,7 @@ function renderReadiness() {
   const showPromote = evidence.approved_formulation_present !== true;
   const showVerify = normalizeReviewStatus(review.review_status ?? row.review_status) !== "VERIFIED";
   const rows = itemRow({ kind: showPromote ? "warn" : "ok", label: "Official formulation saved", state: showPromote ? "Waiting" : "Done" })
-    + itemRow({ kind: showVerify ? "warn" : "ok", label: "Product verified", state: showVerify ? "Waiting" : "Done" });
+    + itemRow({ kind: showVerify ? "warn" : "ok", label: "Product approved", state: showVerify ? "Waiting" : "Done" });
   const info = docInfo("Final approval", "Nothing to press here. When the last item above is approved or uploaded, the system saves the official formulation and marks the product verified. It needs Product Details, every composition line, the QC Register and the approved product copy. Nothing is sent to the government portal.");
   // said as soon as it is known, not only once the composition is approved: the formulation cannot be saved without the link
   const unlinked = showPromote ? (state.lines || []).filter(isUnlinkedLine).map((line) => sourceFieldDisplay(line.raw_ingredient_name)) : [];
@@ -10486,7 +10501,7 @@ async function persistPortalText(verify, rowVersion) {
     const chipEl = $("portalDiseasesCard")?.closest(".section-card")?.querySelector(".section-title-row .status-chip");
     if (chipEl) {
       chipEl.replaceChildren();
-      portalChip(chipEl, humanStatus("IN_REVIEW"));
+      chipEl.textContent = humanStatus("IN_REVIEW");
     }
     paintQuickButtons();
   }
@@ -10901,7 +10916,7 @@ function reopenCopy(kind) {
   if (kind === "line") {
     return {
       title: "Reopen for correction",
-      body: "This ingredient has already been verified. Reopening it will return the line to In Review.",
+      body: "This ingredient has already been approved. Reopening it will return the line to In Review.",
       confirm: "Reopen line",
       reason: "Reopened to correct an approved ingredient line.",
     };
@@ -10909,7 +10924,7 @@ function reopenCopy(kind) {
   if (kind === "details") {
     return {
       title: "Reopen Product Details",
-      body: "Product Details have already been verified. Reopening will return the section to In Review.",
+      body: "Product Details have already been approved. Reopening will return the section to In Review.",
       confirm: "Reopen Product Details",
       reason: "Reopened to correct the approved Product Details.",
     };
@@ -10917,14 +10932,14 @@ function reopenCopy(kind) {
   if (kind === "classification") {
     return {
       title: "Reopen Portal Classification",
-      body: "Portal Classification has already been verified. Reopening will return the section to In Review.",
+      body: "Portal Classification has already been approved. Reopening will return the section to In Review.",
       confirm: "Reopen Portal Classification",
       reason: "Reopened to correct the approved Portal Classification.",
     };
   }
   return {
     title: "Reopen Actions",
-    body: "Pharmacological actions have already been verified. Reopening will return the section to In Review.",
+    body: "Pharmacological actions have already been approved. Reopening will return the section to In Review.",
     confirm: "Reopen Actions",
     reason: "Reopened to correct the approved pharmacological actions.",
   };

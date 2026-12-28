@@ -79,9 +79,8 @@ ok(!apiSrc.includes("rpc_eaushadhi_worker_payload_get_legacy_v1"), "25. no legac
 ok(!apiSrc.includes("rpc_eaushadhi_verify_product_legacy_v1"), "25. no legacy verify call");
 
 ok(
-  controlSrc.includes("Accept &amp; Verify Portal Text") ||
-    controlSrc.includes("Accept & Verify Portal Text"),
-  "UI has Accept & Verify",
+  /id="btnVerifyPortalDiseases"[\s\S]{0,400}>Approve<\/button>/.test(controlSrc),
+  "UI has the Approve button for portal text",
 );
 ok(controlSrc.includes("Reconcile Ambiguous Save"), "UI has Reconcile Ambiguous Save");
 ok(controlSrc.includes("Rebase existing run authority"), "UI has Rebase action");

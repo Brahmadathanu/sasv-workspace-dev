@@ -159,7 +159,7 @@ try {
     check(newHeight > 0 && (width <= 760 || newHeight < 2600), `${label}: the compact Details layout stays compact (${newHeight}px)`);
     await show(fixture(control, true, false));
     check(await page.locator('#btnReopenClassification').count() === 1 && await page.locator('#btnReopenDetails').count() === 1 && await page.locator('#btnSavePortalDiseases').count() === 0, `${label}: locked and unavailable-projection branches retain original controls`);
-    check(await page.locator('#btnReopenDetails').evaluate((el) => el.closest('.ux6-section-actions').querySelector('.status-chip')?.textContent === 'Verified'), `${label}: verified Details badge remains next to its action`);
+    check(await page.locator('#btnReopenDetails').evaluate((el) => Boolean(el.closest('.section-card').querySelector('.section-title-row .status-chip')) && !el.closest('.ux6-section-actions').querySelector('.status-chip')), `${label}: approved Details card has one status pill, by its title`);
     await show(fixture(control, false, true, true), 'composition');
     const lineSave = page.locator('[data-line-save]');
     await lineSave.scrollIntoViewIfNeeded();

@@ -22,7 +22,7 @@ assert.doesNotMatch(css, /body\.sasv-eaushadhi-review[^\n{]*\.kpi(?:-strip|\s|\.
 assert.match(html, /id="reviewLenses"/);
 assert.deepEqual(
   reviewHelpers.REVIEW_LENSES.map((item) => item.label),
-  ["All", "Pending", "In Review", "Verified", "Blocked", "Ready"],
+  ["All", "Pending", "In Review", "Approved", "Blocked", "Ready"],
 );
 assert.match(control, /reviewLenses[\s\S]*?addEventListener\("click"[\s\S]*?state\.queueView\.reviewLens[\s\S]*?applyQueueFilterChange/);
 assert.match(control, /reviewLenses[\s\S]*?addEventListener\("keydown"[\s\S]*?handleRovingKey/);

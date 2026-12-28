@@ -142,7 +142,7 @@ export const REVIEW_LENSES = Object.freeze([
   { id: "all", label: "All" },
   { id: "pending", label: "Pending" },
   { id: "in_review", label: "In Review" },
-  { id: "verified", label: "Verified" },
+  { id: "verified", label: "Approved" },
   { id: "blocked", label: "Blocked" },
   { id: "ready", label: "Ready" },
 ]);
@@ -163,7 +163,7 @@ export const COMPOSITION_REVIEW_LENSES = Object.freeze([
   { id: "all", label: "All" },
   { id: "pending", label: "Pending" },
   { id: "in_review", label: "In Review" },
-  { id: "verified", label: "Verified" },
+  { id: "verified", label: "Approved" },
 ]);
 
 export const COMPOSITION_ATTENTION_FILTERS = Object.freeze([
@@ -198,7 +198,7 @@ export const PROVENANCE = Object.freeze({
 });
 
 export const PROVENANCE_LABELS = Object.freeze({
-  verified: "Verified",
+  verified: "Approved",
   manually_changed: "Manually changed",
   default_suggestion: "Default suggestion",
   exact_suggestion: "Exact suggestion",
@@ -760,7 +760,7 @@ export function autosaveStateLabel(status, { forReview = false } = {}) {
   if (status === "saved") return forReview ? "Saved for review" : "Saved";
   if (status === "failed") return "Save failed";
   if (status === "stale") return "Server data changed - refresh/review required";
-  if (status === "locked") return "Verified - reopen to edit";
+  if (status === "locked") return "Approved - reopen to edit";
   return "";
 }
 
@@ -1644,7 +1644,7 @@ export function lineVerifyPendingCopy({
   saveStatus,
   row,
 } = {}) {
-  if (isVerifiedStatus(reviewStatus)) return "This line is already verified.";
+  if (isVerifiedStatus(reviewStatus)) return "This line is already approved.";
   if (saveStatus === "stale") return "Server data changed - refresh/review required";
   if (saveStatus === "failed") return "Save failed. Refresh and retry before verifying.";
   if (lineHasBlockerOrError(issues, lineId)) {
@@ -1671,7 +1671,7 @@ export function canVerifyCompositionLine({
 }
 
 export function actionSetVerifyPendingCopy({ actions, reviewStatus, saveStatus } = {}) {
-  if (isVerifiedStatus(reviewStatus)) return "Pharmacological actions are already verified.";
+  if (isVerifiedStatus(reviewStatus)) return "Pharmacological actions are already approved.";
   if (saveStatus === "stale") return "Server data changed - refresh/review required";
   if (saveStatus === "failed") return "Save failed. Refresh and retry before verifying.";
   const list = Array.isArray(actions) ? actions : [];
@@ -1870,7 +1870,7 @@ export function classifyRpcError(error) {
       kind: ERROR_KIND.LOCKED,
       userMessage:
         message ||
-        "Verified ingredient line is locked. Reopen it for correction before editing.",
+        "Approved ingredient line is locked. Reopen it for correction before editing.",
       retryable: false,
     };
   }
@@ -2127,7 +2127,7 @@ export function classificationVerifyPendingCopy(
   { saveStatus, reviewStatus, categoryOptions, subtypeOptions } = {},
 ) {
   if (isVerifiedStatus(reviewStatus ?? draft?.reviewStatus)) {
-    return "Portal Classification is already verified.";
+    return "Portal Classification is already approved.";
   }
   if (saveStatus === "saving") return "Saving classification...";
   if (saveStatus === "stale") return "Server data changed - refresh/review required";
