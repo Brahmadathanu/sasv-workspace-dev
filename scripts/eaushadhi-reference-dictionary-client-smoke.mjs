@@ -40,7 +40,7 @@ assert.doesNotMatch(css, /queue-global-actions/);
 assert.doesNotMatch(html, /id="referenceDictionarySummary"|reference-dictionary-summary/);
 assert.doesNotMatch(control, /referenceDictionarySummary|Distinct source references/);
 assert.match(html, /<section id="referenceDictionaryPanel"/);
-assert.match(html, /Source Reference Dictionary/);
+assert.doesNotMatch(html, /backFromReferenceDictionaryBtn|refreshReferenceDictionaryBtn|Global Reference Dictionary/);
 assert.doesNotMatch(html, /Canonical to e-Aushadhi Reference Mappings/);
 assert.doesNotMatch(html.match(/id="workspaceTabs"[\s\S]*?<\/div>/)?.[0] || "", /Reference Dictionary/);
 assert.match(control, /classList\.toggle\("ea-mode-reference-dictionary", mode === "reference-dictionary"\)/);
@@ -63,59 +63,38 @@ assert.match(modeAuthority, /panel\.inert = !active/);
 assert.match(modeAuthority, /panel\.removeAttribute\("aria-hidden"\)/);
 assert.match(modeAuthority, /panel\.setAttribute\("aria-hidden", "true"\)/);
 assert.match(control, /async function initPage\(\) \{\s*programme = createProgrammeUi\(programmeHost\(\)\);\s*setAppMode\("programme"\)/);
-assert.match(control, /backFromReferenceDictionaryBtn[\s\S]*?closeWorkerMenu\(\)[\s\S]*?programme\?\.navigate\("overview"\)/);
 assert.match(css, /#mainPanel > section\[hidden\][\s\S]*?display: none !important/);
 
 assert.equal((html.match(/id="referenceDictionaryFilterBtn"/g) || []).length, 1);
 const filterTrigger = html.match(/<button id="referenceDictionaryFilterBtn"[\s\S]*?<\/button>/)?.[0] || "";
-assert.match(filterTrigger, /class="icon-btn"/);
-assert.match(filterTrigger, /title="Filter Reference Dictionary"/);
-assert.match(filterTrigger, /aria-label="Filter Reference Dictionary"/);
-assert.match(filterTrigger, /aria-haspopup="menu"/);
+assert.match(filterTrigger, /class="eap-filter-btn"/);
+assert.match(filterTrigger, /aria-label="Filters"/);
+assert.match(filterTrigger, /aria-haspopup="dialog"/);
 assert.match(filterTrigger, /aria-controls="referenceDictionaryFilterMenu"/);
 assert.match(filterTrigger, /aria-expanded="false"/);
 assert.match(filterTrigger, /ea-icon-filter/);
-assert.doesNotMatch(filterTrigger.replace(/<svg[\s\S]*?<\/svg>/, ""), />\s*Filter[^<]*</);
-assert.equal((html.match(/id="referenceDictionaryFilterMenu"/g) || []).length, 1);
-const filterMenu = html.match(/<div id="referenceDictionaryFilterMenu"[\s\S]*?<\/div>/)?.[0] || "";
-assert.match(filterMenu, /role="menu"[^>]*hidden/);
-for (const [value, label] of [["all", "All"], ["mapping-required", "Mapping required"], ["suggested", "Suggested"], ["ready", "Ready"]]) {
-  assert.match(filterMenu, new RegExp(`role="menuitemradio"[^>]*data-reference-filter="${value}"[^>]*>${label}<`));
+assert.match(filterTrigger, /class="eap-count"/);
+assert.match(html, /id="referenceDictionaryFilterMenu" class="eap-filter-panel" role="dialog"[^>]*hidden/);
+for (const key of ["statusFilter", "portalFilter"]) assert.match(html, new RegExp(`data-reference-filter="${key}"`));
+for (const [value, label] of [["all", "Any"], ["mapping-required", "Needs match"], ["suggested", "To verify"], ["ready", "Ready"]]) {
+  assert.match(html, new RegExp(`<option value="${value}">${label}</option>`));
 }
-assert.match(control, /state\.referenceDictionary\.statusFilter = value/);
-assert.match(control, /option\.dataset\.referenceFilter === state\.referenceDictionary\.statusFilter/);
-assert.match(control, /openReferenceDictionaryFilterMenu\(\)[\s\S]*?menu\.hidden = false[\s\S]*?aria-expanded", "true"/);
+assert.match(html, /id="referenceDictionaryChips" class="eap-chips"/);
+assert.match(control, /openReferenceDictionaryFilterMenu\(\)[\s\S]*?panel\.hidden = false[\s\S]*?aria-expanded", "true"/);
 assert.doesNotMatch(control.match(/function openReferenceDictionaryFilterMenu\(\)[\s\S]*?\n}/)?.[0] || "", /fetch|rpc|create|verify|save/i);
 assert.match(control, /event\.key === "Escape"[\s\S]*?closeReferenceDictionaryFilterMenu\(\{ restoreFocus: true \}\)/);
 assert.match(control, /referenceDictionaryFilterMenuOpen[\s\S]*?closest\("\.reference-dictionary-filter-control"\)[\s\S]*?closeReferenceDictionaryFilterMenu\(\)/);
-assert.match(control, /event\.key !== "ArrowDown" && event\.key !== "ArrowUp"[\s\S]*?items\[\(current \+ direction \+ items\.length\) % items\.length\]\.focus\(\)/);
-assert.match(control, /selectReferenceDictionaryFilter[\s\S]*?statusFilter = value[\s\S]*?closeReferenceDictionaryFilterMenu\(\{ restoreFocus: true \}\)[\s\S]*?renderReferenceDictionary\(\)/);
 assert.equal((html.match(/id="referenceDictionarySearch"/g) || []).length, 1);
-assert.match(html, /reference-dictionary-filterbar[\s\S]*?referenceDictionaryFilterBtn[\s\S]*?class="search-wrap input-with-icon"[\s\S]*?ea-icon-search[\s\S]*?id="referenceDictionarySearch"/);
+assert.match(html, /reference-dictionary-filterbar[\s\S]*?referenceDictionaryFilterBtn[\s\S]*?class="eap-search"[\s\S]*?ea-icon-search[\s\S]*?id="referenceDictionarySearch"/);
 assert.match(control, /referenceDictionarySearch[^\n]*addEventListener\("input"[\s\S]*?state\.referenceDictionary\.search[\s\S]*?renderReferenceDictionary\(\)/);
-assert.match(control, /const allRows = state\.referenceDictionary\.rows[\s\S]*?rows\.length[^\n]*allRows\.length[^\n]*source references shown/);
-assert.match(css, /reference-dictionary-header h2[\s\S]*?font-size: var\(--sasv-text-lg\)[\s\S]*?font-weight: var\(--sasv-fw-semibold\)/);
-assert.doesNotMatch(css, /reference-dictionary-summary/);
+assert.match(control, /const allRows = state\.referenceDictionary\.rows[\s\S]*?rows\.length[^\n]*allRows\.length/);
 
-for (const heading of [
-  "Source Reference", "Usage", "Canonical Reference Work", "Source Mapping",
-  "e-Aushadhi Reference", "Portal Mapping", "Overall",
-]) assert.match(html, new RegExp(`<th scope="col">${heading}</th>`));
-for (const removedHeading of ["Action", "Source to Canonical", "Canonical to Portal", "Source wordings"]) {
-  assert.doesNotMatch(html, new RegExp(`<th scope="col">${removedHeading}</th>`));
-}
-assert.equal((html.match(/class="reference-dictionary-table"/g) || []).length, 1);
+for (const heading of ["Book as written", "Status", "Portal book", "Used in"]) assert.match(html, new RegExp(`<th scope="col">${heading}</th>`));
+assert.equal((html.match(/reference-dictionary-table"/g) || []).length, 1);
 assert.doesNotMatch(html, /Canonical to e-Aushadhi Reference Mappings/);
 assert.doesNotMatch(control, /<article class="reference-dictionary-card"/);
 assert.doesNotMatch(html, /reference-dictionary-grid/);
 assert.match(css, /ea-mode-reference-dictionary #referenceDictionaryPanel[\s\S]*?display: flex[\s\S]*?flex: 1/);
-const dictionaryScrollCss = css.match(/body\.sasv-eaushadhi-review \.reference-dictionary-scroll \{[\s\S]*?\n\}/)?.[0] || "";
-assert.match(dictionaryScrollCss, /display: grid/);
-assert.match(dictionaryScrollCss, /align-content: start/);
-assert.match(dictionaryScrollCss, /grid-auto-rows: max-content/);
-assert.match(css, /body\.sasv-eaushadhi-review \.workspace-scroll \{[\s\S]*?flex: 1[\s\S]*?min-height: 0[\s\S]*?overflow: auto/);
-assert.match(css, /@media \(max-width: 720px\)[\s\S]*?reference-dictionary-table td::before[\s\S]*?content: attr\(data-label\)/);
-
 assert.equal((html.match(/id="btnWorkerMenuTrigger"/g) || []).length, 1);
 assert.doesNotMatch(html, /id="btnWorkerMore"|id="eaWorkerStatusChip"/);
 assert.match(html, /id="btnWorkerMenuTrigger"[^>]*aria-haspopup="menu"[^>]*aria-controls="eaWorkerMenu"[^>]*aria-expanded="false"/);
@@ -136,8 +115,8 @@ assert.doesNotMatch(workerTriggerFlow, /submitWorker(?:Connect|RecheckLogin|Stop
 
 const workspaceLoader = api.slice(api.indexOf("export async function loadProductWorkspace"));
 assert.doesNotMatch(workspaceLoader, /fetchReferenceDictionary/);
-assert.match(control, /async function openReferenceDictionary\(\)[\s\S]*?loadReferenceDictionary\(\)/);
-assert.match(control, /refreshReferenceDictionaryBtn[\s\S]*?loadReferenceDictionary\(\{ force: true \}\)/);
+
+assert.match(control, /async function openReferenceDictionary\(\)[\s\S]*?loadReferenceDictionary\(\{ force: true \}\)/);
 
 const fixture = Array.from({ length: 33 }, (_, index) => ({
   source_reference_text: `Source ${index}`,
@@ -178,17 +157,11 @@ assert.equal(helpers.positiveReferenceSelectionId("0"), null);
 assert.equal(helpers.positiveReferenceSelectionId("28"), 28);
 
 assert.match(control, /Number\(row\?\.line_count \|\| 0\).*Number\(row\?\.product_count \|\| 0\)/s);
-assert.match(control, /<tr class="reference-dictionary-row" tabindex="0" data-reference-source=/);
-assert.match(control, /data-label="Source Mapping"/);
-assert.match(control, /data-label="Portal Mapping"/);
-assert.match(control, /data-label="Overall" class="reference-dictionary-overall"/);
+assert.match(html, /eap-table eap-table--stack eap-table--products reference-dictionary-table/);
+assert.match(control, /<tr class="eap-row reference-dictionary-row" data-reference-source=/);
+assert.match(control, /data-label="Status">\$\{pill\(standing\.label, standing\.tone\)\}/);
 assert.doesNotMatch(control, /data-reference-(?:source|portal)-(?:create|review)=/);
-assert.match(control, /reference-dictionary-row[\s\S]*?reference-row-chevron/);
 assert.match(control, /event\.target\.closest\("tr\[data-reference-source\]"\)[\s\S]*?openReferenceReview/);
-assert.match(control, /event\.key !== "Enter" && event\.key !== " "/);
-assert.match(control, /event\.key === " "[\s\S]*?event\.preventDefault\(\)/);
-assert.match(css, /\.reference-dictionary-row:hover/);
-assert.match(css, /\.reference-dictionary-row:focus-visible/);
 
 for (const rpc of [
   "rpc_eaushadhi_reference_dictionary_get",
@@ -204,15 +177,10 @@ assert.match(api, /rpc_eaushadhi_reference_alias_verify", \{\s*p_alias_mapping_i
 assert.match(api, /rpc_eaushadhi_reference_portal_mapping_draft_create", \{\s*p_controlled_term_id:[\s\S]*?p_portal_option_id:[\s\S]*?\}\)/);
 assert.doesNotMatch(api, /p_(?:canonical_label|portal_label|match_basis|comparison_evidence|line_count|product_count|verified_by|verified_at)/);
 
-assert.match(control, /Candidate guidance \(diagnostic only\)/);
-assert.match(control, /Changing the suggested Reference Work will be recorded as a manual mapping\./);
-assert.match(control, /Creates a reusable canonical work only\. The source draft still requires a separate action\./);
-assert.match(control, /Creates a global draft mapping\. Verification is a separate step\./);
-assert.match(control, /Changing the suggested option will be recorded as a manual mapping\./);
-assert.match(control, /Review Reference Mapping/);
-assert.match(control, /Section A - Source Reference Mapping/);
-assert.match(control, /Section B - Shared Canonical to e-Aushadhi Mapping/);
-assert.match(control, /Shared mapping: applies to every source wording resolving to this canonical Reference Work\./);
+assert.match(control, /Which book is this\?/);
+assert.match(control, /Match it to the portal's book/);
+assert.match(control, /draft \? row\.canonical_term_id : referenceReviewSelectedCanonicalId \|\| null/, "no book is chosen for the user");
+assert.match(control, /Applies to every spelling of/);
 assert.doesNotMatch(control, /Verify All/);
 for (const action of ["source-draft", "source-verify", "portal-draft", "portal-verify"]) {
   assert.match(control, new RegExp(`data-reference-${action}`));
@@ -233,7 +201,6 @@ assert.match(refreshFlow, /renderReferenceReviewDialog\(freshRow, \{ focusSectio
 assert.match(control, /referenceReviewSource = row\.source_reference_text/);
 assert.match(control, /row\.source_reference_text === referenceReviewSource/);
 assert.match(control, /await ensureReferenceWorkOptions\(\)/);
-assert.match(control, /await fetchReferenceAliasCandidates\(row\.source_reference_text\)/);
 assert.match(control, /referenceReviewSelectedCanonicalId = created\?\.controlled_term_id \|\| null/);
 assert.doesNotMatch(control, /referenceAliasCandidates:|referenceDialog:/);
 assert.match(control, /focusSection: "#referenceSourceSectionTitle"/);
@@ -251,38 +218,13 @@ assert.equal(helpers.referenceGovernanceLabel({ reference_ready: false }), "Glob
 assert.equal(helpers.referenceGovernanceLabel({ reference_ready: true }), "Verified globally");
 assert.equal((control.match(/dialog\.id = "referenceReviewDialog"/g) || []).length, 1);
 assert.ok(control.indexOf("function sourceReferenceSectionHtml") < control.indexOf("function portalReferenceSectionHtml"));
-assert.match(control, /body\.innerHTML = `<div class="reference-dialog-summary reference-review-identity"[\s\S]*?sourceReferenceSectionHtml\(row\)\}\$\{portalReferenceSectionHtml\(row\)\}/);
-assert.match(control, /<div data-reference-review-body><\/div>[\s\S]*?<div class="modal-actions"><button type="submit" class="icon-btn with-label">Close<\/button><\/div>/);
+assert.match(control, /body\.innerHTML = `<p class="reference-review-identity"[\s\S]*?sourceReferenceSectionHtml\(row\)\}\$\{portalReferenceSectionHtml\(row\)\}/);
+assert.match(control, /<div data-reference-review-body><\/div>\s*<div class="modal-actions">\$\{referenceButton\("", "cancel", "Cancel", false, "submit"\)\}<\/div>/);
 assert.match(primitivesCss, /--sasv-modal-width: min\(640px, calc\(100vw - 32px\)\)/);
 assert.match(primitivesCss, /\.sasv-modal,[\s\S]*?width: var\(--sasv-modal-width\)[\s\S]*?max-width: 100%[\s\S]*?overflow: hidden/);
 const outerModalCss = css.match(/body\.sasv-eaushadhi-review \.reference-dictionary-modal \{[\s\S]*?\n\}/)?.[0] || "";
-assert.match(outerModalCss, /width: min\(1200px, calc\(100vw - 24px\)\)/);
-assert.match(outerModalCss, /max-width: none/);
-assert.match(outerModalCss, /height: min\(760px, calc\(100vh - 24px\)\)/);
-assert.match(outerModalCss, /max-height: min\(760px, calc\(100vh - 24px\)\)/);
-assert.match(outerModalCss, /padding: 0/);
-assert.match(outerModalCss, /overflow: hidden/);
-const desktopModalCss = css.match(/body\.sasv-eaushadhi-review \.reference-dictionary-modal \.reference-dictionary-modal-card \{[\s\S]*?\n\}/)?.[0] || "";
-assert.match(desktopModalCss, /width: 100%/);
-assert.match(desktopModalCss, /max-width: 100%/);
-assert.match(desktopModalCss, /height: 100%/);
-assert.match(desktopModalCss, /max-height: none/);
-assert.doesNotMatch(desktopModalCss, /1200px|100vw|100vh/);
-assert.match(desktopModalCss, /grid-template-rows: auto minmax\(0, 1fr\) auto/);
-assert.match(desktopModalCss, /overflow: hidden/);
-assert.doesNotMatch(desktopModalCss, /overflow-y: auto/);
-const desktopReviewBodyCss = css.match(/body\.sasv-eaushadhi-review \[data-reference-review-body\] \{[\s\S]*?\n\}/)?.[0] || "";
-assert.match(desktopReviewBodyCss, /grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\)/);
-assert.match(desktopReviewBodyCss, /grid-template-rows: auto minmax\(0, 1fr\)/);
-assert.match(desktopReviewBodyCss, /min-height: 0/);
-assert.match(desktopReviewBodyCss, /overflow: hidden/);
-assert.match(css, /\.reference-review-identity \{[\s\S]*?grid-column: 1 \/ -1/);
-assert.match(css, /\.reference-review-section \{[\s\S]*?min-height: 0[\s\S]*?overflow-x: hidden[\s\S]*?overflow-y: auto[\s\S]*?align-content: start/);
-assert.match(css, /\.reference-section-actions \{[\s\S]*?margin-top: auto/);
-const narrowModalCss = css.match(/@media \(max-width: 960px\) \{[\s\S]*?\n\}/)?.[0] || "";
-assert.match(narrowModalCss, /\[data-reference-review-body\][\s\S]*?grid-template-columns: minmax\(0, 1fr\)[\s\S]*?overflow-y: auto/);
-assert.match(narrowModalCss, /\.reference-review-section[\s\S]*?overflow: visible/);
-assert.match(css, /max-width: 720px[\s\S]*?reference-dictionary-modal \.modal-card[\s\S]*?padding: 16px 18px/);
+assert.match(outerModalCss, /width: min\(520px, calc\(100vw - 24px\)\)/);
+assert.match(css, /max-width: 720px[\s\S]*?\.reference-dictionary-modal \{[\s\S]*?height: 100dvh/);
 assert.match(control, /aria-describedby=/);
 assert.match(control, /dialog\.showModal\(\)/);
 assert.doesNotMatch(`${api}\n${control}`, /SaveData|DeleteCompositionData|GetCompositionDataUpdate/);

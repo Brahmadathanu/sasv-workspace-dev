@@ -78,8 +78,8 @@ assert.doesNotMatch(migration, /p_(?:portal_label|match_basis|comparison_evidenc
 
 assert.match(api, /fetchPortalOptions\("REFERENCE"\)/);
 assert.match(api, /rpc_eaushadhi_reference_mapping_verify/);
-assert.match(control, /Source Reference/);
-assert.match(control, /Canonical Reference Work/);
+assert.match(control, /Which book is this\?/);
+assert.match(control, /Match it to the portal/);
 // WP-07 UX-6.1 plain-language relabel: the line-card "Reference Governance" chip is now
 // "Mapping status" (same referenceGovernanceLabel(reference) value and the same
 // reference_ready gate), so the governance semantics are asserted, not the old caption.

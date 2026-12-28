@@ -129,6 +129,7 @@ export async function attachMocks(page, origin, { handlers = {}, roles = { is_ve
     rpc_eaushadhi_my_roles_v1: () => [{ user_id: F.ACTOR, ...roles }],
     rpc_eaushadhi_worklist_v1: () => [{ product_id: 262, product_name: "Karpooradi Thailam", queue: "READY", updated_at: "2026-12-20T09:00:00Z" }, { product_id: 3, product_name: "Synthetic Product 3", queue: "READY", updated_at: "2026-12-21T05:30:00Z" }],
     rpc_eaushadhi_product_queue: () => [],
+    rpc_eaushadhi_activity_v1: () => ({ total: 2, people: [{ id: "00000000-0000-0000-0000-000000000001", name: "Person A" }], items: [{ at: "2026-12-21T05:30:00Z", product_id: 3, product_name: "Synthetic Product 3", what: "Product Details: approved", kind: "details", person: "Person A" }, { at: "2026-12-20T09:00:00Z", product_id: null, product_name: null, what: "Ingredient list: added", kind: "lists", person: "Person A" }] }),
     rpc_eaushadhi_programme_summary_v1: () => summaryData,
     rpc_eaushadhi_product_inventory_v1: (args) => {
       let rows = catalog.slice();

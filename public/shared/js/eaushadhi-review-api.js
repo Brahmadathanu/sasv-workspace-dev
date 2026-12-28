@@ -70,6 +70,11 @@ export const REVIEW_WRITE_RPCS = Object.freeze(new Set([
   "rpc_eaushadhi_resolve_source_issue",
   "rpc_eaushadhi_save_line_review",
   "rpc_eaushadhi_set_line_reference_v1",
+  "rpc_eaushadhi_unlinked_lines_v1",
+  "rpc_eaushadhi_activity_v1",
+  "rpc_eaushadhi_ingredient_identity_create_v1",
+  "rpc_eaushadhi_line_identity_set_v1",
+  "rpc_eaushadhi_link_same_name_v1",
   "rpc_eaushadhi_verify_product",
   "rpc_eaushadhi_worker_mark_entered",
   "rpc_eaushadhi_worker_mark_portal_verified",
@@ -117,6 +122,13 @@ export async function fetchProductQueue() {
 
 export async function fetchWorklist() {
   return asArray(await callRpc("rpc_eaushadhi_worklist_v1"));
+}
+
+/** Read only: who did what, from the permanent change record. */
+export async function fetchActivity({ search = "", kind = "", person = "", from = "", to = "", limit = 50, offset = 0 } = {}) {
+  return callRpc("rpc_eaushadhi_activity_v1", {
+    p_search: search || null, p_kind: kind || null, p_person: person || null, p_from: from || null, p_to: to || null, p_limit: limit, p_offset: offset,
+  });
 }
 
 export async function fetchMyRoles() {
@@ -200,6 +212,31 @@ export async function fetchReviewQueue(productId) {
       p_product_id: id,
     }),
   );
+}
+
+/** Lines whose ingredient has no link to the master ingredient list; the line query itself returns only the written text. */
+export async function fetchUnlinkedLines(productId) {
+  return asArray(await callRpc("rpc_eaushadhi_unlinked_lines_v1", { p_product_id: Number(optionId(productId)) }));
+}
+
+export async function createIngredientIdentity({ name, scientificName }) {
+  return asFirst(await callRpc("rpc_eaushadhi_ingredient_identity_create_v1", {
+    p_canonical_name: name, p_scientific_name: scientificName || null, p_ingredient_kind: null, p_notes: "Added while linking a composition line.",
+  }));
+}
+
+export async function linkLineIdentity({ productId, lineId, identityId, rowVersion }) {
+  return asFirst(await callRpc("rpc_eaushadhi_line_identity_set_v1", {
+    p_product_id: Number(productId), p_line_id: Number(lineId), p_ingredient_identity_id: Number(identityId),
+    p_expected_row_version: Number(rowVersion), p_reason: "Linked to the ingredient list from the composition screen.",
+  }));
+}
+
+/** Other unlinked lines with the same written and scientific name: counted, or linked when apply is true. */
+export async function linkSameNameLines({ lineId, identityId = null, apply = false }) {
+  return asFirst(await callRpc("rpc_eaushadhi_link_same_name_v1", {
+    p_line_id: Number(lineId), p_ingredient_identity_id: identityId == null ? null : Number(identityId), p_apply: apply,
+  }));
 }
 
 export async function fetchReferenceMappings(productId) {
@@ -1015,6 +1052,7 @@ export async function loadProductWorkspace(productId) {
     dossierPortalFields,
     portalText,
     referenceMappings,
+    unlinkedLines,
   ] = await Promise.all([
     fetchProductReview(id),
     fetchReviewQueue(id),
@@ -1027,6 +1065,7 @@ export async function loadProductWorkspace(productId) {
     fetchProductDossierPortalFields(id).catch(() => null),
     fetchProductPortalText(id).catch(() => null),
     fetchReferenceMappings(id),
+    fetchUnlinkedLines(id).catch(() => null),
   ]);
   const typeId =
     optionId(classification?.selected_product_type_option_id) ??
@@ -1050,6 +1089,7 @@ export async function loadProductWorkspace(productId) {
     dossierPortalFields,
     portalText,
     referenceMappings,
+    unlinkedLines,
     classificationOptions: {
       PRODUCT_TYPE: classificationTypeOptions,
       PRODUCT_CATEGORY: classificationCategoryOptions,
