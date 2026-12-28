@@ -158,3 +158,11 @@ Rollback: revert the client PR first, then, only if needed, run the SQL rollback
 - **D3 — default view.** Recommended: Name, A to Z, as today.
 
 Out of scope, noticed: Purchase History filters only by Category; Subcategory, Group and Subgroup are ignored by its RPC today.
+
+## Delivery record (2026-12-28)
+
+- Migration `20261228175553_spe_server_sort_and_name_mode` applied to the live database with the owner's approval. The live function bodies match the file (md5 of `prosrc`).
+- Live read-only check as a permitted viewer: 88 sort calls across the five tabs, no errors, slowest 0.86 s.
+- Before applying: ordering, paging, missing-values-last, rejection and grant checks ran on a local PostgreSQL copy with synthetic data; live column types were compared with it.
+- Rollback: revert the client first, then run `SPE_SORT_ROLLBACK_20261228.sql`.
+- One change from the plan: on wide screens the "Sort by" list is in two columns, so the whole panel fits without scrolling.

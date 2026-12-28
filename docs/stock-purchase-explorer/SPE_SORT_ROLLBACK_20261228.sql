@@ -1,4 +1,4 @@
--- Rollback for 20261228170000_spe_server_sort_and_name_mode. Revert the client first.
+-- Rollback for 20261228175553_spe_server_sort_and_name_mode. Revert the client first.
 -- Function bodies are byte-identical (md5 of prosrc) to the live definitions captured before the change.
 BEGIN;
 DROP FUNCTION public.inv_explorer_stock_snapshot_alias(text,text,text,text,text,text,integer,integer,text,text,text) RESTRICT;
