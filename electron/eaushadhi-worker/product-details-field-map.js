@@ -8,6 +8,7 @@
 
 const { FIRST_CONTROLLED_PRODUCT_ID } = require("./product-lock");
 const { namesEqualExact, normalizeLookupName } = require("./lookup-equality");
+const { PILOT_ENTRY_TARGET } = require("./entry-target");
 
 const FIELD_CLASS = Object.freeze({
   REQUIRED_GOVERNED: "REQUIRED_GOVERNED",
@@ -15,13 +16,8 @@ const FIELD_CLASS = Object.freeze({
   PROVEN_NOT_APPLICABLE: "PROVEN_NOT_APPLICABLE",
 });
 
-const EXPECTED_PORTAL_PRODUCT_NAME = "Karpooradi Thailam";
-// Deliberate pilot safeguard (kept, not obsolete): Product 262 automation attaches exactly this governed file.
-// The canonical server naming (EA-CANON Stage 1, P%04d + product slug + V%02d) produces the identical string for Product 262's existing
-// approved copy, and the Stage 1 backfill registers that copy under it, so the lock holds before and after the migration.
-// A later approved-copy version (V02 ...) is intentionally NOT accepted by automation until the pilot lock is re-approved.
-const EXPECTED_APPROVED_COPY_NAME =
-  "EAUSHADHI_P0262_KARPOORADI_THAILAM_APPROVED_PRODUCT_COPY_V01.pdf";
+const EXPECTED_PORTAL_PRODUCT_NAME = PILOT_ENTRY_TARGET.portalName;
+const EXPECTED_APPROVED_COPY_NAME = PILOT_ENTRY_TARGET.approvedCopyName;
 
 const PORTAL_SHELFMONTH_ROUTE_VALUES = Object.freeze([
   "RegularAsPerClause",
@@ -179,28 +175,28 @@ function isProvenNotApplicableField(spec, content) {
   return false;
 }
 
-function assertProductLock(productId, content) {
+function assertProductLock(productId, content, target = PILOT_ENTRY_TARGET) {
   const id = Number(productId);
-  if (id !== FIRST_CONTROLLED_PRODUCT_ID) {
+  if (id !== target.productId) {
     return {
       ok: false,
       code: "PRODUCT_LOCK_REJECTED",
-      message: `Product Details execution accepts only product_id ${FIRST_CONTROLLED_PRODUCT_ID}.`,
+      message: `Product Details execution accepts only product_id ${target.productId}.`,
     };
   }
   const name =
     content?.product?.portal_product_name || content?.product?.canonical_product_name || "";
-  if (!namesEqualExact(name, EXPECTED_PORTAL_PRODUCT_NAME)) {
+  if (!namesEqualExact(name, target.portalName)) {
     return {
       ok: false,
       code: "PRODUCT_NAME_MISMATCH",
-      message: `Portal product name must be exactly ${EXPECTED_PORTAL_PRODUCT_NAME}.`,
+      message: `Portal product name must be exactly ${target.portalName}.`,
     };
   }
   return { ok: true };
 }
 
-function rejectKuzhambuSubtype(content) {
+function rejectKuzhambuSubtype(content, target = PILOT_ENTRY_TARGET) {
   const subtype = content?.classification?.product_subtype || {};
   const label = String(subtype.label || "");
   const value = String(subtype.portal_option_value || "");
@@ -211,11 +207,16 @@ function rejectKuzhambuSubtype(content) {
       message: 'Internal subtype "Kuzhambu" must never be portal-mapped.',
     };
   }
-  if (String(subtype.portal_option_value) !== "31" || String(subtype.label) !== "-") {
+  if (
+    String(subtype.portal_option_value) !== target.subtype.value ||
+    String(subtype.label) !== target.subtype.label
+  ) {
     return {
       ok: false,
       code: "SUBTYPE_NOT_VERIFIED_PORTAL",
-      message: 'Karpooradi subtype must be portal option value "31" with label "-".',
+      message: target.pinned
+        ? 'Karpooradi subtype must be portal option value "31" with label "-".'
+        : `Subtype must be portal option value "${target.subtype.value}" with label "${target.subtype.label}".`,
     };
   }
   return { ok: true };
@@ -254,10 +255,11 @@ function indicationValues(content) {
 }
 
 function buildFillPlan(content, options = {}) {
-  const lock = assertProductLock(FIRST_CONTROLLED_PRODUCT_ID, content);
+  const target = options.target || PILOT_ENTRY_TARGET;
+  const lock = assertProductLock(target.productId, content, target);
   if (!lock.ok) return { ok: false, ...lock, fields: [], blockers: [lock.code] };
 
-  const subtypeGate = rejectKuzhambuSubtype(content);
+  const subtypeGate = rejectKuzhambuSubtype(content, target);
   if (!subtypeGate.ok) {
     return { ok: false, ...subtypeGate, fields: [], blockers: [subtypeGate.code] };
   }
@@ -472,19 +474,19 @@ function buildFillPlan(content, options = {}) {
         });
       } else if (
         fileName &&
-        !namesEqualExact(fileName, EXPECTED_APPROVED_COPY_NAME) &&
-        !String(fileName).includes("KARPOORADI_THAILAM_APPROVED_PRODUCT_COPY")
+        !namesEqualExact(fileName, target.approvedCopyName) &&
+        !(target.pinned && String(fileName).includes("KARPOORADI_THAILAM_APPROVED_PRODUCT_COPY"))
       ) {
         blockers.push({
           key: "uploadAttachment",
           code: "APPROVED_COPY_NAME_MISMATCH",
-          message: `Expected approved copy ${EXPECTED_APPROVED_COPY_NAME}.`,
+          message: `Expected approved copy ${target.approvedCopyName}.`,
         });
       }
       fields.push({
         ...spec,
         governed: true,
-        expected: fileName || EXPECTED_APPROVED_COPY_NAME,
+        expected: fileName || target.approvedCopyName,
         fill: present,
       });
       continue;
@@ -537,8 +539,8 @@ function buildFillPlan(content, options = {}) {
       : "Required Product Details fields lack governed portal sources.",
     fields,
     blockers,
-    expectedPortalProductName: EXPECTED_PORTAL_PRODUCT_NAME,
-    expectedApprovedCopyName: EXPECTED_APPROVED_COPY_NAME,
+    expectedPortalProductName: target.portalName,
+    expectedApprovedCopyName: target.approvedCopyName,
   };
 }
 

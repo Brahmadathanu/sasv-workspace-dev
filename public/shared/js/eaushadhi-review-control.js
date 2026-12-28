@@ -128,11 +128,8 @@ import {
   optionId,
   parseOptionalNumericQuantity,
   portalFieldSpecs,
-  portalFillStepperModel,
-  portalGateReasonOk,
-  portalGateRefusalMessage,
+  PORTAL_PRODUCT_CLOSED_COPY,
   PORTAL_ENTRY_ON_NO_AUTOSAVE_COPY,
-  PORTAL_GATE_REASON_RANGE_COPY,
   classificationSelectedOptionDisplay,
   productDetailsVerifyPendingCopy,
   provenanceLabel,
@@ -189,8 +186,6 @@ import {
   fetchMyRoles,
   fetchActivity,
   fetchStageReviewState,
-  fetchPortalEntryGate,
-  setPortalEntryGate,
   fetchDocumentUploadContract,
   fetchProductClassificationOptions,
   fetchProductPortalText,
@@ -343,11 +338,6 @@ const state = {
   stageReview: [],
   stageReviewLoaded: false,
   stageReviewFailed: false,
-  portalEntryGate: null,
-  portalEntryGateLoading: false,
-  portalEntryGateError: "",
-  portalEntryGateReason: "",
-  portalEntryGateBusy: false,
   approvalNotice: null,
   pendingApproval: null,
   worklist: null,
@@ -403,7 +393,6 @@ const state = {
   lineBaselines: new Map(),
   actionsDraft: [],
   actionsBaseline: [],
-  portalEntryGateReasonOrigin: "unset",
   unlinkedLineIds: null,
   linkCache: new Map(),
   promoteNotes: "",
@@ -7814,7 +7803,7 @@ function workerDryRunSummary(result) {
 
 function productDetailsConfirmBodyHtml(mode) {
   if (mode === "recover") {
-    return `<p><strong>Karpooradi Thailam</strong> already exists in e-Aushadhi.</p>
+    return `<p><strong>${escapeHtml(selectedEntryProductName())}</strong> already exists in e-Aushadhi.</p>
       <p>No Save will occur.</p>
       <p>The existing portal record will be reread and adopted only if all governed Product Details fields match exactly.</p>
       <p>No Composition or final Submit will occur.</p>`;
@@ -7824,7 +7813,7 @@ function productDetailsConfirmBodyHtml(mode) {
       ? "<p>An interrupted Product Details run was detected. Confirming will resume/reconcile the existing run on the same worker run id.</p>"
       : "";
   return `${resumeNote}
-    <p><strong>Karpooradi Thailam</strong> (Product ${FIRST_CONTROLLED_PRODUCT_ID})</p>
+    <p><strong>${escapeHtml(selectedEntryProductName())}</strong> (Product ${Number(state.selectedProductId)})</p>
     <ul>
       <li>Product Details only - will write to the Government e-Aushadhi portal</li>
       <li>Will NOT add Composition</li>
@@ -7858,7 +7847,7 @@ function openProductDetailsConfirmModal({ mode, trigger }) {
       normalizedMode === "recover"
         ? "Recover Saved Portal Identity"
         : normalizedMode === "resume"
-        ? "Resume Karpooradi Product Details"
+        ? "Resume Product Details"
         : "Start Product Details";
   }
   if (body) body.innerHTML = productDetailsConfirmBodyHtml(normalizedMode);
@@ -7946,7 +7935,9 @@ function workerProductDetailsPreviewSummary(preview) {
 }
 
 function renderEntryDryRunCard() {
-  if (!isFirstControlledEntryProduct(state.selectedProductId)) return "";
+  const showDryRun = isFirstControlledEntryProduct(state.selectedProductId);
+  const showDetails = isProductDetailsEntryProduct(state.selectedProductId);
+  if (!showDryRun && !showDetails) return "";
   const available = workerApiAvailable();
   const busy = state.busy;
   const workerState = state.workerStatus?.state || "IDLE";
@@ -7985,7 +7976,7 @@ function renderEntryDryRunCard() {
   const rebaseDone = state.workerRebaseResult?.ok === true;
   const reconcileDisabled = !available || busy;
   const exactOneRecoveryDisabled = !available || busy;
-  return `
+  const dryRunCard = !showDryRun ? "" : `
     <div class="section-card worker-entry-dryrun-card">
       <h3>First controlled entry readiness</h3>
       <p class="muted-note">Product ${FIRST_CONTROLLED_PRODUCT_ID} only. This check does not enter the portal, Save, or Submit.</p>
@@ -7997,10 +7988,12 @@ function renderEntryDryRunCard() {
         }>Check Entry Readiness</button>
       </div>
       <p class="muted-note" id="workerDryRunResult">${escapeHtml(workerDryRunSummary(state.workerDryRunResult))}</p>
-    </div>
+    </div>`;
+  if (!showDetails) return dryRunCard;
+  return `${dryRunCard}
     <div class="section-card worker-product-details-card">
-      <h3>Karpooradi Product Details execution</h3>
-      <p class="muted-note">Product ${FIRST_CONTROLLED_PRODUCT_ID} - Karpooradi Thailam - Create Product Details only.</p>
+      <h3>Product Details entry</h3>
+      <p class="muted-note">Product ${Number(state.selectedProductId)} - ${escapeHtml(selectedEntryProductName())} - Create Product Details only.</p>
       <p class="muted-note">${escapeHtml(warning)}</p>
       ${
         resumePath
@@ -8304,7 +8297,7 @@ async function submitWorkerEntryDryRun() {
 }
 
 async function submitWorkerProductDetailsPreview() {
-  if (!canWrite() || state.busy || !isFirstControlledEntryProduct(state.selectedProductId)) return;
+  if (!canWrite() || state.busy || !isProductDetailsEntryProduct(state.selectedProductId)) return;
   state.busy = true;
   syncWorkerToolbarUi();
   try {
@@ -8332,7 +8325,7 @@ async function submitWorkerProductDetailsPreview() {
 }
 
 async function submitWorkerProductDetailsStart() {
-  if (!canWrite() || state.busy || !isFirstControlledEntryProduct(state.selectedProductId)) return;
+  if (!canWrite() || state.busy || !isProductDetailsEntryProduct(state.selectedProductId)) return;
   if (state.workerProductDetailsPreview?.preview?.resumeEnabled === true) {
     showToast("Use Resume Product Details for the interrupted run.", "info");
     return;
@@ -8371,7 +8364,7 @@ async function submitWorkerProductDetailsStart() {
 }
 
 async function submitWorkerProductDetailsResume() {
-  if (!canWrite() || state.busy || !isFirstControlledEntryProduct(state.selectedProductId)) return;
+  if (!canWrite() || state.busy || !isProductDetailsEntryProduct(state.selectedProductId)) return;
   if (state.workerProductDetailsPreview?.preview?.resumeEnabled !== true) {
     showToast("Resume Product Details is disabled until preview enables resume.", "info");
     return;
@@ -8406,7 +8399,7 @@ async function submitWorkerProductDetailsResume() {
 }
 
 async function submitWorkerReconcileAmbiguousSave() {
-  if (!canWrite() || state.busy || !isFirstControlledEntryProduct(state.selectedProductId)) return;
+  if (!canWrite() || state.busy || !isProductDetailsEntryProduct(state.selectedProductId)) return;
   if (!isPortalDiseasesVerified(state.portalTextRow)) {
     showToast("Verify the portal projection before reconciling the ambiguous save.", "info");
     return;
@@ -8435,7 +8428,7 @@ async function submitWorkerReconcileAmbiguousSave() {
 }
 
 async function submitWorkerRebasePortalProjection() {
-  if (!canWrite() || state.busy || !isFirstControlledEntryProduct(state.selectedProductId)) return;
+  if (!canWrite() || state.busy || !isProductDetailsEntryProduct(state.selectedProductId)) return;
   if (!reconcileIsNoneReady(state.workerReconcileResult)) {
     showToast("Rebase becomes available after reconciliation proves no portal duplicate.", "info");
     return;
@@ -8467,7 +8460,7 @@ async function submitWorkerRebasePortalProjection() {
 }
 
 async function submitWorkerRecoverExactOneIdentity() {
-  if (!canWrite() || state.busy || !isFirstControlledEntryProduct(state.selectedProductId)) return;
+  if (!canWrite() || state.busy || !isProductDetailsEntryProduct(state.selectedProductId)) return;
   if (!isPortalDiseasesVerified(state.portalTextRow)) {
     showToast("Verify the portal projection before recovering the saved portal identity.", "info");
     return;
@@ -8677,82 +8670,7 @@ function renderQc() {
   applyPermissionUi();
 }
 
-async function loadPortalEntryGate(productId) {
-  const id = Number(productId);
-  if (!id || id === FIRST_CONTROLLED_PRODUCT_ID) {
-    state.portalEntryGate = null;
-    state.portalEntryGateLoading = false;
-    state.portalEntryGateError = "";
-    return null;
-  }
-  state.portalEntryGateLoading = true;
-  state.portalEntryGateError = "";
-  try {
-    const gate = await fetchPortalEntryGate(id);
-    if (!idsEqual(state.selectedProductId, id)) return null;
-    state.portalEntryGate = gate;
-    return gate;
-  } catch (err) {
-    if (!idsEqual(state.selectedProductId, id)) return null;
-    state.portalEntryGate = { product_id: id, enabled: false };
-    state.portalEntryGateError = portalGateRefusalMessage(err);
-    toastError(err);
-    return null;
-  } finally {
-    if (idsEqual(state.selectedProductId, id)) state.portalEntryGateLoading = false;
-  }
-}
-
-function queuePortalEntryGateLoad() {
-  const id = Number(state.selectedProductId);
-  if (!id || id === FIRST_CONTROLLED_PRODUCT_ID) return;
-  if (state.portalEntryGateLoading) return;
-  if (state.portalEntryGate && Number(state.portalEntryGate.product_id) === id) return;
-  void loadPortalEntryGate(id).then(() => {
-    if (state.tab === "overview" && idsEqual(state.selectedProductId, id)) renderReadiness();
-  });
-}
-
-async function submitPortalEntryGateToggle(enabled) {
-  const id = Number(state.selectedProductId);
-  if (!id || id === FIRST_CONTROLLED_PRODUCT_ID) return;
-  if (state.myRoles?.is_approver !== true) {
-    showToast(portalGateRefusalMessage({ message: "APPROVER_ROLE_REQUIRED" }), "error");
-    return;
-  }
-  const reason = safeText(state.portalEntryGateReason || $("fldPortalEntryGateReason")?.value);
-  if (!portalGateReasonOk(reason)) {
-    showToast(PORTAL_GATE_REASON_RANGE_COPY, "error");
-    return;
-  }
-  if (state.portalEntryGateBusy) return;
-  state.portalEntryGateBusy = true;
-  try {
-    await setPortalEntryGate({ productId: id, enabled: enabled === true, reason });
-    state.portalEntryGateReason = "";
-    state.portalEntryGateReasonOrigin = "unset";
-    await loadPortalEntryGate(id);
-    showToast(
-      enabled === true ? "Portal entry is turned on for this product." : "Portal entry is turned off for this product.",
-      "success",
-    );
-  } catch (err) {
-    showToast(portalGateRefusalMessage(err), "error", 5200);
-    await loadPortalEntryGate(id);
-  } finally {
-    state.portalEntryGateBusy = false;
-    if (state.tab === "overview") renderReadiness();
-  }
-}
-
 /* ---- Overview: the two cards after the status board (final approval, portal entry) and their pop-up windows ---- */
-
-const APPROVAL_DEFAULTS = Object.freeze({
-  gateOn: "Reviewed and ready for entry on the government portal.",
-  gateOff: "Portal entry turned off for further checking.",
-});
-
-const PORTAL_GATE_WAITING_COPY = "Available once the product is verified.";
 
 const approvalSvg = (paths) => `<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
 const APPROVAL_ICONS = {
@@ -8774,41 +8692,9 @@ function approvalCard({ id, title, info, step, rows, fields, actions }) {
 const approvalField = (id, label, value) => `<div class="form-field"><label for="${id}">${escapeHtml(label)}</label><textarea id="${id}" class="sasv-control" rows="2" data-edit-action="true">${escapeHtml(value)}</textarea></div>`;
 
 function renderFillOnPortalSection() {
-  const isApprover = state.myRoles?.is_approver === true;
-  const gateEnabled = state.portalEntryGate?.enabled === true;
-  const model = portalFillStepperModel({
-    productId: state.selectedProductId,
-    review: state.review,
-    classification: state.classification,
-    lines: state.lines,
-    actionsDraft: state.actionsDraft,
-    actionsReviewStatus: state.actionsReviewStatus,
-    stageReview: state.stageReview,
-    gateEnabled,
-    isApprover,
-  });
-  if (model.closedProduct) {
-    return approvalCard({ id: "fillOnPortalSection", title: "Portal entry", info: "", step: "Last step, after verification", fields: "", actions: "",
-      rows: `<li class="eap-chk" data-state="ok"><span class="eap-chk-main" id="fillOnPortalClosedNote">${escapeHtml(model.closedMessage)}</span></li>` });
-  }
-  queuePortalEntryGateLoad();
-  if (state.portalEntryGateReasonOrigin !== "user") state.portalEntryGateReason = gateEnabled ? APPROVAL_DEFAULTS.gateOff : APPROVAL_DEFAULTS.gateOn;
-  const reasonOk = portalGateReasonOk(state.portalEntryGateReason);
-  const busy = state.portalEntryGateBusy;
-  const waiting = !gateEnabled && !isVerifiedStatus(state.review?.review_status); // turning off stays possible
-  const rows = itemRow({ kind: gateEnabled ? "ok" : "warn", label: "Entry for this product", state: state.portalEntryGateLoading ? "Checking" : gateEnabled ? "On" : "Off" });
-  const notes = [model.portalEntryMessage, model.gateOnMessage, model.samePersonWarning].filter((t, n, all) => t && all.indexOf(t) === n);
-  const info = docInfo("Portal entry", ["An Approver switches entry on for one product at a time, with a reason of 10 to 1000 characters. The entry itself is made from the SASV desktop app.", ...notes].join(" "));
-  const error = state.portalEntryGateError ? `<p class="disabled-reason" id="fillOnPortalGateError">${escapeHtml(state.portalEntryGateError)}</p>` : "";
-  const hint = waiting && model.showGateToggle ? `<p class="ea-approval-step" id="fillOnPortalWaiting">${PORTAL_GATE_WAITING_COPY}</p>` : "";
-  const fields = `${hint}<span id="fillOnPortalGateStatus" class="eap-visually-hidden">Portal entry is ${gateEnabled ? "On" : "Off"}.</span>${error}`
-    + (model.showGateToggle
-      ? `<div id="fillOnPortalGateControls">${approvalField("fldPortalEntryGateReason", gateEnabled ? "Reason for turning entry off" : "Reason for turning entry on", state.portalEntryGateReason)}</div>`
-      : `<p class="ea-approval-step" id="fillOnPortalApproverOnly">${escapeHtml(model.approverOnlyCopy)}</p>`);
-  const toggle = model.showGateToggle
-    ? approvalButton(gateEnabled ? "btnPortalEntryGateOff" : "btnPortalEntryGateOn", "power", gateEnabled ? "Turn off entry" : "Turn on entry", reasonOk && !busy && !waiting, waiting ? PORTAL_GATE_WAITING_COPY : PORTAL_GATE_REASON_RANGE_COPY)
-    : "";
-  return approvalCard({ id: "fillOnPortalSection", title: "Portal entry", info, step: "Last step, after verification", rows, fields, actions: toggle });
+  if (Number(state.selectedProductId) !== FIRST_CONTROLLED_PRODUCT_ID) return "";
+  return approvalCard({ id: "fillOnPortalSection", title: "Portal entry", info: "", step: "Last step, after verification", fields: "", actions: "",
+    rows: `<li class="eap-chk" data-state="ok"><span class="eap-chk-main" id="fillOnPortalClosedNote">${escapeHtml(PORTAL_PRODUCT_CLOSED_COPY)}</span></li>` });
 }
 
 function renderReadiness() {
@@ -9555,6 +9441,14 @@ async function loadMyRoles() {
   renderSignedInRole();
 }
 
+function isProductDetailsEntryProduct(productId) {
+  return Number(productId) > 0;
+}
+
+function selectedEntryProductName() {
+  return safeText(state.queueRow?.product_name) || `Product ${state.selectedProductId}`;
+}
+
 async function loadReviewHome() {
   state.worklistQueue = readWorklistQueue();
   await loadMyRoles();
@@ -9965,12 +9859,6 @@ async function openProduct(productId, returnFocus = null) {
     }
     applyStageReviewResult(stageReview);
     state.selectedProductId = Number(productId);
-    state.portalEntryGate = null;
-    state.portalEntryGateLoading = false;
-    state.portalEntryGateError = "";
-    state.portalEntryGateReason = "";
-    state.portalEntryGateReasonOrigin = "unset";
-    state.portalEntryGateBusy = false;
     state.worklistRow = (state.worklist || []).find((row) => Number(row.product_id) === Number(productId)) || null;
     state.queueRow = findQueueRow(state.queue, productId);
     state.tab = "overview";
@@ -10072,12 +9960,6 @@ async function leaveProduct(returnFocus = "backToQueueBtn") {
   state.stageReview = [];
   state.stageReviewLoaded = false;
   state.stageReviewFailed = false;
-  state.portalEntryGate = null;
-  state.portalEntryGateLoading = false;
-  state.portalEntryGateError = "";
-  state.portalEntryGateReason = "";
-  state.portalEntryGateReasonOrigin = "unset";
-  state.portalEntryGateBusy = false;
   state.approvalNotice = null;
   state.pendingApproval = null;
   state.workerFoundationResult = null;
@@ -10096,7 +9978,6 @@ async function leaveProduct(returnFocus = "backToQueueBtn") {
   state.portalTextSaveStatus = "";
   state.promoteNotes = "";
   state.promoteNotesOrigin = "unset";
-  state.portalEntryGateReasonOrigin = "unset";
   state.verifyNotes = "";
   state.verifyNotesOrigin = "unset";
   state.copyContract = null;
@@ -12860,8 +12741,6 @@ function wireEvents() {
     if (event.target.id === "btnWorkerFoundation") submitWorkerFoundationCheck();
     if (event.target.id === "btnQcPreparationRead") submitQcPreparationReadProbe();
     if (event.target.id === "btnQcReportRead") submitQcReportReadProbe();
-    if (event.target.id === "btnPortalEntryGateOn") void submitPortalEntryGateToggle(true);
-    if (event.target.id === "btnPortalEntryGateOff") void submitPortalEntryGateToggle(false);
     if (event.target.id === "btnWorkerEntryDryRun") submitWorkerEntryDryRun();
     if (event.target.id === "btnWorkerProductDetailsPreview") submitWorkerProductDetailsPreview();
     if (event.target.id === "btnWorkerProductDetailsStart") submitWorkerProductDetailsStart();
@@ -12874,25 +12753,6 @@ function wireEvents() {
     }
     if (event.target.id === "btnWorkerRecoverExactOneIdentity") {
       void submitWorkerRecoverExactOneIdentity();
-    }
-  });
-  $("tab-readiness")?.addEventListener("input", (event) => {
-    if (event.target.id === "fldPortalEntryGateReason") {
-      state.portalEntryGateReasonOrigin = "user";
-      state.portalEntryGateReason = event.target.value || "";
-      const onBtn = $("btnPortalEntryGateOn");
-      const offBtn = $("btnPortalEntryGateOff");
-      const reasonOk = portalGateReasonOk(state.portalEntryGateReason);
-      const gateOn = state.portalEntryGate?.enabled === true;
-      const busy = state.portalEntryGateBusy === true;
-      if (onBtn) {
-        onBtn.disabled = !reasonOk || gateOn || busy || !canWrite() || !isVerifiedStatus(state.review?.review_status);
-        onBtn.dataset.forceDisabled = onBtn.disabled ? "true" : "false";
-      }
-      if (offBtn) {
-        offBtn.disabled = !reasonOk || !gateOn || busy || !canWrite();
-        offBtn.dataset.forceDisabled = offBtn.disabled ? "true" : "false";
-      }
     }
   });
   $("tab-qc")?.addEventListener("click", (event) => {

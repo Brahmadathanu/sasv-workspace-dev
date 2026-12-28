@@ -212,6 +212,7 @@ function shelfmonthUnprovenError(evidence = {}) {
   return error;
 }
 
+
 let failed = 0;
 function ok(cond, msg) {
   if (!cond) {
@@ -334,6 +335,7 @@ function ok(cond, msg) {
 // --- eligibility flags ---
 {
   const baseAuth = {
+    productId: 262,
     preflightObtained: true,
     activeRunCount: 1,
     entryStatus: "IN_PROGRESS",

@@ -8,10 +8,9 @@
  * from server RPCs and the connected browser page.
  */
 
-const { FIRST_CONTROLLED_PRODUCT_ID } = require("./product-lock");
+const isProductId = (value) => Number.isInteger(Number(value)) && Number(value) > 0;
+const { entryTargetFor, requireEntryTarget, portalNameFor } = require("./entry-target");
 const {
-  EXPECTED_PORTAL_PRODUCT_NAME,
-  EXPECTED_APPROVED_COPY_NAME,
 } = require("./product-details-field-map");
 const {
   assessProductDetailsPreflight,
@@ -114,6 +113,11 @@ const RENDERER_FORBIDDEN_OPTION_KEYS = Object.freeze([
 ]);
 
 /** Empty / null portal product refs only — never invent entered proof. */
+/** Portal name the collected authority is about. */
+function authorityPortalName(authority) {
+  return portalNameFor(authority?.productId ?? authority?.content?.product?.product_id, authority?.content);
+}
+
 function portalRefIsEmpty(ref) {
   if (ref == null) return true;
   const text = String(ref).trim();
@@ -157,7 +161,7 @@ function deriveAmbiguousSaveRecoverable(authority = {}) {
  */
 function deriveAmbiguousSaveExactOneRecoverable(authority = {}, duplicateAssessment = null) {
   if (!deriveAmbiguousSaveRecoverable(authority)) return false;
-  const duplicate = duplicateAssessment || evaluateDuplicateGuard(authority.duplicateSearch);
+  const duplicate = duplicateAssessment || evaluateDuplicateGuard(authority.duplicateSearch, authorityPortalName(authority));
   if (duplicate.outcome !== DUPLICATE_OUTCOME.EXACT_ONE) return false;
   if (!duplicateCoverageComplete(authority.duplicateSearch)) return false;
   const idParse = deriveExactOnePortalProductId(duplicate.matches?.[0]);
@@ -304,7 +308,7 @@ function createInPagePermissionOptionsProbe() {
  */
 function createInPageDuplicateSearchProbe() {
   return async (targetName) => {
-    const resolvedTarget = String(targetName || "").trim() || "Karpooradi Thailam";
+    const resolvedTarget = String(targetName || "").trim();
     const endpointRel = "../admin/LoadProductDataforLegacy";
     const maxListRows = 500;
 
@@ -679,7 +683,7 @@ async function runLiveDuplicateSearch(page, targetName) {
         mechanism: "datatable_list_post",
         transportSearch: "",
         transportSearchBlank: true,
-        targetName: targetName || EXPECTED_PORTAL_PRODUCT_NAME,
+        targetName: targetName || "",
         localExactEvaluation: true,
         totalCount: null,
         rows: null,
@@ -690,7 +694,7 @@ async function runLiveDuplicateSearch(page, targetName) {
   }
   const searchResponse = await page.evaluate(
     createInPageDuplicateSearchProbe(),
-    targetName || EXPECTED_PORTAL_PRODUCT_NAME,
+    targetName || "",
   );
   return { ok: true, searchResponse };
 }
@@ -701,11 +705,11 @@ async function runLiveDuplicateSearch(page, targetName) {
 async function collectAuthoritativeProductDetailsContext(deps = {}) {
   const productId = Number(deps.productId);
   const missing = [];
-  if (productId !== FIRST_CONTROLLED_PRODUCT_ID) {
+  if (!isProductId(productId)) {
     return {
       ok: false,
       code: "PRODUCT_LOCK_REJECTED",
-      message: `Product Details accepts only product_id ${FIRST_CONTROLLED_PRODUCT_ID}.`,
+      message: "A product is required.",
       missing: ["productId"],
     };
   }
@@ -807,6 +811,7 @@ async function collectAuthoritativeProductDetailsContext(deps = {}) {
     preflight?.entry_status != null ? String(preflight.entry_status) : null;
   const workflowPortalRefEarly = preflight?.portal_product_ref ?? null;
   const preflightRecoverySlice = {
+    productId,
     preflightObtained,
     preflight: preflightObtained ? preflight : null,
     activeRunCount: preflightObtained ? activeRunCountEarly : 0,
@@ -928,7 +933,7 @@ async function collectAuthoritativeProductDetailsContext(deps = {}) {
     try {
       const dup = await deps.searchDuplicates({
         page: deps.page,
-        searchTerm: EXPECTED_PORTAL_PRODUCT_NAME,
+        searchTerm: portalNameFor(productId, content),
       });
       duplicateSearch = dup?.searchResponse || null;
     } catch (error) {
@@ -979,8 +984,20 @@ async function collectAuthoritativeProductDetailsContext(deps = {}) {
   }
 
   const approvedPresent = content?.evidence?.approved_product_copy_present === true;
-  const approvedFileName =
-    content?.evidence?.original_file_name || EXPECTED_APPROVED_COPY_NAME;
+  const resolvedTarget = entryTargetFor(productId, content);
+  if (!resolvedTarget.ok && content) {
+    return {
+      ok: false,
+      code: resolvedTarget.code,
+      message: resolvedTarget.message,
+      missing: ["entry_target"],
+      ...preflightRecoverySlice,
+      entryStatus,
+      workflowPortalRef: workflowPortalRefEarly,
+    };
+  }
+  const targetCopyName = resolvedTarget.target?.approvedCopyName || "";
+  const approvedFileName = content?.evidence?.original_file_name || targetCopyName;
   let approvedResolved = false;
   let approvedResolution = null;
   // Metadata alone is never enough. Resolver must be present and succeed.
@@ -993,7 +1010,7 @@ async function collectAuthoritativeProductDetailsContext(deps = {}) {
       approvedResolution = await deps.resolveApprovedCopy({
         productId,
         fileName: approvedFileName,
-        expectedFileName: EXPECTED_APPROVED_COPY_NAME,
+        expectedFileName: targetCopyName,
         evidence: content?.evidence || null,
       });
     } catch (error) {
@@ -1023,6 +1040,7 @@ async function collectAuthoritativeProductDetailsContext(deps = {}) {
       ok: false,
       code: "AUTHORITATIVE_EVIDENCE_MISSING",
       message: `Authoritative evidence incomplete: ${missing.join(", ")}.`,
+      productId,
       missing,
       preflightObtained,
       preflight,
@@ -1092,7 +1110,7 @@ function buildTrustedExecutorInput(
   { userConfirmed = false, resume = false, duplicateAssessment = null } = {},
 ) {
   const duplicateOutcome =
-    duplicateAssessment?.outcome || evaluateDuplicateGuard(authority.duplicateSearch).outcome;
+    duplicateAssessment?.outcome || evaluateDuplicateGuard(authority.duplicateSearch, authorityPortalName(authority)).outcome;
   const resumePlan = planResumeAction({
     entryStatus: authority.entryStatus,
     activeRunCount: authority.activeRunCount,
@@ -1100,9 +1118,10 @@ function buildTrustedExecutorInput(
     workflowPortalRef: authority.workflowPortalRef,
     duplicateOutcome,
     duplicateSearch: authority.duplicateSearch,
+    content: authority.content,
   });
   return {
-    productId: FIRST_CONTROLLED_PRODUCT_ID,
+    productId: authority.productId,
     content: authority.content,
     contentHash: authority.contentHash,
     finalContentHash: authority.contentHash,
@@ -1175,8 +1194,8 @@ async function runTrustedProductDetailsPreview(deps = {}) {
             missing: authority.missing || [],
             authority,
             preview: {
-              productId: FIRST_CONTROLLED_PRODUCT_ID,
-              productName: EXPECTED_PORTAL_PRODUCT_NAME,
+              productId: Number(authority.productId ?? deps.productId),
+              productName: authorityPortalName(authority),
               startEnabled: false,
               blockers: [authority.code, ...(authority.missing || [])],
               governanceBlockers: [],
@@ -1190,7 +1209,7 @@ async function runTrustedProductDetailsPreview(deps = {}) {
       );
     }
 
-    const duplicateAssessment = evaluateDuplicateGuard(authority.duplicateSearch);
+    const duplicateAssessment = evaluateDuplicateGuard(authority.duplicateSearch, authorityPortalName(authority));
     const executorInput = buildTrustedExecutorInput(authority, {
       userConfirmed: false,
       duplicateAssessment,
@@ -1218,8 +1237,8 @@ async function runTrustedProductDetailsPreview(deps = {}) {
         ordinaryResumeBlockCode:
           "AMBIGUOUS_SAVE_EXACT_ONE_REQUIRES_IDENTITY_RECOVERY",
         preview: {
-          productId: FIRST_CONTROLLED_PRODUCT_ID,
-          productName: EXPECTED_PORTAL_PRODUCT_NAME,
+          productId: Number(authority.productId ?? deps.productId),
+          productName: authorityPortalName(authority),
           operation: "Recover Saved Portal Identity",
           contentHash: authority.contentHash || null,
           workflowRowVersion: authority.workflowRowVersion || null,
@@ -1242,8 +1261,8 @@ async function runTrustedProductDetailsPreview(deps = {}) {
         message: resumePlan?.message || `entry_status ${entryUpper || "unknown"} is not resumable.`,
         resumePlan,
         preview: {
-          productId: FIRST_CONTROLLED_PRODUCT_ID,
-          productName: EXPECTED_PORTAL_PRODUCT_NAME,
+          productId: Number(authority.productId ?? deps.productId),
+          productName: authorityPortalName(authority),
           startEnabled: false,
           resumeEnabled: false,
           resumeMessage: resumePlan?.message || null,
@@ -1452,7 +1471,7 @@ async function runTrustedProductDetailsResume(deps = {}, command = {}) {
           activeRun: authority.activeRun,
           workflowPortalRef: authority.workflowPortalRef,
           duplicateOutcome: authority.duplicateSearch
-            ? evaluateDuplicateGuard(authority.duplicateSearch).outcome
+            ? evaluateDuplicateGuard(authority.duplicateSearch, authorityPortalName(authority)).outcome
             : null,
         }),
         authorityCode: authority.code,
@@ -1602,7 +1621,7 @@ function duplicateCoverageComplete(duplicateSearch) {
  * Both paths require DUPLICATE_OUTCOME.NONE with proven coverage.
  */
 function assessFreshDuplicateNone(authority) {
-  const duplicate = evaluateDuplicateGuard(authority.duplicateSearch);
+  const duplicate = evaluateDuplicateGuard(authority.duplicateSearch, authorityPortalName(authority));
   const coverageComplete = duplicateCoverageComplete(authority.duplicateSearch);
   if (duplicate.ok !== true || duplicate.outcome !== DUPLICATE_OUTCOME.NONE) {
     return {
@@ -1635,7 +1654,7 @@ function assessFreshDuplicateNone(authority) {
  * Fresh blank-list EXACT_ONE with one valid hid* portal id.
  */
 function assessFreshDuplicateExactOne(authority) {
-  const duplicate = evaluateDuplicateGuard(authority.duplicateSearch);
+  const duplicate = evaluateDuplicateGuard(authority.duplicateSearch, authorityPortalName(authority));
   const coverageComplete = duplicateCoverageComplete(authority.duplicateSearch);
   if (duplicate.outcome !== DUPLICATE_OUTCOME.EXACT_ONE) {
     return {
@@ -1722,7 +1741,7 @@ async function runTrustedAmbiguousSaveReconcile(deps = {}, command = {}) {
 
     const portal = await assertPortalProjectionVerified(
       deps.callRpc,
-      FIRST_CONTROLLED_PRODUCT_ID,
+      authority.productId,
     );
     if (!portal.ok) {
       return { ok: false, code: portal.code, message: portal.message, ...blockedShape };
@@ -1813,7 +1832,7 @@ async function runTrustedPortalProjectionRebase(deps = {}, command = {}) {
 
     const portal = await assertPortalProjectionVerified(
       deps.callRpc,
-      FIRST_CONTROLLED_PRODUCT_ID,
+      authority.productId,
     );
     if (!portal.ok) {
       return {
@@ -2022,7 +2041,9 @@ function proveGovernedApprovedCopyV01(authority) {
   return (
     authority?.approvedResolved === true &&
     Boolean(authority?.approvedLocalPath) &&
-    String(authority?.approvedFileName || "") === EXPECTED_APPROVED_COPY_NAME
+    String(authority?.approvedFileName || "") ===
+      requireEntryTarget(authority?.productId, authority?.content)
+        .approvedCopyName
   );
 }
 
@@ -2086,7 +2107,7 @@ function assessTrustedShelfmonthRereadUnavailable({
     String(run.last_save_outcome || "").toUpperCase() === "AMBIGUOUS" &&
     proveTrustedAmbiguousSaveAttachmentEvidence(run);
   const ok =
-    Number(authority?.productId) === FIRST_CONTROLLED_PRODUCT_ID &&
+    isProductId(authority?.productId) &&
     expectedShelfmonth === "RegularAsPerClause" &&
     idProven &&
     reread?.shelfmonth == null &&
@@ -2309,11 +2330,11 @@ async function runTrustedAmbiguousSaveExactOneRecovery(deps = {}, command = {}) 
       };
     }
 
-    if (Number(authority.productId) !== FIRST_CONTROLLED_PRODUCT_ID) {
+    if (!isProductId(authority.productId)) {
       return {
         ok: false,
         code: "PRODUCT_LOCK_REJECTED",
-        message: `Identity recovery accepts only product_id ${FIRST_CONTROLLED_PRODUCT_ID}.`,
+        message: "A product is required.",
         ...blockedShape,
       };
     }
@@ -2330,7 +2351,7 @@ async function runTrustedAmbiguousSaveExactOneRecovery(deps = {}, command = {}) 
 
     const portal = await assertPortalProjectionVerified(
       deps.callRpc,
-      FIRST_CONTROLLED_PRODUCT_ID,
+      authority.productId,
     );
     if (!portal.ok) {
       return { ok: false, code: portal.code, message: portal.message, ...blockedShape };
@@ -2477,11 +2498,11 @@ async function runTrustedAmbiguousSaveExactOneRecovery(deps = {}, command = {}) 
         ...blockedShape,
       };
     }
-    if (String(reread1.name || "").trim() !== EXPECTED_PORTAL_PRODUCT_NAME) {
+    if (String(reread1.name || "").trim() !== preflight.fillPlan.expectedPortalProductName) {
       return {
         ok: false,
         code: "RECOVERY_REREAD_NAME_MISMATCH",
-        message: "Reread product name is not exact Karpooradi Thailam.",
+        message: `Reread product name is not exact ${preflight.fillPlan.expectedPortalProductName}.`,
         candidateId,
         loadedName: reread1.name || null,
         runId,
@@ -2490,7 +2511,7 @@ async function runTrustedAmbiguousSaveExactOneRecovery(deps = {}, command = {}) 
     }
 
     const expectedCompare = {
-      name: EXPECTED_PORTAL_PRODUCT_NAME,
+      name: preflight.fillPlan.expectedPortalProductName,
       type: preflight.fillPlan.fields.find((f) => f.key === "type")?.expected,
       categoryId: preflight.fillPlan.fields.find((f) => f.key === "categoryId")?.expected,
       subTypeId: preflight.fillPlan.fields.find((f) => f.key === "subTypeId")?.expected,
@@ -2519,7 +2540,7 @@ async function runTrustedAmbiguousSaveExactOneRecovery(deps = {}, command = {}) 
       drugsValue: preflight.fillPlan.fields.find((f) => f.key === "drugsValue")?.expected,
       remarks: preflight.fillPlan.fields.find((f) => f.key === "remarks")?.expected,
       shelfmonth: preflight.fillPlan.fields.find((f) => f.key === "shelfmonth")?.expected,
-      attachmentFileName: EXPECTED_APPROVED_COPY_NAME,
+      attachmentFileName: preflight.fillPlan.expectedApprovedCopyName,
     };
 
     // Recovery-only: attachment reread-unavailable MATCH is allowed only after

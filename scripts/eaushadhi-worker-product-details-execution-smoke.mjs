@@ -81,6 +81,7 @@ const {
 } = require(join(root, "electron/eaushadhi-worker/product-details-live-adapters.js"));
 const { CHANNELS } = require(join(root, "electron/eaushadhi-worker/ipc.js"));
 
+
 let failed = 0;
 function assert(cond, msg) {
   if (!cond) {
@@ -1331,7 +1332,7 @@ const lockedOut = assessProductDetailsPreflight({
   contentHash: "x",
   duplicateSearch: noneDuplicate,
 });
-assert(lockedOut.code === "PRODUCT_LOCK_REJECTED", "non-262 product rejected");
+assert(lockedOut.ok !== true, "another product without its own approved data does not pass preflight");
 
 const previewBlocked = assessProductDetailsPreflight({
   productId: 262,
@@ -1696,6 +1697,7 @@ let saveCalls = 0;
 let markFailedCalls = 0;
 let markPortalVerifiedArgs = null;
 let runBeginCalls = 0;
+let sentStartContext = null;
 
 const successInput = {
   productId: 262,
@@ -1746,7 +1748,8 @@ assert(
 }
 
 const success = await executeProductDetails(successInput, {
-  runBegin: async () => {
+  runBegin: async (args) => {
+      sentStartContext = args?.startContext;
     runBeginCalls += 1;
     return { run_id: "run-smoke-1", workflow_row_version: 7 };
   },
@@ -1793,6 +1796,11 @@ assert(success.compositionExecuted === false, "Composition never executed");
 assert(success.submitProductExecuted === false, "submitProduct never executed");
 assert(success.inventedFailureRpcCalled === false, "no invented failure RPC on success");
 assert(runBeginCalls === 1, "run_begin called once via mock");
+assert(
+  sentStartContext?.save_authorization?.confirmed === true &&
+    sentStartContext.save_authorization.typed_confirmation === "SAVE PRODUCT 262",
+  "the confirm button sends the save confirmation the server asks for",
+);
 assert(saveCalls === 1, "SaveData invoked exactly once");
 assert(
   markPortalVerifiedArgs?.expectedWorkflowRowVersion === 8,
@@ -1880,8 +1888,8 @@ assert(
     "utf8",
   );
   assert(
-    liveAdaptersSrc.includes("EXPECTED_APPROVED_COPY_NAME") &&
-      liveAdaptersSrc.includes("proof.name !== EXPECTED_APPROVED_COPY_NAME"),
+    liveAdaptersSrc.includes("requireEntryTarget(") &&
+      liveAdaptersSrc.includes("proof.name !== approvedCopyName"),
     "exact attachment proof remains strict equality",
   );
   assert(
@@ -1896,7 +1904,7 @@ assert(
     liveAdaptersSrc.includes("prepareApprovedCopyFilePayload") &&
       liveAdaptersSrc.includes("fs.readFileSync") &&
       liveAdaptersSrc.includes('mimeType: APPROVED_COPY_MIME_TYPE') &&
-      liveAdaptersSrc.includes("name: EXPECTED_APPROVED_COPY_NAME"),
+      liveAdaptersSrc.includes("name: approvedCopyName"),
     "approved copy uses FilePayload name+mimeType+buffer from trusted Node",
   );
   assert(
@@ -1964,7 +1972,7 @@ assert(
   const adapters = buildProductDetailsLiveAdapters({
     page,
     callRpc: async () => ({}),
-    authority: { approvedLocalPath: goodPath },
+    authority: { productId: 262, approvedLocalPath: goodPath },
     log: () => {},
   });
   const fillOk = await adapters.fillForm({
@@ -2015,7 +2023,7 @@ assert(
   const adaptersSetFail = buildProductDetailsLiveAdapters({
     page: pageSetFail,
     callRpc: async () => ({}),
-    authority: { approvedLocalPath: goodPath },
+    authority: { productId: 262, approvedLocalPath: goodPath },
     log: () => {},
   });
   let setFailCode = null;
@@ -2198,7 +2206,7 @@ assert(
     "FilePayload implementation unchanged",
   );
   assert(
-    liveAdaptersSrcUnchanged.includes("proof.name !== EXPECTED_APPROVED_COPY_NAME"),
+    liveAdaptersSrcUnchanged.includes("proof.name !== approvedCopyName"),
     "attachment strict proof unchanged",
   );
   const executorSrc = readFileSync(
@@ -4549,14 +4557,14 @@ const concurrentFirstResult = await concurrentFirst;
 assert(concurrentFirstResult === "a", "save mutex first caller runs");
 assert(concurrentSecond?.code === "SAVE_MUTEX_BUSY", "save mutex blocks concurrent execution");
 
-// --- Phase B live arm (product 262 only) focused coverage ---
+// --- Phase B live arm (pilot list) focused coverage ---
 {
   assert(
-    JSON.stringify(PRODUCT_DETAILS_LIVE_ARM.productIds) === JSON.stringify([262]),
-    "productIds exactly [262]",
+    PRODUCT_DETAILS_LIVE_ARM.productIds === undefined,
+    "the arm has no built-in product list",
   );
   assert(FIRST_CONTROLLED_PRODUCT_ID === 262, "FIRST_CONTROLLED_PRODUCT_ID remains 262");
-  assert(isProductDetailsLiveArmedFor(999) === false, "non-262 never armed");
+  assert(isProductDetailsLiveArmedFor(999) === true && isProductDetailsLiveArmedFor(0) === false, "a second product is armed too; the server decides readiness");
   assert(isProductDetailsLiveArmedFor(262) === true, "262 is armed when enabled=true");
 
   let adapterBuildOk = false;
@@ -4564,6 +4572,7 @@ assert(concurrentSecond?.code === "SAVE_MUTEX_BUSY", "save mutex blocks concurre
   try {
     const adapters = buildProductDetailsLiveAdapters({
       page: { evaluate: async () => null, $: async () => null },
+      authority: { productId: 262 },
       callRpc: async () => {
         throw new Error("adapter construction must not call portal/RPC");
       },
@@ -4602,6 +4611,7 @@ assert(concurrentSecond?.code === "SAVE_MUTEX_BUSY", "save mutex blocks concurre
         }),
         $: async () => null,
       },
+      authority: { productId: 262 },
       callRpc: async () => {
         throw new Error("structured reread failure must not call RPC");
       },
@@ -5425,7 +5435,7 @@ assert(concurrentSecond?.code === "SAVE_MUTEX_BUSY", "save mutex blocks concurre
     "recovery modal has explicit recovery title and primary action",
   );
   for (const requiredCopy of [
-    "Karpooradi Thailam</strong> already exists in e-Aushadhi.",
+    "${escapeHtml(selectedEntryProductName())}</strong> already exists in e-Aushadhi.",
     "No Save will occur.",
     "The existing portal record will be reread and adopted only if all governed Product Details fields match exactly.",
     "No Composition or final Submit will occur.",
