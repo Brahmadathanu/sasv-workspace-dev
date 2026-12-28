@@ -1229,9 +1229,6 @@ function createEaushadhiWorker({
   async function executeQcPrepRun(rawProductId, rawAccessToken, rawCommand = {}) {
     const id = validateProductId(rawProductId);
     const accessToken = validateAccessToken(rawAccessToken);
-    if (id !== PD_PRODUCT_ID) {
-      throw workerError(ERROR_KINDS.PRODUCT_NOT_ALLOWED, "QC filling is only for product 262.");
-    }
     const action = String(rawCommand?.action || "");
     const command = {
       productId: id,

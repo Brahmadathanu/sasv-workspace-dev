@@ -238,9 +238,6 @@ export async function readQcFillPreflight(productId, accessToken, draft) {
 
 export async function executeQcPrepRun(productId, accessToken, command) {
   if (!workerApiAvailable()) return unsupported();
-  if (Number(productId) === 262 && ["arm", "dryRun", "nativeSaveConfirm"].includes(command?.action)) {
-    return { ok: false, message: "Already saved and confirmed on the portal." };
-  }
   if (typeof window.eaushadhiWorkerAPI.executeQcPrepRun !== "function") return unsupported();
   return window.eaushadhiWorkerAPI.executeQcPrepRun(productId, accessToken, command);
 }

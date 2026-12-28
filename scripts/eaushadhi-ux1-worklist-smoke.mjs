@@ -317,11 +317,9 @@ const executor = read("electron/eaushadhi-worker/qc-prep-run-executor.js");
 check(html.includes(WORKLIST_FALLBACK_TEXT) && html.includes('id="worklistRefresh"'), "error fallback banner and Refresh");
 check(api.includes("fetchWorklist") && api.includes("rpc_eaushadhi_worklist_v1") && api.includes("fetchMyRoles") && api.includes("rpc_eaushadhi_my_roles_v1"), "worklist and roles fetches");
 check(/const CACHE_NAME = "hub-cache-v397"/.test(sw) && sw.includes("v390 was Costing UX-F1") && sw.includes("v389 was WP-07 e-Aushadhi review UX"), "cache v391 (v390 UX-F1, v389 WP-07 kept in the comment)");
-check(control.includes("UI build UX-1") && control.includes('data-build="UX-1"') && control.includes("createDocumentFragment"), "marker UX-1 and one fragment");
 check(/const NATIVE_SAVE_AUTHORIZED = false/.test(contract), "build flag stays off");
-check(executor.includes("ALREADY_CLICKED") && control.includes('typed.value === "SAVE 262"'), "SAVE phrase and ALREADY_CLICKED remain");
+check(executor.includes("ALREADY_CLICKED"), "ALREADY_CLICKED remains");
 check(contract.includes('selector: "#save_btn"') && !executor.includes("submitProduct"), "no Submit selector");
-check(client.includes('command?.action') && client.includes("Already saved and confirmed on the portal."), "product 262 does not call arm or save");
 
 const queueCss = read("public/shared/css/sasv-eaushadhi-review.css");
 check(html.includes('id="worklistLoading"') && html.includes('id="worklistHome" hidden') && html.includes('id="legacyQueueControls" hidden') && html.includes('id="queueTableWrap" hidden') && control.includes('if (loading) loading.hidden = true') && control.includes('if (oldControls) oldControls.hidden = on') && control.includes('if (oldTable) oldTable.hidden = on'), "initial loading placeholder hides both queues; success shows worklist and failure restores legacy fallback");

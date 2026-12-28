@@ -1,7 +1,7 @@
 /* eslint-env node */
 
 /**
- * Product 262 Add QC Register contract, taken from the read-only capture
+ * Add QC Register contract (first captured on Product 262), taken from the read-only capture
  * 2d2840d0-e708-4000-9096-18d8ccf7e4d3 (page /admin/addQCRegister,
  * script /db_static/eaushadhi/addQCRegister-3a4e291e06dee01cb500b8f9385a1a2f.js,
  * sha256 74654be39595d5ac66880952a0bd48fb0969810e6bc87b9d8518d6cf8cc9a1f9).
@@ -45,10 +45,6 @@ const QC_PORTAL_CONTRACT = Object.freeze({
   ]),
 });
 
-const QC_PORTAL_PRODUCT_LABEL = Object.freeze({
-  262: "KARPOORADI THAILAM",
-});
-
 const QC_NATIVE_SAVE_CONTROL = Object.freeze({
   page: "/admin/addQCRegister",
   selector: "#save_btn",
@@ -85,7 +81,6 @@ const QC_FILL_KEYS = Object.freeze([
 
 module.exports = {
   QC_PORTAL_CONTRACT,
-  QC_PORTAL_PRODUCT_LABEL,
   QC_NATIVE_SAVE_CONTROL,
   NATIVE_SAVE_AUTHORIZED,
   NATIVE_SAVE_BUILD_TAG,

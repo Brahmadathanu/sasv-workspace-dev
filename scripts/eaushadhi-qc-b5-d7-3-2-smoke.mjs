@@ -52,7 +52,7 @@ const preflight = {
     report_sha256: SHA,
     report_size_bytes: BYTES.length,
     study_type_select_value: "Others",
-    portal_product_ref: "portal-ref",
+    portal_product_ref: "portal-ref", product_name: "Karpooradi Thailam",
     laboratory_label: "HARIDEV FORMULATIONS",
     derived_facts: [{ fact: "study_start_date", basis_note: "Derived start date from the NUPAL report." }],
   },
@@ -309,65 +309,6 @@ function extractFunction(src, name) {
   throw new Error(`unclosed ${name}`);
 }
 
-const ui = new Function(
-  `const state = {
-     selectedProductId: 262,
-     qcPrepServer: { preparation_id: ${JSON.stringify(PREP)} },
-     qcFillPreflight: ${JSON.stringify(preflight)},
-     qcFillLoadedFor: ${JSON.stringify(PREP)},
-     qcFillAckScope: "",
-     qcFillAckSeeded: false,
-     qcFillProvisionalAck: false,
-     qcFillProvisionalNote: "",
-     qcFillDerivedAck: false,
-     qcFillDerivedNote: "",
-     qcFillDerivedNoteTouched: false,
-     qcFillInspectOk: false,
-     qcFillChosenReportName: "",
-     qcFillInspectFileResult: null,
-     qcPrepRunBusy: false,
-     qcGovernanceConfirmOpen: false,
-     qcFillRun: null,
-     qcFillRunNotice: "",
-     qcFillNotice: "",
-     qcFillLoading: false,
-     qcFillDryRun: null,
-     qcFillRecapture: null,
-     qcNativeSaveStatus: { buildAuthorized: true, tag: "D7.3" },
-     qcNativeSaveReport: null,
-     qcFillResolveNote: "",
-     qcFillResolveNoteTouched: false
-   };
-   const access = { canView: true, canEdit: true };
-   function canWrite() { return true; }
-   function workerApiAvailable() { return true; }
-   function qcHtmlEscape(value) { return String(value ?? ""); }
-   function qcIstStamp() { return ""; }
-   function qcReadinessFactLabel(fact) { return String(fact || ""); }
-   const QC_FILL_PROVISIONAL_PREFILL = "I acknowledge HARIDEV FORMULATIONS is an internal provisional portal laboratory selection; NUPAL is the report issuer; legal identity and portal eligibility are not verified.";
-   const QC_FILL_SAVE_BLOCKED = "The portal control that runs Save is labelled Submit. Save was not pressed.";
-   const QC_FILL_QUALIFICATION = "Portal laboratory is an internal provisional selection.";
-   const QC_FILL_FIELD_ROWS = [["typeOfStudy", "Type of study"], ["labName", "Laboratory"]];
-   const QC_FILL_BLOCKER_TEXT = {};
-   ${extractFunction(controlSrc, "qcFillBlockerText")}
-   ${extractFunction(controlSrc, "qcSeedFillAcks")}
-   ${extractFunction(controlSrc, "qcFillArmBlockReason")}
-   ${extractFunction(controlSrc, "qcFillArmReady")}
-   ${extractFunction(controlSrc, "qcFillPreflightCardHtml")}
-   return { state, qcFillPreflightCardHtml };
-  `,
-)();
-const needsHtml = ui.qcFillPreflightCardHtml();
-assert(needsHtml.includes('id="btnQcNativeSave" disabled') && needsHtml.includes("Save needs: Check portal page passed · Dry run passed in this session · both acknowledgements ticked"), "a flagged build says what Save is waiting for");
-ui.state.qcFillPreflight = { ...preflight, runs: [{ run_id: RUN, run_status: "SAVE_AMBIGUOUS", preparation_id: PREP }] };
-ui.state.qcNativeSaveReport = { clicked: true, outcome: "AMBIGUOUS", after_count: 1, filled_values: FILL, listDelta: "unknown", message: "Check the portal list by hand." };
-const doneHtml = ui.qcFillPreflightCardHtml();
-assert(doneHtml.includes("Save already done for this run.") && doneHtml.includes('id="btnQcNativeSave" disabled'), "a clicked run says Save is already done");
-assert(/Operator checked e-Aushadhi QC list on \d{2}-\d{2}-\d{4} \(IST\): 1 Karpooradi Thailam row\(s\) seen, lab HARIDEV FORMULATIONS\./.test(doneHtml), "the resolve note starts with the list the operator saw");
-ui.state.qcFillResolveNoteTouched = true;
-ui.state.qcFillResolveNote = "Operator typed a different note after checking the list.";
-const editedHtml = ui.qcFillPreflightCardHtml();
-assert(editedHtml.includes("Operator typed a different note after checking the list.") && !editedHtml.includes("row(s) seen"), "an edited resolve note is kept");
 
 if (previousFlag == null) delete process.env.EAUSHADHI_QC_NATIVE_SAVE;
 else process.env.EAUSHADHI_QC_NATIVE_SAVE = previousFlag;

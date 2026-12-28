@@ -4,11 +4,9 @@ const { createHash, randomBytes } = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const { ERROR_KINDS, workerError } = require("./errors");
-const { FIRST_CONTROLLED_PRODUCT_ID, isFirstControlledProduct } = require("./product-lock");
 const {
   QC_FILL_KEYS,
   QC_PORTAL_CONTRACT,
-  QC_PORTAL_PRODUCT_LABEL,
   NATIVE_SAVE_AUTHORIZED,
   NATIVE_SAVE_BUILD_TAG,
   nativeSaveBuildAuthorized,
@@ -48,6 +46,10 @@ function noteAccepted(value) {
   return text.length >= 10 && text.length <= 2000 ? text : "";
 }
 
+function productOf(input, preflight) {
+  return { productId: Number(input?.productId) || 0, productName: String(preflight?.context?.product_name || "") };
+}
+
 function normalizeQcProductLabel(value) {
   return String(value ?? "")
     .toUpperCase()
@@ -56,18 +58,20 @@ function normalizeQcProductLabel(value) {
     .trim();
 }
 
-function assessPageIdentity(measured, portalProductRef) {
+function assessPageIdentity(measured, portalProductRef, product = {}) {
   const selected = measured?.productSelected
     ? String(measured.productSelected.value ?? "")
     : String(measured?.productId?.value || "");
   const selectedText = String(measured?.productSelected?.text ?? "");
   const options = Array.isArray(measured?.productOptions) ? measured.productOptions : [];
-  const expectedLabel = QC_PORTAL_PRODUCT_LABEL[262];
+  // the product the run is for: its server id and its one canonical name, never anything the page or the screen says
+  const expectedLabel = normalizeQcProductLabel(product.productName);
   const matchingLabels = options.filter((option) => normalizeQcProductLabel(option?.text) === expectedLabel);
   const action = String(measured?.actiontype?.value || "");
   const hidden = String(measured?.hiddenId?.value || "");
   const routeOk = measured?.origin === QC_PORTAL_CONTRACT.origin && measured?.route === QC_PORTAL_CONTRACT.route;
-  const productOk = selected !== ""
+  const productOk = expectedLabel !== ""
+    && selected !== ""
     && selected !== "-1"
     && normalizeQcProductLabel(selectedText) === expectedLabel
     && matchingLabels.length === 1;
@@ -108,8 +112,8 @@ function assessPageIdentity(measured, portalProductRef) {
     evidence: {
       actualRoute: QC_PORTAL_CONTRACT.route,
       expectedRoute: QC_PORTAL_CONTRACT.route,
-      actualProductId: String(FIRST_CONTROLLED_PRODUCT_ID),
-      expectedProductId: String(FIRST_CONTROLLED_PRODUCT_ID),
+      actualProductId: String(product.productId || ""),
+      expectedProductId: String(product.productId || ""),
       actualPortalProductRef: selected,
       expectedPortalProductRef: expectedRef,
       productDetailsRef: expectedRef,
@@ -334,7 +338,8 @@ function nativeSaveDisabled(reasons) {
   return error;
 }
 
-function describeListDelta(before, after, filled) {
+function describeListDelta(before, after, filled, product = {}) {
+  const expectedLabel = normalizeQcProductLabel(product.productName);
   const beforeRows = Array.isArray(before?.rows) ? before.rows : null;
   const afterRows = Array.isArray(after?.rows) ? after.rows : null;
   const beforeCount = beforeRows ? beforeRows.length : null;
@@ -353,7 +358,7 @@ function describeListDelta(before, after, filled) {
     if (!present.length) return true;
     return present.some((value) => {
       const text = String(value).trim();
-      return text === String(FIRST_CONTROLLED_PRODUCT_ID) || normalizeQcProductLabel(text) === QC_PORTAL_PRODUCT_LABEL[262];
+      return text === String(product.productId || "") || (expectedLabel !== "" && normalizeQcProductLabel(text) === expectedLabel);
     });
   };
   const beforeNorm = beforeRows.map((row) => normalizeQcListRow(row)).filter(Boolean);
@@ -425,8 +430,8 @@ function createQcPrepRunExecutor({ live, contract = QC_PORTAL_CONTRACT, dryRunDi
   }
 
   function requireProduct(productId) {
-    if (!isFirstControlledProduct(productId)) {
-      throw workerError(ERROR_KINDS.PRODUCT_NOT_ALLOWED, "QC filling is only for product 262.");
+    if (!Number.isInteger(Number(productId)) || Number(productId) <= 0) {
+      throw workerError(ERROR_KINDS.PRODUCT_NOT_ALLOWED, "Choose a product first.");
     }
   }
 
@@ -479,7 +484,7 @@ function createQcPrepRunExecutor({ live, contract = QC_PORTAL_CONTRACT, dryRunDi
         }
         const portalRef = preflight.context?.portal_product_ref;
         const measured = await live.pageIdentity();
-        const identity = assessPageIdentity(measured, portalRef);
+        const identity = assessPageIdentity(measured, portalRef, productOf(input, preflight));
         if (!identity.ok) {
           throw workerError(ERROR_KINDS.CONTRACT_INCOMPLETE, `${withIdentityDetail("The portal page is not Add QC Register for product 262.", identity)} Nothing was armed.`);
         }
@@ -518,6 +523,7 @@ function createQcPrepRunExecutor({ live, contract = QC_PORTAL_CONTRACT, dryRunDi
           fillFields: armed.fill_fields,
           qualification: armed.qualification,
           portalProductRef: portalRef,
+          product: productOf(input, preflight),
           studyTypeSelectValue: preflight.context?.study_type_select_value || "",
           reportContext: {
             report_sha256: preflight.context?.report_sha256,
@@ -757,7 +763,7 @@ function createQcPrepRunExecutor({ live, contract = QC_PORTAL_CONTRACT, dryRunDi
           callRpc: input.callRpc,
         });
         const measured = await live.pageIdentity();
-        const identity = assessPageIdentity(measured, preflight.context?.portal_product_ref);
+        const identity = assessPageIdentity(measured, preflight.context?.portal_product_ref, productOf(input, preflight));
         const list = await live.readList();
         const facts = typeof live.readPortalFacts === "function"
           ? await live.readPortalFacts()
@@ -781,7 +787,7 @@ function createQcPrepRunExecutor({ live, contract = QC_PORTAL_CONTRACT, dryRunDi
           scriptText: captured?.scriptText || "",
         });
         const message = [
-          identity.ok ? "The portal page is Add QC Register for product 262." : withIdentityDetail("The portal page is not Add QC Register for product 262.", identity),
+          identity.ok ? "The portal page is Add QC Register for this product." : withIdentityDetail("The portal page is not Add QC Register for product 262.", identity),
           list.coverageComplete === true ? "The QC list coverage is complete." : "The QC list coverage is not proven.",
           labMatch ? "The frozen laboratory name is an option value." : "The frozen laboratory name is not an option value on this page.",
           studyMatch ? "The study-type option value matches the server." : "The study-type option value does not match the server.",
@@ -938,7 +944,7 @@ function createQcPrepRunExecutor({ live, contract = QC_PORTAL_CONTRACT, dryRunDi
         }
         const portalRef = preflight.context?.portal_product_ref;
         const measured = await live.pageIdentity();
-        const identity = assessPageIdentity(measured, portalRef);
+        const identity = assessPageIdentity(measured, portalRef, productOf(input, preflight));
         if (!identity.ok) {
           return refused(["PAGE_IDENTITY_INVALID"], withIdentityDetail("The portal page is not Add QC Register for product 262.", identity));
         }
@@ -983,7 +989,7 @@ function createQcPrepRunExecutor({ live, contract = QC_PORTAL_CONTRACT, dryRunDi
           report_filename: preflight.context?.report_filename,
         };
         const reasons = [];
-        const again = assessPageIdentity(await live.pageIdentity(), portalRef);
+        const again = assessPageIdentity(await live.pageIdentity(), portalRef, productOf(input, preflight));
         if (!again.ok) reasons.push("PAGE_IDENTITY_INVALID");
         let filled = null;
         if (again.ok) {
@@ -1104,6 +1110,7 @@ function createQcPrepRunExecutor({ live, contract = QC_PORTAL_CONTRACT, dryRunDi
           fillFields: armed.fill_fields,
           qualification: armed.qualification,
           portalProductRef: portalRef,
+          product: productOf(input, preflight),
           studyTypeSelectValue: preflight.context?.study_type_select_value || "",
           reportContext,
           filledValues: null,
@@ -1220,7 +1227,7 @@ function createQcPrepRunExecutor({ live, contract = QC_PORTAL_CONTRACT, dryRunDi
               if (active) reasons.push("ACTIVE_RUN");
               else {
                 const portalRef = preflight.context?.portal_product_ref;
-                const identity = assessPageIdentity(measured, portalRef);
+                const identity = assessPageIdentity(measured, portalRef, productOf(input, preflight));
                 if (!identity.ok) reasons.push("PAGE_IDENTITY_INVALID");
                 else {
                   const beforeArm = await live.readList();
@@ -1260,13 +1267,14 @@ function createQcPrepRunExecutor({ live, contract = QC_PORTAL_CONTRACT, dryRunDi
           preparationId: input.preparationId,
           fillFields,
           portalProductRef: portalRef,
+          product: productOf(input, preflight),
           clickState: "not-clicked",
           observed: false,
           recorded: false,
           token: null,
           runStatus: "SAVE_ARMED",
         };
-        const again = assessPageIdentity(await live.pageIdentity(), portalRef);
+        const again = assessPageIdentity(await live.pageIdentity(), portalRef, productOf(input, preflight));
         const localReasons = [];
         if (!again.ok) localReasons.push("PAGE_IDENTITY_INVALID");
         let filled = null;
@@ -1422,7 +1430,7 @@ function createQcPrepRunExecutor({ live, contract = QC_PORTAL_CONTRACT, dryRunDi
             break;
           }
         }
-        const delta = describeListDelta(beforeList, afterList, reread.fields);
+        const delta = describeListDelta(beforeList, afterList, reread.fields, session.product);
         observation.listDelta = delta.listDelta;
         session.observed = true;
         session.observation = observation;
@@ -1569,7 +1577,7 @@ function createQcPrepRunExecutor({ live, contract = QC_PORTAL_CONTRACT, dryRunDi
 
   async function pageEvidence() {
     const measured = await live.pageIdentity();
-    const identity = assessPageIdentity(measured, session?.portalProductRef);
+    const identity = assessPageIdentity(measured, session?.portalProductRef, session?.product);
     if (!identity.ok) {
       throw workerError(ERROR_KINDS.CONTRACT_INCOMPLETE, withIdentityDetail("The portal page is not Add QC Register for product 262.", identity));
     }

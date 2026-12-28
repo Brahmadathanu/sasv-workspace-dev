@@ -147,7 +147,7 @@ async function runCase(overrides = {}) {
           readiness: { status: "READY_PROVISIONAL", readiness_tuple: "tuple-1" },
           fill_fields: FILL,
           context: {
-            portal_product_ref: "MTIzNDU2NzgxMjM0NTY3ODEyMzQ1Njc4MTIzNG8atnUB3i77xOliuhhG1VsNyCEv7W0",
+            portal_product_ref: "MTIzNDU2NzgxMjM0NTY3ODEyMzQ1Njc4MTIzNG8atnUB3i77xOliuhhG1VsNyCEv7W0", product_name: "Karpooradi Thailam",
             study_type_select_value: "Others",
             derived_facts: [{ fact: "study_start_date" }],
             report_sha256: REPORT_SHA,

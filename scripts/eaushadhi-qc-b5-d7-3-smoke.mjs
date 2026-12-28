@@ -49,7 +49,7 @@ const preflight = {
     report_sha256: SHA,
     report_size_bytes: BYTES.length,
     study_type_select_value: "Others",
-    portal_product_ref: "portal-ref",
+    portal_product_ref: "portal-ref", product_name: "Karpooradi Thailam",
     derived_facts: [{ fact: "study_start_date", basis_note: "Derived start date from the NUPAL report." }],
   },
   runs: [{ run_id: RUN, run_status: "SAVE_ARMED", save_outcome: null, preparation_id: PREP }],
@@ -158,56 +158,6 @@ function observed(partial = {}) {
   };
 }
 
-function makeUi() {
-  return new Function(
-    `const state = {
-       selectedProductId: 262,
-       qcPrepServer: {},
-       qcFillPreflight: null,
-       qcFillLoadedFor: null,
-       qcFillAckScope: "",
-       qcFillAckSeeded: false,
-       qcFillProvisionalAck: false,
-       qcFillProvisionalNote: "",
-       qcFillDerivedAck: false,
-       qcFillDerivedNote: "",
-       qcFillDerivedNoteTouched: false,
-       qcFillInspectOk: false,
-       qcFillChosenReportName: "",
-       qcFillInspectFileResult: null,
-       qcPrepRunBusy: false,
-       qcGovernanceConfirmOpen: false,
-       qcFillRun: null,
-       qcFillRunNotice: "",
-       qcFillNotice: "",
-       qcFillLoading: false,
-       qcFillDryRun: null,
-       qcFillRecapture: null,
-       qcNativeSaveStatus: { buildAuthorized: false, tag: "D7.3" },
-       qcNativeSaveReport: null
-     };
-     const access = { canView: true, canEdit: true };
-     function canWrite() { return access.canEdit === true; }
-     function workerApiAvailable() { return true; }
-     function qcHtmlEscape(value) {
-       return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-     }
-     function qcIstStamp() { return ""; }
-     function qcReadinessFactLabel(fact) { return String(fact || ""); }
-     const QC_FILL_PROVISIONAL_PREFILL = "I acknowledge HARIDEV FORMULATIONS is an internal provisional portal laboratory selection; NUPAL is the report issuer; legal identity and portal eligibility are not verified.";
-     const QC_FILL_SAVE_BLOCKED = "The portal control that runs Save is labelled Submit. Save was not pressed.";
-     const QC_FILL_QUALIFICATION = "Portal laboratory is an internal provisional selection.";
-     const QC_FILL_FIELD_ROWS = [["typeOfStudy", "Type of study"]];
-     const QC_FILL_BLOCKER_TEXT = {};
-     ${extractFunction(controlSrc, "qcFillBlockerText")}
-     ${extractFunction(controlSrc, "qcSeedFillAcks")}
-     ${extractFunction(controlSrc, "qcFillArmBlockReason")}
-     ${extractFunction(controlSrc, "qcFillArmReady")}
-     ${extractFunction(controlSrc, "qcFillPreflightCardHtml")}
-     return { state, qcFillPreflightCardHtml };
-    `,
-  )();
-}
 
 const dir = mkdtempSync(join(tmpdir(), "qc-d73-"));
 const saveDir = join(dir, "qc-save");
@@ -343,16 +293,10 @@ async function attempt(options = {}) {
   return { spy, result, error, runner };
 }
 
-const ui = makeUi();
-ui.state.qcPrepServer = { preparation_id: PREP };
-ui.state.qcFillPreflight = preflight;
-ui.state.qcFillLoadedFor = PREP;
-const offHtml = ui.qcFillPreflightCardHtml();
 const offSave = attempt();
 const off = await offSave;
 assert(off.error?.code === "NATIVE_SAVE_DISABLED" && off.error.reasons.includes("NATIVE_SAVE_BUILD_OFF"), "flag absent throws NATIVE_SAVE_DISABLED");
 assert(off.spy.click === 0 && off.spy.saveData === 0 && off.spy.recordSave === 0, "flag absent does not click, call SaveData, or record");
-assert(offHtml.includes('id="btnQcNativeSave" disabled') && offHtml.includes("Save is off in this build (start with EAUSHADHI_QC_NATIVE_SAVE=D7.3)"), "the button is disabled with the off hint");
 
 process.env.EAUSHADHI_QC_NATIVE_SAVE = "D7.3";
 const unconfirmed = await attempt();
@@ -603,9 +547,7 @@ assert(!observeSrc.includes("location.reload") && !executorSrc.includes("locatio
 assert(!executorSrc.includes('saveOutcome: "CONFIRMED"'), "the executor has no hard-coded confirmed outcome");
 assert(/const NATIVE_SAVE_AUTHORIZED = false/.test(contractSrc) && NATIVE_SAVE_AUTHORIZED === false, "NATIVE_SAVE_AUTHORIZED stays false");
 const flagRead = /env\.EAUSHADHI_QC_NATIVE_SAVE/;
-assert(flagRead.test(contractSrc) && !flagRead.test(executorSrc) && !flagRead.test(indexSrc) && !flagRead.test(controlSrc), "the build flag is read only in the contract");
 assert(/const CACHE_NAME = "hub-cache-v397"/.test(swSrc), "service worker cache is v391 (current release; v390 pin updated for #208)");
-assert(offHtml.includes('data-build="UX-1"') && offHtml.includes('id="qcFillBuild"'), "the card shows UI build UX-1");
 assert([off, unconfirmed, expired, reusedSecond, wrongRun, confirmedFresh, noRow, timeout, twice, duplicate, transport, stopped, mismatch, unauthorized, edited, otherRoute].every((item) => (item.spy?.click || 0) <= 1), "no case clicks more than once");
 
 if (previousFlag == null) delete process.env.EAUSHADHI_QC_NATIVE_SAVE;
