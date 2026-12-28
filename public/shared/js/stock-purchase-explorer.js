@@ -38,6 +38,61 @@ const state = {
   knownTotal: 0,
 };
 
+// ── Sorting and name display ────────────────────────────────────────────────
+// One table per tab drives the panel, the headings, the button label and the RPC arguments.
+const S = (key, label, kind, noun) => ({ key, label, kind, noun: noun || label.toLowerCase() });
+const SORT_NAME = S("name", "Name", "text");
+const SORT_CODE = S("code", "Code", "text");
+const SORT_CLASS = S("classification", "Classification", "text");
+const SORTS = {
+  overview: [SORT_NAME, SORT_CODE, SORT_CLASS, S("stock", "Current stock", "num", "stock"), S("mos", "MOS (months of stock)", "num", "MOS"),
+    S("rate", "Current stock rate", "num", "rate"), S("purchased_qty", "Total purchased", "num", "purchased"), S("purchase_rate", "Avg purchase rate", "num", "purchase rate"),
+    S("consumed", "Total consumed", "num", "consumed"), S("usage_months", "Usage months", "num"), S("last_purchase", "Last purchase date", "date", "purchase")],
+  stock: [SORT_NAME, SORT_CODE, SORT_CLASS, S("stock", "Company-wide stock", "num", "stock"), S("mos", "MOS (months of stock)", "num", "MOS"), S("rate", "Valuation rate", "num", "rate")],
+  purchase: [SORT_NAME, SORT_CODE, SORT_CLASS, S("purchased_qty", "Total purchased", "num", "purchased"), S("purchase_rate", "Avg purchase rate", "num", "purchase rate"),
+    S("last_purchase", "Last purchase date", "date", "purchase"), S("transactions", "Transactions", "num")],
+  consumption: [SORT_NAME, SORT_CODE, SORT_CLASS, S("consumed", "Total consumed", "num", "consumed"), S("rm_pm", "RM/PM issues", "num", "RM/PM issues"),
+    S("consumables", "Consumables out", "num"), S("usage_months", "Usage months", "num"), S("first_month", "First month", "date"), S("last_month", "Last month", "date")],
+  "rm-receiving-stock": [SORT_NAME, SORT_CODE, SORT_CLASS, S("qty", "Qty", "num"), S("rate", "Rate", "num"), S("value", "Stock value", "num")],
+};
+const NAME_MODES = [["name", "Name"], ["name_alias", "Name (Alias)"], ["alias", "Alias"]];
+const NAME_MODE_KEY = "spe.nameMode";
+const DEFAULT_SORT = Object.freeze({ key: "name", dir: "asc" });
+const sortByTab = {};
+let nameMode = readNameMode();
+
+function readNameMode() {
+  try {
+    const v = window.localStorage.getItem(NAME_MODE_KEY);
+    return NAME_MODES.some(([m]) => m === v) ? v : "name";
+  } catch {
+    return "name";
+  }
+}
+function storeNameMode(v) {
+  try { window.localStorage.setItem(NAME_MODE_KEY, v); } catch { /* remembered for this visit only */ }
+}
+function sortFor(tab = state.currentTab) { return sortByTab[tab] || DEFAULT_SORT; }
+function sortSpec(key, tab = state.currentTab) { return (SORTS[tab] || []).find((x) => x.key === key) || SORT_NAME; }
+function isDefaultSort(sort) { return sort.key === "name" && sort.dir === "asc"; }
+function naturalDir(spec) { return spec.kind === "text" ? "asc" : "desc"; }
+function sortArgs(tab = state.currentTab) {
+  const sort = sortFor(tab);
+  return { p_sort: sort.key, p_sort_dir: sort.dir, p_name_mode: nameMode };
+}
+// Direction wording for the field; the natural direction is listed first.
+function dirOptions(spec) {
+  if (spec.kind === "num") return [["desc", "Highest first"], ["asc", "Lowest first"]];
+  if (spec.kind === "date") return [["desc", "Newest first"], ["asc", "Oldest first"]];
+  return [["asc", "A to Z"], ["desc", "Z to A"]];
+}
+function sortShortLabel(sort = sortFor(), tab = state.currentTab) {
+  const spec = sortSpec(sort.key, tab);
+  if (spec.kind === "text") return `${spec.label} ${sort.dir === "desc" ? "Z–A" : "A–Z"}`;
+  const word = spec.kind === "date" ? (sort.dir === "desc" ? "Newest" : "Oldest") : sort.dir === "desc" ? "Highest" : "Lowest";
+  return `${word} ${spec.noun}`;
+}
+
 // DOM references
 const homeBtn = document.getElementById("homeBtn");
 const stockValueChip = document.getElementById("stockValueChip");
@@ -652,6 +707,7 @@ function setActiveTab(name) {
     }
   }
   syncDateRangeAvailability();
+  updateSortViewBtn();
 }
 // ---------- Classification / taxonomy population (cascading selects)
 async function loadClassificationOptions(attempt = 1) {
@@ -935,7 +991,7 @@ function setBackgroundInert(enable, exceptions = []) {
 // Dialog head (EI .prd-dlg): title plus the item the history belongs to.
 function detailHeadHtml(title, invStockItemId) {
   const row = (LAST_ACTIVE_ROWS || []).find((r) => String(r.inv_stock_item_id) === String(invStockItemId));
-  const sub = row ? [row.code, row.name].filter(Boolean).join(" · ") : "";
+  const sub = row ? [row.code, plainName(row)].filter(Boolean).join(" · ") : "";
   return `<header class="spe-dlg-head"><h3 class="spe-modal-title">${escapeHtml(title)}</h3>${sub ? `<p class="spe-modal-sub">${escapeHtml(sub)}</p>` : ""}</header>`;
 }
 
@@ -1168,6 +1224,145 @@ if (searchInput && searchClear) {
   });
 }
 
+// ── "Sort and view" button, panel and headings ──────────────────────────────
+const sortViewBtn = document.getElementById("sortViewBtn");
+const sortViewPanel = document.getElementById("sortViewPanel");
+const sortViewBody = document.getElementById("sortViewBody");
+const sortViewReset = document.getElementById("sortViewReset");
+const sortIcon = (inner) => `<svg class="sasv-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+const SORT_ICONS = {
+  desc: sortIcon('<path d="M7 4v16"/><path d="m3 16 4 4 4-4"/><path d="M14 6h7M14 12h5M14 18h3"/>'),
+  asc: sortIcon('<path d="M7 20V4"/><path d="m3 8 4-4 4 4"/><path d="M14 6h3M14 12h5M14 18h7"/>'),
+  name: sortIcon('<path d="M4 7h10M4 12h7M4 17h4"/><path d="m16 15 3 3 3-3"/><path d="M19 6v12"/>'),
+};
+
+function updateSortViewBtn() {
+  if (!sortViewBtn) return;
+  const sort = sortFor();
+  const label = sortShortLabel(sort);
+  const mode = NAME_MODES.find(([m]) => m === nameMode)?.[1] || "Name";
+  sortViewBtn.innerHTML = `${isDefaultSort(sort) ? SORT_ICONS.name : SORT_ICONS[sort.dir]}<span class="spe-sortbtn-text">${escapeHtml(label)}</span>`;
+  const changed = !isDefaultSort(sort) || nameMode !== "name";
+  sortViewBtn.classList.toggle("is-active", changed);
+  const text = `Sort and view: ${label}, showing ${mode}`;
+  sortViewBtn.setAttribute("aria-label", text);
+  sortViewBtn.setAttribute("title", text);
+  if (sortViewReset) sortViewReset.disabled = !changed;
+}
+
+function segmentHtml(group, options, current) {
+  return `<div class="spe-segment">${options.map(([v, label]) => `<label><input type="radio" name="${group}" value="${v}"${v === current ? " checked" : ""} /><span>${escapeHtml(label)}</span></label>`).join("")}</div>`;
+}
+
+function renderSortViewPanel() {
+  if (!sortViewBody) return;
+  const active = document.activeElement;
+  const refocus = sortViewBody.contains(active) ? [active.name, active.value] : null;
+  const scroll = sortViewBody.scrollTop;
+  const sort = sortFor();
+  const spec = sortSpec(sort.key);
+  sortViewBody.innerHTML = `
+    <fieldset class="spe-filter-group"><legend>Item name</legend>${segmentHtml("speNameMode", NAME_MODES, nameMode)}</fieldset>
+    <fieldset class="spe-filter-group"><legend>Sort by</legend><div class="spe-sort-list">${(SORTS[state.currentTab] || []).map((o) => `<label><input type="radio" name="speSortKey" value="${o.key}"${o.key === sort.key ? " checked" : ""} /><span>${escapeHtml(o.label)}</span></label>`).join("")}</div></fieldset>
+    <fieldset class="spe-filter-group"><legend>Order</legend>${segmentHtml("speSortDir", dirOptions(spec), sort.dir)}</fieldset>`;
+  sortViewBody.scrollTop = scroll;
+  if (refocus) sortViewBody.querySelector(`input[name="${refocus[0]}"][value="${refocus[1]}"]`)?.focus({ preventScroll: true });
+}
+
+async function applySort(next, { focusHeading = false } = {}) {
+  sortByTab[state.currentTab] = next;
+  updateSortViewBtn();
+  if (isSortViewOpen()) renderSortViewPanel();
+  const left = tableArea?.scrollLeft || 0;
+  if (speCardsWrap) speCardsWrap.scrollTop = 0;
+  resetPages();
+  await reloadActiveTab();
+  if (tableArea) { tableArea.scrollTop = 0; tableArea.scrollLeft = left; }
+  if (focusHeading) tableArea?.querySelector(`button.spe-sort[data-sort-key="${next.key}"]`)?.focus({ preventScroll: true });
+}
+
+function applyNameMode(mode) {
+  if (mode === nameMode) return;
+  const reorders = sortFor().key === "name" && (mode === "alias" || nameMode === "alias");
+  nameMode = mode;
+  storeNameMode(mode);
+  updateSortViewBtn();
+  if (isSortViewOpen()) renderSortViewPanel();
+  // Alias mode changes the order of a name-sorted list, and pages must come from the server in that order.
+  if (reorders) { resetPages(); reloadActiveTab(); }
+  else relabelNames();
+}
+
+function isSortViewOpen() { return !!sortViewPanel?.classList.contains("open"); }
+
+function openSortView() {
+  if (!sortViewPanel) return;
+  closeMobileFiltersModal();
+  renderSortViewPanel();
+  sortViewPanel.classList.add("open");
+  sortViewPanel.setAttribute("aria-hidden", "false");
+  sortViewBtn?.setAttribute("aria-expanded", "true");
+  if (window.matchMedia("(max-width: 640px)").matches) document.body.classList.add("spe-sheet-open");
+  updateSortViewBtn();
+  const title = document.getElementById("sortViewTitle");
+  sortViewPanel.setAttribute("tabindex", "-1");
+  title?.setAttribute("tabindex", "-1");
+  (title && title.getClientRects().length ? title : sortViewPanel).focus({ preventScroll: true });
+}
+
+function closeSortView({ restoreFocus = false } = {}) {
+  if (!isSortViewOpen()) return;
+  sortViewPanel.classList.remove("open");
+  sortViewPanel.setAttribute("aria-hidden", "true");
+  if (!isFiltersDrawerOpen()) document.body.classList.remove("spe-sheet-open");
+  sortViewBtn?.setAttribute("aria-expanded", "false");
+  if (restoreFocus) sortViewBtn?.focus({ preventScroll: true });
+}
+
+function wireSortControls() {
+  sortViewBtn?.addEventListener("click", (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (isSortViewOpen()) closeSortView({ restoreFocus: true });
+    else openSortView();
+  });
+  for (const id of ["sortViewClose", "sortViewDone"]) {
+    document.getElementById(id)?.addEventListener("click", () => closeSortView({ restoreFocus: true }));
+  }
+  sortViewReset?.addEventListener("click", () => {
+    const hadSort = !isDefaultSort(sortFor());
+    const wasAlias = nameMode === "alias";
+    nameMode = "name";
+    storeNameMode(nameMode);
+    if (hadSort || wasAlias) applySort({ ...DEFAULT_SORT });
+    else { updateSortViewBtn(); renderSortViewPanel(); relabelNames(); }
+    document.getElementById("sortViewDone")?.focus({ preventScroll: true });
+  });
+  sortViewBody?.addEventListener("change", (ev) => {
+    const input = ev.target;
+    if (input.name === "speNameMode") applyNameMode(input.value);
+    else if (input.name === "speSortKey") applySort({ key: input.value, dir: naturalDir(sortSpec(input.value)) });
+    else if (input.name === "speSortDir") applySort({ key: sortFor().key, dir: input.value });
+  });
+  // heading cycle: natural direction, reversed, back to Name A to Z
+  tableArea?.addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button.spe-sort");
+    if (!btn) return;
+    const spec = sortSpec(btn.dataset.sortKey);
+    const cur = sortFor();
+    const natural = naturalDir(spec);
+    const next = cur.key !== spec.key ? { key: spec.key, dir: natural }
+      : cur.dir === natural ? { key: spec.key, dir: natural === "asc" ? "desc" : "asc" }
+      : { ...DEFAULT_SORT };
+    applySort(next, { focusHeading: true });
+  });
+  const outside = (node) => !(node instanceof Node && (sortViewPanel?.contains(node) || sortViewBtn?.contains(node)));
+  document.addEventListener("mousedown", (ev) => { if (isSortViewOpen() && outside(ev.target)) closeSortView(); });
+  document.addEventListener("focusin", (ev) => { if (isSortViewOpen() && outside(ev.target)) closeSortView(); });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && isSortViewOpen()) closeSortView({ restoreFocus: true }); });
+  updateSortViewBtn();
+}
+
 // Data loading functions — one canonical server contract per tab (see TALLY_MASTER_ALIAS_SPE_SERVER_HANDOVER_20261212.md).
 // Search is alias-aware on the server before pagination; the client never filters pages itself.
 async function attachOperationalStock(rows, signal) {
@@ -1211,6 +1406,7 @@ async function loadAliasList(rpcName, { searchText, page = 1, pageSize = 30 }) {
     ...listClassArgs(),
     p_limit: pageSize,
     p_offset: (page - 1) * pageSize,
+    ...sortArgs(),
   }, signal);
   if (error) return { error: handleSupabaseError(error) };
   const rows = data || [];
@@ -1239,6 +1435,7 @@ async function loadPurchaseSummary({ searchText, fromDate, toDate, page = 1, pag
     p_category_code: state.currentCategoryCode && state.currentCategoryCode !== "all" ? state.currentCategoryCode : null,
     p_limit: pageSize,
     p_offset: (page - 1) * pageSize,
+    ...sortArgs("purchase"),
   }, signal);
   if (error) return { error: handleSupabaseError(error) };
   const rows = data || [];
@@ -1295,6 +1492,7 @@ async function loadConsumptionSummary({ searchText, fromDate, toDate, page = 1, 
     p_subgroup_code: state.currentSubgroupCode,
     p_limit: pageSize,
     p_offset: (page - 1) * pageSize,
+    ...sortArgs("consumption"),
   }, signal);
   if (res.data) await Promise.all([attachUoms(res.data, signal), attachAliases(res.data, signal)]);
   return res;
@@ -1413,6 +1611,7 @@ function copyRmReceivingRows() {
         ...baseParams,
         p_limit: 10000,
         p_offset: 0,
+        ...sortArgs("rm-receiving-stock"),
       });
 
       if (error) {
@@ -1428,6 +1627,9 @@ function copyRmReceivingRows() {
 
       // The server RPC already defines the eligible population (exact zero quantities are excluded;
       // negative and unavailable quantities are kept), so the copy applies no filter of its own.
+      // Alias modes need the aliases on every copied row, not only the loaded page.
+      if (nameMode !== "name") await attachTallyAliases("stock-purchase-explorer", allRows);
+
       // Derive the as-of date from the first row or today
       const asOfDate =
         allRows[0]?.as_of_date || new Date().toISOString().slice(0, 10);
@@ -1440,7 +1642,7 @@ function copyRmReceivingRows() {
       ];
 
       allRows.forEach((row) => {
-        const name = stripHtmlTags(row.name || row.tally_item_name || "—");
+        const name = stripHtmlTags(nameMode === "name" ? row.name || row.tally_item_name || "—" : plainName(row));
         const qty = stripHtmlTags(formatIndianNumber(row.qty_value));
         lines.push(`${name} | ${qty}`);
       });
@@ -1555,10 +1757,17 @@ function formatDisplayMonth(v) {
 }
 // Table cell/header builders: alignment is a class (EI convention), never inline style.
 const COL_CLASS = { num: "col-num", ctr: "col-ctr", name: "col-name", grow: "col-name col-grow" };
-function th(label, kind, title) {
+function th(label, kind, title, sortKey) {
   // long figure headings keep a floor width so they wrap to two lines at most
   const cls = [COL_CLASS[kind] || "", kind && label.length > 10 ? "col-hd" : ""].filter(Boolean).join(" ");
-  return `<th${cls ? ` class="${cls}"` : ""}${title ? ` title="${escapeHtml(title)}"` : ""}>${label}</th>`;
+  const attrs = `${cls ? ` class="${cls}"` : ""}${title ? ` title="${escapeHtml(title)}"` : ""}`;
+  if (!sortKey) return `<th${attrs}>${label}</th>`;
+  const sort = sortFor();
+  const active = sort.key === sortKey;
+  // the default order shows no arrow, so an untouched register looks as before
+  const arrow = active && !isDefaultSort(sort) ? `<span class="spe-sort-ind" aria-hidden="true">${sort.dir === "asc" ? "▲" : "▼"}</span>` : "";
+  const aria = active ? (sort.dir === "asc" ? "ascending" : "descending") : "none";
+  return `<th${attrs} aria-sort="${aria}"><button type="button" class="spe-sort" data-sort-key="${sortKey}">${label}${arrow}</button></th>`;
 }
 function td(kind, html, title) {
   const cls = COL_CLASS[kind] || "";
@@ -1623,20 +1832,56 @@ function aliasSupport(row, withSource = false) {
 }
 // The exact information icon used by Executive Intelligence (.kpi-info-btn): 15px, circle r=10, stroke 2.
 const ALIAS_ICON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>';
+// The item name in the chosen mode. Alias mode falls back to the name (muted) so no row is unidentifiable.
+function displayName(row) {
+  const canonical = row?.name || row?.tally_item_name || "–";
+  const alias = (Array.isArray(row?.aliases) ? row.aliases : []).map((a) => a.text).join(" / ");
+  if (nameMode === "alias") return alias ? { primary: alias, suffix: "", fallback: false } : { primary: canonical, suffix: "", fallback: true };
+  return { primary: canonical, suffix: nameMode === "name_alias" ? alias : "", fallback: false };
+}
+function plainName(row) {
+  const n = displayName(row);
+  return n.suffix ? `${n.primary} (${n.suffix})` : n.primary;
+}
+function nameHtml(row, cls) {
+  const n = displayName(row);
+  // one element, so "name (alias)" wraps as a single piece of text in cells and cards
+  return `<span class="${cls}${n.fallback ? " spe-name-fallback" : ""}">${escapeHtml(n.primary)}${n.suffix ? ` <span class="spe-name-alias">(${escapeHtml(n.suffix)})</span>` : ""}</span>`;
+}
 // Desktop: a compact info control beside the name with hover / focus / click disclosure. Nothing is rendered when there is no alias.
 function aliasInfoHtml(row, withSource) {
   const { aliases, source } = aliasSupport(row, withSource);
-  if (!aliases.length && !source) return "";
+  // Only what the visible name does not already say: aliases in Name mode, the canonical name in Alias mode.
+  const listAliases = nameMode === "name" && aliases.length > 0;
+  const canonical = nameMode === "alias" && aliases.length ? row.name || row.tally_item_name || "" : "";
+  if (!listAliases && !source && !canonical) return "";
   const id = `speAlias${++aliasSeq}`;
   const primary = row.name || row.tally_item_name || "material";
   const sections = [];
+  if (canonical) sections.push(`<span class="spe-alias-sec"><span class="spe-alias-k">Item name</span><span>${escapeHtml(canonical)}</span></span>`);
   if (source) sections.push(`<span class="spe-alias-sec"><span class="spe-alias-k">Tally item name</span><span>${escapeHtml(source)}</span></span>`);
-  if (aliases.length) sections.push(`<span class="spe-alias-sec"><span class="spe-alias-k">${TALLY_ALIAS_LABEL}</span><ul>${aliases.map((a) => `<li>${escapeHtml(a.text)}</li>`).join("")}</ul></span>`);
-  return `<span class="spe-alias"><button type="button" class="spe-alias-btn" aria-expanded="false" aria-label="${escapeHtml(`Tally aliases and source name for ${primary}`)}">${ALIAS_ICON}</button><span class="spe-alias-pop" id="${id}" hidden>${sections.join("")}</span></span>`;
+  if (listAliases) sections.push(`<span class="spe-alias-sec"><span class="spe-alias-k">${TALLY_ALIAS_LABEL}</span><ul>${aliases.map((a) => `<li>${escapeHtml(a.text)}</li>`).join("")}</ul></span>`);
+  return `<span class="spe-alias"><button type="button" class="spe-alias-btn" aria-expanded="false" aria-label="${escapeHtml(`${listAliases ? "Tally aliases and source name" : "Item name details"} for ${primary}`)}">${ALIAS_ICON}</button><span class="spe-alias-pop" id="${id}" hidden>${sections.join("")}</span></span>`;
+}
+function nameCellHtml(row, withSource) {
+  return `${nameHtml(row, "spe-name-text")}${aliasInfoHtml(row, withSource)}`;
 }
 function nameTd(row, withSource = false) {
-  const primary = row.name || row.tally_item_name || "–";
-  return td("grow", `<span class="spe-name-text">${escapeHtml(primary)}</span>${aliasInfoHtml(row, withSource)}`);
+  return `<td class="col-name col-grow" data-name="1">${nameCellHtml(row, withSource)}</td>`;
+}
+// A name-mode change relabels the loaded rows where they are: no reload, no scroll jump.
+function relabelNames() {
+  const rows = LAST_ACTIVE_ROWS || [];
+  const withSource = state.currentTab === "rm-receiving-stock";
+  hideAliasOverlay();
+  tableArea?.querySelectorAll("tbody tr").forEach((tr, i) => {
+    const cell = tr.querySelector("td[data-name]");
+    if (cell && rows[i]) cell.innerHTML = nameCellHtml(rows[i], withSource);
+  });
+  speCardsList?.querySelectorAll(".spe-result-card:not(.spe-result-card--status)").forEach((card, i) => {
+    const line = card.querySelector(".spe-result-card-line1");
+    if (line && rows[i]) line.innerHTML = `${nameHtml(rows[i], "spe-result-card-name")}${aliasInfoHtml(rows[i], withSource)}`;
+  });
 }
 // One viewport-aware overlay mounted on <body>, outside every scroll/overflow container, shared by all alias buttons.
 const aliasPop = { el: null, btn: null, pinned: false, hoverTimer: 0 };
@@ -1752,7 +1997,7 @@ function speResultCardHtml(index, spec) {
     id,
     selectable,
     actionable,
-    name,
+    row,
     metaParts,
     subLine,
     classLine,
@@ -1778,7 +2023,7 @@ function speResultCardHtml(index, spec) {
   return `<article class="spe-result-card${alt}${staticCls}${actionCls}${selected}" ${attrs.join(" ")}>
     ${actionable ? SPE_CARD_CHEV : ""}
     <div class="spe-result-card-line1">
-      <span class="spe-result-card-name">${escapeHtml(name || "–")}</span>${aliasHtml || ""}
+      ${nameHtml(row, "spe-result-card-name")}${aliasHtml || ""}
     </div>
     <div class="spe-result-card-line-meta">${speCardMetaHtml(metaParts)}</div>
     ${subLine ? `<div class="spe-result-card-sub">${escapeHtml(subLine)}</div>` : ""}
@@ -1807,7 +2052,7 @@ function overviewCardHtml(row, index) {
     id: row.inv_stock_item_id,
     selectable: true,
     actionable: false,
-    name: row.name || row.tally_item_name,
+    row,
     aliasHtml: aliasInfoHtml(row),
     metaParts: [row.code, getRowUOM(row)],
     classLine: formatClassification(row),
@@ -1836,7 +2081,7 @@ function stockCardHtml(row, index) {
   return speResultCardHtml(index, {
     selectable: false,
     actionable: false,
-    name: row.name || row.tally_item_name,
+    row,
     aliasHtml: aliasInfoHtml(row),
     metaParts: [row.code, getRowUOM(row)],
     classLine: formatClassification(row),
@@ -1854,7 +2099,7 @@ function purchaseCardHtml(row, index) {
     id: row.inv_stock_item_id,
     selectable: true,
     actionable: true,
-    name: row.name || row.tally_item_name,
+    row,
     aliasHtml: aliasInfoHtml(row),
     metaParts: [row.code, getRowUOM(row)],
     classLine: formatClassification(row),
@@ -1884,7 +2129,7 @@ function consumptionCardHtml(row, index) {
     id: row.inv_stock_item_id,
     selectable: true,
     actionable: true,
-    name: row.name || row.tally_item_name,
+    row,
     aliasHtml: aliasInfoHtml(row),
     metaParts: [row.code, getRowUOM(row)],
     classLine: formatClassification(row),
@@ -1905,7 +2150,7 @@ function rmReceivingCardHtml(row, index) {
   return speResultCardHtml(index, {
     selectable: false,
     actionable: false,
-    name: row.name || row.tally_item_name,
+    row,
     aliasHtml: aliasInfoHtml(row, true),
     metaParts: [row.code ?? "–", formatDisplayDate(row.as_of_date)],
     classLine: formatClassification(row),
@@ -2030,18 +2275,18 @@ function renderOverviewTable(rows, totalCount = 0, opts = {}) {
   if (!append) {
     if (!rows || !rows.length) return renderNoData();
     tableArea.innerHTML = `<table class="spe-table"><thead><tr>
-    ${th("Code")}
-    ${th("Name", "grow")}
+    ${th("Code", "", "", "code")}
+    ${th("Name", "grow", "", "name")}
     ${th("UOM")}
-    ${th("Classification")}
-    ${th("Current Stock Qty", "num")}
-    ${th("MOS", "num", "Months of Stock")}
-    ${th("Current Stock Rate", "num")}
-    ${th("Total Purchased Qty", "num")}
-    ${th("Avg Purchase Rate", "num")}
-    ${th("Total Consumed Qty", "num")}
-    ${th("Usage Months", "num")}
-    ${th("Last Purchase Date", "ctr")}
+    ${th("Classification", "", "", "classification")}
+    ${th("Current Stock Qty", "num", "", "stock")}
+    ${th("MOS", "num", "Months of Stock", "mos")}
+    ${th("Current Stock Rate", "num", "", "rate")}
+    ${th("Total Purchased Qty", "num", "", "purchased_qty")}
+    ${th("Avg Purchase Rate", "num", "", "purchase_rate")}
+    ${th("Total Consumed Qty", "num", "", "consumed")}
+    ${th("Usage Months", "num", "", "usage_months")}
+    ${th("Last Purchase Date", "ctr", "", "last_purchase")}
   </tr></thead><tbody>${rows.map(overviewRowHtml).join("")}</tbody></table>`;
     LAST_ACTIVE_ROWS = [...rows];
     syncSpeCards(rows, { append: false, startIndex: 0 });
@@ -2082,13 +2327,13 @@ function renderStockTable(rows, totalCount = 0, opts = {}) {
   if (!append) {
     if (!rows || !rows.length) return renderNoData();
     tableArea.innerHTML = `<table class="spe-table"><thead><tr>
-    ${th("Code")}
-    ${th("Name", "grow")}
+    ${th("Code", "", "", "code")}
+    ${th("Name", "grow", "", "name")}
     ${th("UOM")}
-    ${th("Classification")}
-    ${th("Company-wide Stock", "num")}
-    ${th("MOS", "num", "Months of Stock")}
-    ${th("Valuation Rate", "num")}
+    ${th("Classification", "", "", "classification")}
+    ${th("Company-wide Stock", "num", "", "stock")}
+    ${th("MOS", "num", "Months of Stock", "mos")}
+    ${th("Valuation Rate", "num", "", "rate")}
   </tr></thead><tbody>${rows.map(stockRowHtml).join("")}</tbody></table>`;
     LAST_ACTIVE_ROWS = [...rows];
     syncSpeCards(rows, { append: false, startIndex: 0 });
@@ -2142,14 +2387,14 @@ function renderPurchaseSummaryTable(rows, totalCount = 0, opts = {}) {
   if (!append) {
     if (!rows || !rows.length) return renderNoData();
     tableArea.innerHTML = `<table class="spe-table"><thead><tr>
-    ${th("Code")}
-    ${th("Name", "grow")}
+    ${th("Code", "", "", "code")}
+    ${th("Name", "grow", "", "name")}
     ${th("UOM")}
-    ${th("Classification")}
-    ${th("Total Purchased Qty", "num")}
-    ${th("Avg Purchase Rate", "num")}
-    ${th("Last Purchase Date", "ctr")}
-    ${th("Transactions", "num")}
+    ${th("Classification", "", "", "classification")}
+    ${th("Total Purchased Qty", "num", "", "purchased_qty")}
+    ${th("Avg Purchase Rate", "num", "", "purchase_rate")}
+    ${th("Last Purchase Date", "ctr", "", "last_purchase")}
+    ${th("Transactions", "num", "", "transactions")}
   </tr></thead><tbody>${rows.map(purchaseRowHtml).join("")}</tbody></table>`;
     LAST_ACTIVE_ROWS = [...rows];
     syncSpeCards(rows, { append: false, startIndex: 0 });
@@ -2212,16 +2457,16 @@ function renderConsumptionTable(rows, totalCount = 0, opts = {}) {
   if (!append) {
     if (!rows || !rows.length) return renderNoData();
     tableArea.innerHTML = `<table class="spe-table"><thead><tr>
-    ${th("Code")}
-    ${th("Name", "grow")}
+    ${th("Code", "", "", "code")}
+    ${th("Name", "grow", "", "name")}
     ${th("UOM")}
-    ${th("Classification")}
-    ${th("Total Consumed Qty", "num")}
-    ${th("RM/PM Issues", "num")}
-    ${th("Consumables Out", "num")}
-    ${th("Usage Months", "num")}
-    ${th("First Month", "ctr")}
-    ${th("Last Month", "ctr")}
+    ${th("Classification", "", "", "classification")}
+    ${th("Total Consumed Qty", "num", "", "consumed")}
+    ${th("RM/PM Issues", "num", "", "rm_pm")}
+    ${th("Consumables Out", "num", "", "consumables")}
+    ${th("Usage Months", "num", "", "usage_months")}
+    ${th("First Month", "ctr", "", "first_month")}
+    ${th("Last Month", "ctr", "", "last_month")}
   </tr></thead><tbody>${rows.map(consumptionRowHtml).join("")}</tbody></table>`;
     LAST_ACTIVE_ROWS = [...rows];
     syncSpeCards(rows, { append: false, startIndex: 0 });
@@ -2338,6 +2583,7 @@ async function loadRmReceivingStock({
       ...baseParams,
       p_limit: limit,
       p_offset: offset,
+      ...sortArgs("rm-receiving-stock"),
     }, signal),
     listRpc("fn_rm_rms_stock_alias_count", baseParams, signal),
   ]);
@@ -2422,12 +2668,12 @@ function renderRmReceivingStockTable(rows, totalCount = 0, opts = {}) {
     );
     tableArea.innerHTML = `<table class="spe-table"><thead><tr>
     ${th("Date", "ctr")}
-    ${th("Code")}
-    ${th("Material Name", "grow")}
-    ${th("Classification")}
-    ${th("Qty", "num")}
-    ${th("Rate", "num")}
-    ${th("Stock Value", "num")}
+    ${th("Code", "", "", "code")}
+    ${th("Material Name", "grow", "", "name")}
+    ${th("Classification", "", "", "classification")}
+    ${th("Qty", "num", "", "qty")}
+    ${th("Rate", "num", "", "rate")}
+    ${th("Stock Value", "num", "", "value")}
   </tr></thead><tbody>${rows.map(rmReceivingRowHtml).join("")}</tbody></table>`;
     LAST_RM_RECEIVING_ROWS = [...rows];
     LAST_ACTIVE_ROWS = [...rows];
@@ -2897,6 +3143,7 @@ async function startExplorer() {
     console.error("Failed to load classification options", err),
   );
   wireInfiniteScroll();
+  wireSortControls();
   wireSpeCardClicks();
   wireResultsPresentationMode();
   void reloadActiveTab();

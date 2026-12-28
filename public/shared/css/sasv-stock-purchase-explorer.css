@@ -329,6 +329,7 @@ body.sasv-stock-purchase-explorer .filters-primary {
   flex-wrap: nowrap;
 }
 
+body.sasv-stock-purchase-explorer .filters-primary .primary-item.sort-view,
 body.sasv-stock-purchase-explorer .filters-primary .primary-item.filters-open {
   flex: 0 0 auto;
   align-self: flex-end;
@@ -390,8 +391,8 @@ body.sasv-stock-purchase-explorer #search {
 
 body.sasv-stock-purchase-explorer .spe-filters-popover select,
 body.sasv-stock-purchase-explorer .spe-filters-popover input[type="text"],
-body.sasv-stock-purchase-explorer #mobileFiltersModal select,
-body.sasv-stock-purchase-explorer #mobileFiltersModal input[type="text"],
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) select,
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) input[type="text"],
 body.sasv-stock-purchase-explorer #dateRange {
   min-height: 36px !important;
   height: 36px !important;
@@ -411,7 +412,7 @@ body.sasv-stock-purchase-explorer #dateRange {
 }
 
 body.sasv-stock-purchase-explorer .spe-filters-popover select,
-body.sasv-stock-purchase-explorer #mobileFiltersModal select {
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) select {
   padding-right: 22px !important;
   background-image:
     linear-gradient(45deg, transparent 50%, var(--sasv-text-secondary) 50%),
@@ -471,8 +472,8 @@ body.sasv-stock-purchase-explorer .filters-primary .input-with-icon input[type="
   width: 100%;
 }
 
-body.sasv-stock-purchase-explorer #filtersBtn.filters-open-btn,
-body.sasv-stock-purchase-explorer #filtersBtn {
+body.sasv-stock-purchase-explorer :is(#filtersBtn, #sortViewBtn).filters-open-btn,
+body.sasv-stock-purchase-explorer :is(#filtersBtn, #sortViewBtn) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -488,24 +489,24 @@ body.sasv-stock-purchase-explorer #filtersBtn {
   cursor: pointer;
 }
 
-body.sasv-stock-purchase-explorer #filtersBtn:hover {
+body.sasv-stock-purchase-explorer :is(#filtersBtn, #sortViewBtn):hover {
   background: var(--sasv-selection-soft);
   color: var(--sasv-text);
 }
 
-body.sasv-stock-purchase-explorer #filtersBtn:focus-visible {
+body.sasv-stock-purchase-explorer :is(#filtersBtn, #sortViewBtn):focus-visible {
   outline: 2px solid var(--sasv-focus-ring);
   outline-offset: 2px;
 }
 
-body.sasv-stock-purchase-explorer #filtersBtn.is-active,
-body.sasv-stock-purchase-explorer #filtersBtn[aria-expanded="true"] {
+body.sasv-stock-purchase-explorer :is(#filtersBtn, #sortViewBtn).is-active,
+body.sasv-stock-purchase-explorer :is(#filtersBtn, #sortViewBtn)[aria-expanded="true"] {
   color: var(--sasv-action-primary-active);
   background: var(--sasv-selection-soft);
   border-color: var(--sasv-action-primary-soft-border, var(--sasv-border));
 }
 
-body.sasv-stock-purchase-explorer #filtersBtn svg.sasv-icon {
+body.sasv-stock-purchase-explorer :is(#filtersBtn, #sortViewBtn) svg.sasv-icon {
   width: 16px;
   height: 16px;
 }
@@ -1126,8 +1127,8 @@ body.sasv-stock-purchase-explorer .filters-card {
   z-index: 5;
 }
 
-body.sasv-stock-purchase-explorer #mobileFiltersModal.spe-filters-popover,
-body.sasv-stock-purchase-explorer #mobileFiltersModal {
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel).spe-filters-popover,
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) {
   display: none;
   position: absolute !important;
   top: calc(100% + 6px) !important;
@@ -1152,11 +1153,11 @@ body.sasv-stock-purchase-explorer #mobileFiltersModal {
   inset: auto !important;
 }
 
-body.sasv-stock-purchase-explorer #mobileFiltersModal.open {
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel).open {
   display: flex !important;
 }
 
-body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-header {
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) .popover-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1166,37 +1167,37 @@ body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-header {
   flex-shrink: 0;
 }
 
-body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-header h3 {
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) .popover-header h3 {
   margin: 0;
   font-size: 0.8125rem;
   font-weight: 600;
   color: var(--sasv-text);
 }
 
-body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-body {
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) .popover-body {
   padding: 8px;
   overflow: auto;
   flex: 1 1 auto;
   min-height: 0;
 }
 
-body.sasv-stock-purchase-explorer #mobileFiltersModal .filter-field {
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) .filter-field {
   display: flex;
   flex-direction: column;
   gap: 3px;
   min-width: 0;
 }
 
-body.sasv-stock-purchase-explorer #mobileFiltersModal label,
-body.sasv-stock-purchase-explorer #mobileFiltersModal .label-text {
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) label,
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) .label-text {
   font-size: 0.6875rem;
   font-weight: 500;
   line-height: 1.2;
   color: var(--sasv-text-secondary);
 }
 
-body.sasv-stock-purchase-explorer #mobileFiltersReset.btn,
-body.sasv-stock-purchase-explorer #mobileFiltersReset {
+body.sasv-stock-purchase-explorer :is(#mobileFiltersReset, #sortViewReset).btn,
+body.sasv-stock-purchase-explorer :is(#mobileFiltersReset, #sortViewReset) {
   width: auto;
   white-space: nowrap;
   flex-shrink: 0;
@@ -1212,8 +1213,8 @@ body.sasv-stock-purchase-explorer #mobileFiltersReset {
 }
 
 @media (max-width: 380px) {
-  body.sasv-stock-purchase-explorer #mobileFiltersModal.spe-filters-popover,
-  body.sasv-stock-purchase-explorer #mobileFiltersModal {
+  body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel).spe-filters-popover,
+  body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) {
     left: 6px !important;
     right: 6px !important;
     width: auto !important;
@@ -1256,7 +1257,7 @@ body.sasv-stock-purchase-explorer #statusToastContainer .toast {
 /* ── 16. Weight / legacy colour neutralization ───────────────────────────── */
 body.sasv-stock-purchase-explorer .page-header h1,
 body.sasv-stock-purchase-explorer .stock-value-modal-header h3,
-body.sasv-stock-purchase-explorer #mobileFiltersTitle {
+body.sasv-stock-purchase-explorer :is(#mobileFiltersTitle, #sortViewTitle) {
   font-weight: 600;
 }
 
@@ -1446,8 +1447,8 @@ body.sasv-stock-purchase-explorer .stock-value-amount .sp-decimal { font-size: v
 
 /* ── search + filter button (EI .ei-ctl / .ei-searchbox) ─────────────────── */
 body.sasv-stock-purchase-explorer .filters-primary { align-items: center; }
-body.sasv-stock-purchase-explorer #filtersBtn.filters-open-btn,
-body.sasv-stock-purchase-explorer #filtersBtn {
+body.sasv-stock-purchase-explorer :is(#filtersBtn, #sortViewBtn).filters-open-btn,
+body.sasv-stock-purchase-explorer :is(#filtersBtn, #sortViewBtn) {
   position: relative;
   box-sizing: border-box;
   height: 36px;
@@ -1456,10 +1457,10 @@ body.sasv-stock-purchase-explorer #filtersBtn {
   background: var(--sasv-surface);
   color: var(--sasv-text-secondary);
 }
-body.sasv-stock-purchase-explorer #filtersBtn:hover,
-body.sasv-stock-purchase-explorer #filtersBtn:focus-visible,
-body.sasv-stock-purchase-explorer #filtersBtn.is-active,
-body.sasv-stock-purchase-explorer #filtersBtn[aria-expanded="true"] {
+body.sasv-stock-purchase-explorer :is(#filtersBtn, #sortViewBtn):hover,
+body.sasv-stock-purchase-explorer :is(#filtersBtn, #sortViewBtn):focus-visible,
+body.sasv-stock-purchase-explorer :is(#filtersBtn, #sortViewBtn).is-active,
+body.sasv-stock-purchase-explorer :is(#filtersBtn, #sortViewBtn)[aria-expanded="true"] {
   background: var(--sasv-action-primary-soft, var(--sasv-selection-soft));
   border-color: var(--sasv-action-primary-soft-border, var(--sasv-border));
   color: var(--sasv-action-primary-active);
@@ -1713,18 +1714,18 @@ body.sasv-stock-purchase-explorer #tableArea .error {
 body.sasv-stock-purchase-explorer .table-context-meta { font-size: var(--ei-fs-xs); }
 
 /* ── filter popover / phone sheet (EI inventory filter drawer) ───────────── */
-body.sasv-stock-purchase-explorer #mobileFiltersModal.spe-filters-popover,
-body.sasv-stock-purchase-explorer #mobileFiltersModal {
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel).spe-filters-popover,
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) {
   width: min(400px, calc(100% - 12px)) !important;
   max-width: 400px;
   border-radius: var(--sasv-radius-md, 8px);
   box-shadow: var(--sasv-shadow-lg, 0 10px 30px rgba(0, 0, 0, 0.16));
 }
-body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-header {
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) .popover-header {
   padding: 10px 12px;
   background: var(--sasv-action-primary-soft, var(--sasv-surface-soft));
 }
-body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-header h3 {
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) .popover-header h3 {
   font-size: var(--ei-fs-md);
   font-weight: var(--sasv-fw-semibold, 600);
 }
@@ -1744,7 +1745,7 @@ body.sasv-stock-purchase-explorer .spe-drawer-close {
 body.sasv-stock-purchase-explorer .spe-drawer-close:hover { background: var(--sasv-selection-soft); color: var(--sasv-text); }
 body.sasv-stock-purchase-explorer .spe-drawer-close:focus-visible { outline: 2px solid var(--sasv-focus-ring); outline-offset: 1px; }
 body.sasv-stock-purchase-explorer .spe-drawer-close svg { width: 16px; height: 16px; }
-body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-body { padding: 10px 12px; }
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) .popover-body { padding: 10px 12px; }
 body.sasv-stock-purchase-explorer .spe-filter-group {
   margin: 0 0 10px;
   min-width: 0;
@@ -1773,17 +1774,17 @@ body.sasv-stock-purchase-explorer .spe-filter-group legend::before {
   border-radius: 2px;
   background: var(--sasv-action-primary);
 }
-body.sasv-stock-purchase-explorer #mobileFiltersModal .filters-grid { gap: 8px 10px; }
-body.sasv-stock-purchase-explorer #mobileFiltersModal label,
-body.sasv-stock-purchase-explorer #mobileFiltersModal .label-text {
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) .filters-grid { gap: 8px 10px; }
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) label,
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) .label-text {
   font-size: var(--ei-fs-xs);
   font-weight: var(--sasv-fw-medium, 500);
   line-height: 1.3;
 }
 body.sasv-stock-purchase-explorer .spe-filters-popover select,
 body.sasv-stock-purchase-explorer .spe-filters-popover input[type="text"],
-body.sasv-stock-purchase-explorer #mobileFiltersModal select,
-body.sasv-stock-purchase-explorer #mobileFiltersModal input[type="text"],
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) select,
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) input[type="text"],
 body.sasv-stock-purchase-explorer #dateRange {
   min-height: 34px !important;
   height: 34px !important;
@@ -1794,17 +1795,17 @@ body.sasv-stock-purchase-explorer #dateRange {
   font-size: var(--ei-fs-sm);
 }
 body.sasv-stock-purchase-explorer .spe-filters-popover select,
-body.sasv-stock-purchase-explorer #mobileFiltersModal select { padding-right: 24px !important; }
-body.sasv-stock-purchase-explorer #mobileFiltersModal select:hover:not(:disabled),
-body.sasv-stock-purchase-explorer #mobileFiltersModal input:hover:not(:disabled) {
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) select { padding-right: 24px !important; }
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) select:hover:not(:disabled),
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) input:hover:not(:disabled) {
   border-color: var(--sasv-action-primary-soft-border, var(--sasv-action-primary));
 }
-body.sasv-stock-purchase-explorer #mobileFiltersModal select:disabled {
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) select:disabled {
   background-color: var(--sasv-surface-soft);
   color: var(--sasv-text-muted);
   cursor: not-allowed;
 }
-body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-footer {
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) .popover-footer {
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -1814,7 +1815,7 @@ body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-footer {
   background: var(--sasv-surface);
   flex-shrink: 0;
 }
-body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-footer .btn {
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) .popover-footer .btn {
   min-height: 34px;
   height: 34px;
   padding: 0 14px;
@@ -1824,8 +1825,8 @@ body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-footer .btn {
   white-space: nowrap;
   cursor: pointer;
 }
-body.sasv-stock-purchase-explorer #mobileFiltersReset.btn,
-body.sasv-stock-purchase-explorer #mobileFiltersReset {
+body.sasv-stock-purchase-explorer :is(#mobileFiltersReset, #sortViewReset).btn,
+body.sasv-stock-purchase-explorer :is(#mobileFiltersReset, #sortViewReset) {
   height: 34px;
   min-height: 34px;
   padding: 0 14px;
@@ -1835,20 +1836,20 @@ body.sasv-stock-purchase-explorer #mobileFiltersReset {
   border: 1px solid var(--sasv-border);
   color: var(--sasv-text-secondary);
 }
-body.sasv-stock-purchase-explorer #mobileFiltersReset:hover:not(:disabled) { background: var(--sasv-selection-soft); color: var(--sasv-text); }
-body.sasv-stock-purchase-explorer #mobileFiltersReset:disabled { opacity: 0.55; cursor: not-allowed; }
-body.sasv-stock-purchase-explorer #mobileFiltersDone.btn {
+body.sasv-stock-purchase-explorer :is(#mobileFiltersReset, #sortViewReset):hover:not(:disabled) { background: var(--sasv-selection-soft); color: var(--sasv-text); }
+body.sasv-stock-purchase-explorer :is(#mobileFiltersReset, #sortViewReset):disabled { opacity: 0.55; cursor: not-allowed; }
+body.sasv-stock-purchase-explorer :is(#mobileFiltersDone, #sortViewDone).btn {
   border: 1px solid var(--sasv-action-primary);
   background: var(--sasv-action-primary);
   color: var(--sasv-text-on-primary, #fff);
 }
-body.sasv-stock-purchase-explorer #mobileFiltersDone.btn:hover { background: var(--sasv-action-primary-active, var(--sasv-action-primary)); }
-body.sasv-stock-purchase-explorer #mobileFiltersModal .btn:focus-visible { outline: 2px solid var(--sasv-focus-ring); outline-offset: 2px; }
+body.sasv-stock-purchase-explorer :is(#mobileFiltersDone, #sortViewDone).btn:hover { background: var(--sasv-action-primary-active, var(--sasv-action-primary)); }
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) .btn:focus-visible { outline: 2px solid var(--sasv-focus-ring); outline-offset: 2px; }
 body.sasv-stock-purchase-explorer.spe-sheet-open { overflow: hidden; }
 @media (max-width: 640px) {
   body.sasv-stock-purchase-explorer #search { font-size: var(--ei-fs-input-phone); height: 40px; min-height: 40px; }
-  body.sasv-stock-purchase-explorer #filtersBtn { width: 40px; min-width: 40px; height: 40px; min-height: 40px; }
-  body.sasv-stock-purchase-explorer #mobileFiltersModal.open {
+  body.sasv-stock-purchase-explorer :is(#filtersBtn, #sortViewBtn) { width: 40px; min-width: 40px; height: 40px; min-height: 40px; }
+  body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel).open {
     position: fixed !important;
     inset: 0 !important;
     top: 0 !important;
@@ -1862,20 +1863,20 @@ body.sasv-stock-purchase-explorer.spe-sheet-open { overflow: hidden; }
     border-radius: 0;
     box-shadow: none;
   }
-  body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-header { padding: 12px; }
-  body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-header h3 { font-size: var(--ei-fs-lg); }
+  body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) .popover-header { padding: 12px; }
+  body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) .popover-header h3 { font-size: var(--ei-fs-lg); }
   body.sasv-stock-purchase-explorer .spe-drawer-close { width: 36px; height: 36px; }
-  body.sasv-stock-purchase-explorer #mobileFiltersModal .filters-grid { grid-template-columns: minmax(0, 1fr); }
-  body.sasv-stock-purchase-explorer #mobileFiltersModal select,
-  body.sasv-stock-purchase-explorer #mobileFiltersModal input[type="text"],
+  body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) .filters-grid { grid-template-columns: minmax(0, 1fr); }
+  body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) select,
+  body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) input[type="text"],
   body.sasv-stock-purchase-explorer #dateRange {
     min-height: 44px !important;
     height: 44px !important;
     line-height: 42px !important;
     font-size: var(--ei-fs-sm); /* same size as the desktop drawer and EI; placeholders follow the field */
   }
-  body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-footer { padding: 10px 12px; }
-  body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-footer .btn { min-height: 40px; height: 40px; }
+  body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) .popover-footer { padding: 10px 12px; }
+  body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) .popover-footer .btn { min-height: 40px; height: 40px; }
 }
 
 /* ── result cards (EI .ei-rc) ────────────────────────────────────────────── */
@@ -2022,8 +2023,8 @@ body.sasv-stock-purchase-explorer .filters-primary .input-with-icon:has(.ei-sear
 
 /* Filter drawer: EI popover (no head band on desktop, plain stacked sections), full-page sheet on phones. */
 @media (min-width: 641px) {
-  body.sasv-stock-purchase-explorer #mobileFiltersModal.spe-filters-popover,
-  body.sasv-stock-purchase-explorer #mobileFiltersModal {
+  body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel).spe-filters-popover,
+  body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) {
     top: calc(100% + 6px) !important;
     left: 12px !important;
     width: min(300px, calc(100% - 24px)) !important;
@@ -2031,8 +2032,8 @@ body.sasv-stock-purchase-explorer .filters-primary .input-with-icon:has(.ei-sear
     box-shadow: var(--sasv-shadow-lg, 0 10px 30px rgba(0, 0, 0, 0.16));
   }
 }
-body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-header { display: none; }
-body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-body { padding: 12px 14px 4px; overflow-y: auto; }
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) .popover-header { display: none; }
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) .popover-body { padding: 12px 14px 4px; overflow-y: auto; }
 body.sasv-stock-purchase-explorer .spe-filter-group {
   margin: 0 0 12px;
   padding: 0;
@@ -2041,18 +2042,18 @@ body.sasv-stock-purchase-explorer .spe-filter-group {
   background: transparent;
 }
 body.sasv-stock-purchase-explorer .spe-filter-group legend { margin-left: 0; padding: 0 0 8px; }
-body.sasv-stock-purchase-explorer #mobileFiltersModal .filters-grid,
-body.sasv-stock-purchase-explorer #mobileFiltersModal .spe-filter-drawer-grid {
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) .filters-grid,
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) .spe-filter-drawer-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
-body.sasv-stock-purchase-explorer #mobileFiltersModal .filter-field { display: flex; flex-direction: column; gap: 3px; margin: 0; }
-body.sasv-stock-purchase-explorer #mobileFiltersModal .label-text { color: var(--sasv-text-secondary); font-size: var(--ei-fs-xs); }
-body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-footer { border-top: 0; padding: 4px 14px 12px; }
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) .filter-field { display: flex; flex-direction: column; gap: 3px; margin: 0; }
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) .label-text { color: var(--sasv-text-secondary); font-size: var(--ei-fs-xs); }
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) .popover-footer { border-top: 0; padding: 4px 14px 12px; }
 @media (max-width: 640px) {
-  body.sasv-stock-purchase-explorer #mobileFiltersModal.open { padding: 0 !important; }
-  body.sasv-stock-purchase-explorer #mobileFiltersModal.open .popover-header {
+  body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel).open { padding: 0 !important; }
+  body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel).open .popover-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -2061,8 +2062,8 @@ body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-footer { border-t
     border-bottom: 1px solid var(--sasv-border);
     background: transparent;
   }
-  body.sasv-stock-purchase-explorer #mobileFiltersModal.open .popover-body { padding: 12px; flex: 1 1 auto; }
-  body.sasv-stock-purchase-explorer #mobileFiltersModal.open .popover-footer { padding: 10px 12px; border-top: 1px solid var(--sasv-border); }
+  body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel).open .popover-body { padding: 12px; flex: 1 1 auto; }
+  body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel).open .popover-footer { padding: 10px 12px; border-top: 1px solid var(--sasv-border); }
   body.sasv-stock-purchase-explorer .filters-primary .input-with-icon:has(.ei-searchcount) input[type="text"] { padding-right: 78px; }
   body.sasv-stock-purchase-explorer .filters-primary .input-with-icon:has(#searchClear[style*="flex"]) input[type="text"] { padding-right: 108px; }
   body.sasv-stock-purchase-explorer .ei-searchcount { padding: 0 6px; right: 6px; }
@@ -2394,3 +2395,82 @@ body.sasv-stock-purchase-explorer .spe-result-card-line1 .spe-alias { flex: none
 body.sasv-stock-purchase-explorer .spe-result-card-line1 .spe-alias-btn { position: relative; }
 body.sasv-stock-purchase-explorer .spe-result-card-line1 .spe-alias-btn::after { content: ""; position: absolute; inset: -12px; }
 body.sasv-stock-purchase-explorer .spe-result-card-line1 { padding-right: 0; }
+
+/* ── Sort and view: button, panel contents, sortable headings, name display ───────────────────── */
+body.sasv-stock-purchase-explorer .spe-sortbtn-text { display: none; }
+@media (min-width: 641px) {
+  /* the panel opens under its own button, not under Filters */
+  body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel)#sortViewPanel.spe-filters-popover { left: 56px !important; }
+  body.sasv-stock-purchase-explorer :is(#filtersBtn, #sortViewBtn)#sortViewBtn { width: auto; gap: 6px; padding: 0 10px; font: inherit; font-size: var(--ei-fs-sm); font-weight: var(--sasv-fw-semibold, 600); }
+  body.sasv-stock-purchase-explorer .spe-sortbtn-text { display: inline; white-space: nowrap; }
+}
+body.sasv-stock-purchase-explorer #sortViewBtn svg.sasv-icon { flex: 0 0 16px; }
+body.sasv-stock-purchase-explorer .spe-segment {
+  display: flex;
+  border: 1px solid var(--sasv-control-border);
+  border-radius: var(--sasv-radius-md, 8px);
+  overflow: hidden;
+}
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) .spe-segment label { flex: 1 1 auto; position: relative; margin: 0; cursor: pointer; }
+body.sasv-stock-purchase-explorer .spe-segment label + label { border-left: 1px solid var(--sasv-control-border); }
+body.sasv-stock-purchase-explorer .spe-segment input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+body.sasv-stock-purchase-explorer .spe-segment span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--sasv-control-md, 36px);
+  padding: 0 8px;
+  font-size: var(--ei-fs-sm);
+  text-align: center;
+  color: var(--sasv-text-secondary);
+}
+body.sasv-stock-purchase-explorer .spe-segment input:checked + span { background: var(--sasv-selection-soft); color: var(--sasv-action-primary-active); font-weight: var(--sasv-fw-semibold, 600); }
+body.sasv-stock-purchase-explorer .spe-segment input:focus-visible + span { outline: 2px solid var(--sasv-focus-ring); outline-offset: -2px; }
+body.sasv-stock-purchase-explorer .spe-sort-list { display: grid; gap: 2px; }
+body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) .spe-sort-list label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  margin: 0;
+  padding: 0 6px;
+  border-radius: var(--sasv-radius-sm, 6px);
+  font-size: var(--ei-fs-sm);
+  color: var(--sasv-text);
+  cursor: pointer;
+}
+body.sasv-stock-purchase-explorer .spe-sort-list label:hover { background: var(--sasv-selection-soft); }
+body.sasv-stock-purchase-explorer .spe-sort-list input { width: auto; margin: 0; }
+@media (max-width: 640px) {
+  body.sasv-stock-purchase-explorer .spe-segment span { min-height: 40px; }
+  body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel) .spe-sort-list label { min-height: 40px; }
+}
+body.sasv-stock-purchase-explorer #tableArea thead th .spe-sort {
+  display: inline;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  text-align: inherit;
+  white-space: inherit;
+  cursor: pointer;
+}
+body.sasv-stock-purchase-explorer #tableArea thead th .spe-sort:hover { color: var(--sasv-text); }
+body.sasv-stock-purchase-explorer #tableArea thead th .spe-sort:focus-visible { outline: 2px solid var(--sasv-focus-ring); outline-offset: 2px; }
+body.sasv-stock-purchase-explorer .spe-sort-ind { margin-left: 4px; white-space: nowrap; }
+body.sasv-stock-purchase-explorer .spe-name-alias { color: var(--sasv-text-muted); font-weight: var(--sasv-fw-regular, 400); }
+body.sasv-stock-purchase-explorer .spe-name-fallback { color: var(--sasv-text-muted); }
+@media (min-width: 641px) {
+  /* two columns keep the whole panel, Order included, on screen without scrolling */
+  body.sasv-stock-purchase-explorer :is(#mobileFiltersModal, #sortViewPanel)#sortViewPanel.spe-filters-popover { width: min(360px, calc(100% - 68px)) !important; max-width: 360px; max-height: calc(100vh - 190px); }
+  body.sasv-stock-purchase-explorer .spe-sort-list { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 6px; }
+}
+body.sasv-stock-purchase-explorer .spe-result-card-line1 .spe-result-card-name:has(+ .spe-alias) { flex-basis: 0; }
