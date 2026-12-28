@@ -2,7 +2,6 @@
 
 const { normalizeCompositionReread, normalizeNativeCompositionList } = require("./composition-native-normalizer");
 
-const PRODUCT_ID = 262;
 const EXPECTED_ORIGIN = "https://www.e-aushadhi.gov.in";
 const EXPECTED_ROUTE = "/admin/addcomposition";
 const LIST_INITIAL_LENGTH = 10;
@@ -16,7 +15,9 @@ function rpcArgs(input) {
   return Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined));
 }
 
-function buildCompositionLiveAdapters({ page, callRpc, getWorkerState, liveArmed, log } = {}) {
+function buildCompositionLiveAdapters({ productId: rawProductId, page, callRpc, getWorkerState, liveArmed, log } = {}) {
+  const localProductId = Number(rawProductId);
+  if (!Number.isSafeInteger(localProductId) || localProductId <= 0) throw new Error("COMPOSITION_PRODUCT_REQUIRED");
   if (!page || typeof page.evaluate !== "function") throw new Error("COMPOSITION_PAGE_UNAVAILABLE");
   if (typeof callRpc !== "function") throw new Error("COMPOSITION_RPC_UNAVAILABLE");
   const writeLog = typeof log === "function" ? log : () => {};
@@ -61,8 +62,8 @@ function buildCompositionLiveAdapters({ page, callRpc, getWorkerState, liveArmed
       actionMode: !measured.actiontype?.present ? "MISSING" : !actiontype ? "BLANK" : actiontype === "add" ? "ADD" : /^(edit|update)$/i.test(actiontype) ? "EDIT_OR_UPDATE" : "OTHER",
       productidEqualsServerPortalRef: Boolean(productid && expectedRef && productid === expectedRef),
       producthidEqualsServerPortalRef: Boolean(producthid && expectedRef && producthid === expectedRef),
-      productidEqualsProduct262: productid === String(PRODUCT_ID),
-      producthidEqualsProduct262: producthid === String(PRODUCT_ID),
+      productidEqualsLocalProductId: productid === String(localProductId),
+      producthidEqualsLocalProductId: producthid === String(localProductId),
       productidEqualsProducthid: Boolean(productid && producthid && productid === producthid),
       nativeSaveAvailable: measured.saveAvailable === true,
     };
@@ -79,8 +80,8 @@ function buildCompositionLiveAdapters({ page, callRpc, getWorkerState, liveArmed
       evidence: {
         actualRoute: measured.route,
         expectedRoute: EXPECTED_ROUTE,
-        actualProductId: String(PRODUCT_ID),
-        expectedProductId: String(PRODUCT_ID),
+        actualProductId: String(localProductId),
+        expectedProductId: String(localProductId),
         actualPortalProductRef: productid,
         expectedPortalProductRef: expectedRef,
       },
@@ -177,10 +178,10 @@ function buildCompositionLiveAdapters({ page, callRpc, getWorkerState, liveArmed
   async function loadAuthority({ requireEditPermission = false, requireSaveCapability = false } = {}) {
     const permission = await callRpc("rpc_eaushadhi_require_permission", { p_edit: requireEditPermission === true });
     if (permission == null) return { ok: false, code: "COMPOSITION_PERMISSION_DENIED" };
-    const preflight = await callRpc("rpc_eaushadhi_composition_execution_preflight", { p_product_id: PRODUCT_ID });
+    const preflight = await callRpc("rpc_eaushadhi_composition_execution_preflight", { p_product_id: localProductId });
     if (!preflight || typeof preflight !== "object") return { ok: false, code: "COMPOSITION_PREFLIGHT_MISSING" };
     const content = await callRpc("rpc_eaushadhi_worker_content_get", {
-      p_product_id: PRODUCT_ID,
+      p_product_id: localProductId,
       p_expected_workflow_row_version: Number(preflight.workflow_row_version),
     });
     const identity = await pageIdentity(preflight, requireSaveCapability === true);
@@ -323,7 +324,7 @@ function buildCompositionLiveAdapters({ page, callRpc, getWorkerState, liveArmed
 
   async function invokeSaveOnce(runId) {
     if (liveArmed !== true) return { invoked: false, invokeCount: 0, settled: true, noMutationProven: true };
-    writeLog({ phase: "composition-save", runId, productId: PRODUCT_ID });
+    writeLog({ phase: "composition-save", runId, productId: localProductId });
     const capability = await page.evaluate(() => ({
       actionMode: String(document.querySelector("#actiontype")?.value ?? document.querySelector("input[name='actiontype']")?.value ?? ""),
       saveAvailable: typeof window.SaveData === "function",

@@ -10,13 +10,11 @@ const {
   assessFinalStageVerifyEligibility,
   classifySave,
   createCompositionExecutor,
-  FINAL_STAGE_REQUIRED_MATCHED_IDS,
   recoveryDisposition,
 } = require("../electron/eaushadhi-worker/composition-executor.js");
 const {
   COMPOSITION_LIVE_ARM_DEFAULT,
-  COMPOSITION_FIRST_LIVE_930_RELEASE,
-  COMPOSITION_CONTROLLED_PHASE2_931_RELEASE,
+  COMPOSITION_LINE_ENTRY_RELEASE,
   isCompositionLiveArmedFor,
 } = require("../electron/eaushadhi-worker/composition-live-arm.js");
 const {
@@ -26,7 +24,6 @@ const {
 } = require("../electron/eaushadhi-worker/composition-native-normalizer.js");
 const {
   compositionLiveArmEnabled,
-  assessPhase2Line931ServerAuthority,
   parseCompositionRowId,
 } = require("../electron/eaushadhi-worker/composition-contract.js");
 const {
@@ -70,24 +67,8 @@ const portalRow = (source, id) => ({
   reference: { representation: "VALUE", value: source.reference.portal_value },
 });
 
-function phase2ForRows(rows, activeRun = null) {
-  const portalCount = rows.length;
-  const predecessorConfirmed = portalCount >= 2;
-  const stagePartial = portalCount > 0 && portalCount < 3;
-  const stageMatchCount = portalCount;
-  const serverGateReady =
-    stagePartial === true &&
-    stageMatchCount === 2 &&
-    predecessorConfirmed === true &&
-    !activeRun;
-  return {
-    target_source_composition_line_id: 931,
-    predecessor_source_composition_line_id: 930,
-    predecessor_row_verified_confirmed: predecessorConfirmed,
-    stage_partial: stagePartial,
-    stage_portal_match_count: stageMatchCount,
-    server_gate_ready: serverGateReady,
-  };
+function lineGate(activeRun = null) {
+  return { server_gate_ready: !activeRun };
 }
 
 function authority(rows, activeRun = null, overrides = {}) {
@@ -104,7 +85,7 @@ function authority(rows, activeRun = null, overrides = {}) {
       governed_line_count: 3,
       portal_match_count: rows.length,
     },
-    phase2_line_931: phase2ForRows(rows, activeRun),
+    line_gate: lineGate(activeRun),
     active_run: activeRun,
   };
   const overridePreflight = overrides.preflight || {};
@@ -112,9 +93,9 @@ function authority(rows, activeRun = null, overrides = {}) {
     ...basePreflight,
     ...overridePreflight,
     stage: { ...basePreflight.stage, ...(overridePreflight.stage || {}) },
-    phase2_line_931: {
-      ...basePreflight.phase2_line_931,
-      ...(overridePreflight.phase2_line_931 || {}),
+    line_gate: {
+      ...basePreflight.line_gate,
+      ...(overridePreflight.line_gate || {}),
     },
   };
   return {
@@ -234,16 +215,14 @@ function fakeDeps(authorities, options = {}) {
 }
 
 assert.equal(COMPOSITION_LIVE_ARM_DEFAULT, false);
-assert.equal(COMPOSITION_FIRST_LIVE_930_RELEASE, false);
-assert.equal(COMPOSITION_CONTROLLED_PHASE2_931_RELEASE, true);
-assert.equal(isCompositionLiveArmedFor(262, 930, { EAUSHADHI_COMPOSITION_LIVE_ARM: "true" }), false);
-assert.equal(isCompositionLiveArmedFor(262, 931, {}), false);
-assert.equal(isCompositionLiveArmedFor(262, 931, { EAUSHADHI_COMPOSITION_LIVE_ARM: "false" }), false);
-assert.equal(isCompositionLiveArmedFor(262, 931, { EAUSHADHI_COMPOSITION_LIVE_ARM: "true" }), true);
-assert.equal(isCompositionLiveArmedFor(262, 931, { EAUSHADHI_COMPOSITION_LIVE_ARM: "TRUE" }), false);
-assert.equal(isCompositionLiveArmedFor(262, 931, { EAUSHADHI_COMPOSITION_LIVE_ARM: "1" }), false);
-assert.equal(isCompositionLiveArmedFor(262, 931, { EAUSHADHI_COMPOSITION_LIVE_ARM: true }), false);
-assert.equal(isCompositionLiveArmedFor(261, 931, { EAUSHADHI_COMPOSITION_LIVE_ARM: "true" }), false);
+assert.equal(COMPOSITION_LINE_ENTRY_RELEASE, true);
+const ON = { EAUSHADHI_COMPOSITION_LIVE_ARM: "true" };
+assert.equal(isCompositionLiveArmedFor(262, ON), true);
+assert.equal(isCompositionLiveArmedFor(14, ON), true);
+for (const value of [undefined, "false", "TRUE", "1", true]) {
+  assert.equal(isCompositionLiveArmedFor(262, { EAUSHADHI_COMPOSITION_LIVE_ARM: value }), false);
+}
+for (const product of [undefined, null, 0, -1, 1.5]) assert.equal(isCompositionLiveArmedFor(product, ON), false);
 assert.equal(compositionLiveArmEnabled({ EAUSHADHI_COMPOSITION_LIVE_ARM: "true" }), false);
 
 const parsedId = (markup) => parseCompositionRowId(markup);
@@ -333,7 +312,7 @@ const after930Rows = [portalRow(governed[0], "row-a"), portalRow(governed[1], "r
   assert.equal(result.code, "OFFLINE_MISSING");
   assert.equal(result.mutationAllowed, false);
   assert.deepEqual(result.missingSourceLineIds, [930, 931]);
-  assert.equal(result.controlledPhase2Eligible, false);
+  assert.equal(result.entryEligible, false);
   assert.equal(result.finalStageVerifyEligible, false);
   assert.deepEqual(result.executionEligibleSourceLineIds, []);
   assert.equal(result.stageVerifyEnabled, false);
@@ -341,19 +320,19 @@ const after930Rows = [portalRow(governed[0], "row-a"), portalRow(governed[1], "r
 }
 {
   const result = await createCompositionExecutor().preview(fakeDeps([authority(beforeRows)], { liveArmed: true }));
-  assert.equal(result.controlledPhase2Eligible, false);
-  assert.deepEqual(result.executionEligibleSourceLineIds, []);
+  assert.equal(result.entryEligible, true);
+  assert.deepEqual(result.executionEligibleSourceLineIds, [930, 931]);
   assert.deepEqual(result.missingSourceLineIds, [930, 931]);
 }
 {
   const result = await createCompositionExecutor().preview(fakeDeps([authority(after930Rows)], { liveArmed: true }));
-  assert.equal(result.controlledPhase2Eligible, true);
+  assert.equal(result.entryEligible, true);
   assert.deepEqual(result.executionEligibleSourceLineIds, [931]);
   assert.deepEqual(result.matchedSourceLineIds, [929, 930]);
   assert.deepEqual(result.missingSourceLineIds, [931]);
   assert.equal(result.startEnabled, true);
   assert.equal(result.stageVerifyEnabled, false);
-  assert.equal(result.phase2Line931.server_gate_ready, true);
+  assert.equal(result.entryEligible, true);
 }
 
 // Workflow authority uses only matching positive-integer versions from the canonical nested content path.
@@ -404,88 +383,64 @@ for (const [label, mutate] of [
 }
 
 
-// Phase-2 server/planner eligibility rejections.
-for (const [label, mutate] of [
-  ["server_gate_ready false", (a) => { a.preflight.phase2_line_931.server_gate_ready = false; }],
-  ["predecessor false", (a) => {
-    a.preflight.phase2_line_931.predecessor_row_verified_confirmed = false;
-    a.preflight.phase2_line_931.server_gate_ready = false;
-  }],
-  ["stage_partial false", (a) => {
-    a.preflight.phase2_line_931.stage_partial = false;
-    a.preflight.phase2_line_931.server_gate_ready = false;
-  }],
-  ["portal_match_count wrong", (a) => {
-    a.preflight.phase2_line_931.stage_portal_match_count = 1;
-    a.preflight.phase2_line_931.server_gate_ready = false;
-  }],
-]) {
+// Server gate and fresh-comparison eligibility.
+{
   const sample = authority(after930Rows);
-  mutate(sample);
-  const deps = fakeDeps([sample], { liveArmed: true });
-  const preview = await createCompositionExecutor().preview(deps);
-  assert.equal(preview.controlledPhase2Eligible, false, label);
-  assert.deepEqual(preview.executionEligibleSourceLineIds, [], label);
+  sample.preflight.line_gate.server_gate_ready = false;
+  const preview = await createCompositionExecutor().preview(fakeDeps([sample], { liveArmed: true }));
+  assert.equal(preview.entryEligible, false);
+  assert.deepEqual(preview.executionEligibleSourceLineIds, []);
   const start = await createCompositionExecutor().startLine(fakeDeps([sample], { liveArmed: true }), {
     sourceCompositionLineId: 931,
     userConfirmed: true,
   });
-  assert.equal(start.code, "COMPOSITION_CONTROLLED_TARGET_REJECTED", label);
-  assert.equal(start.mutated, false, label);
+  assert.equal(start.code, "COMPOSITION_TARGET_REJECTED");
+  assert.equal(start.mutated, false);
 }
+// Any missing line may be chosen; an already matched one may not.
 {
-  const deps = fakeDeps([authority(beforeRows)], { liveArmed: true });
-  const preview = await createCompositionExecutor().preview(deps);
-  assert.equal(preview.controlledPhase2Eligible, false);
-  assert.deepEqual(preview.missingSourceLineIds, [930, 931]);
-  const start = await createCompositionExecutor().startLine(deps, { sourceCompositionLineId: 931, userConfirmed: true });
-  assert.equal(start.code, "COMPOSITION_CONTROLLED_TARGET_REJECTED");
-}
-{
-  const sample = authority(after930Rows);
-  sample.portalListEvidence.rows = [portalRow(governed[0], "row-a"), portalRow(governed[2], "row-c")];
-  sample.portalListEvidence.totalCount = 2;
-  sample.preflight.phase2_line_931 = phase2ForRows(sample.portalListEvidence.rows);
-  const deps = fakeDeps([sample], { liveArmed: true });
-  const preview = await createCompositionExecutor().preview(deps);
-  assert.equal(preview.controlledPhase2Eligible, false);
-  const start = await createCompositionExecutor().startLine(deps, { sourceCompositionLineId: 931, userConfirmed: true });
-  assert.equal(start.code, "COMPOSITION_CONTROLLED_TARGET_REJECTED");
+  const preview = await createCompositionExecutor().preview(fakeDeps([authority(beforeRows)], { liveArmed: true }));
+  assert.equal(preview.entryEligible, true);
+  assert.deepEqual(preview.executionEligibleSourceLineIds, [930, 931]);
+  assert.deepEqual(preview.missingLines.map((item) => item.ingredientName), ["Karpura", "Keram"]);
+  const matched = await createCompositionExecutor().startLine(fakeDeps([authority(beforeRows)], { liveArmed: true }), { sourceCompositionLineId: 929, userConfirmed: true });
+  assert.equal(matched.code, "TARGET_NOT_EXACTLY_MISSING");
+  assert.equal(matched.mutated, false);
 }
 {
   const conflict = structuredClone(after930Rows);
   conflict.push({ ...portalRow(governed[1], "row-x"), ingredientFormValue: "999" });
   const sample = authority(conflict);
-  sample.preflight.phase2_line_931 = {
-    ...phase2ForRows(after930Rows),
+  sample.preflight.line_gate = {
+    ...lineGate(),
     server_gate_ready: true,
     predecessor_row_verified_confirmed: true,
     stage_partial: true,
     stage_portal_match_count: 2,
   };
   const deps = fakeDeps([sample], { liveArmed: true });
-  assert.equal((await createCompositionExecutor().preview(deps)).controlledPhase2Eligible, false);
-  assert.equal((await createCompositionExecutor().startLine(deps, { sourceCompositionLineId: 931, userConfirmed: true })).code, "COMPOSITION_CONTROLLED_TARGET_REJECTED");
+  assert.equal((await createCompositionExecutor().preview(deps)).entryEligible, false);
+  assert.equal((await createCompositionExecutor().startLine(deps, { sourceCompositionLineId: 931, userConfirmed: true })).code, "COMPOSITION_TARGET_REJECTED");
 }
 {
   const dup = [portalRow(governed[0], "row-a"), portalRow(governed[1], "row-b"), { ...portalRow(governed[1], "row-b2") }];
   const sample = authority(dup);
-  sample.preflight.phase2_line_931 = { ...phase2ForRows(after930Rows), server_gate_ready: true };
+  sample.preflight.line_gate = { ...lineGate(), server_gate_ready: true };
   const deps = fakeDeps([sample], { liveArmed: true });
-  assert.equal((await createCompositionExecutor().startLine(deps, { sourceCompositionLineId: 931, userConfirmed: true })).code, "COMPOSITION_CONTROLLED_TARGET_REJECTED");
+  assert.equal((await createCompositionExecutor().startLine(deps, { sourceCompositionLineId: 931, userConfirmed: true })).code, "COMPOSITION_TARGET_REJECTED");
 }
 {
   const extra = [...after930Rows, { ...portalRow(governed[0], "row-z"), ingredientName: "Extra", scientificName: "Extra sci" }];
   const sample = authority(extra);
-  sample.preflight.phase2_line_931 = { ...phase2ForRows(after930Rows), server_gate_ready: true };
+  sample.preflight.line_gate = { ...lineGate(), server_gate_ready: true };
   const deps = fakeDeps([sample], { liveArmed: true });
-  assert.equal((await createCompositionExecutor().startLine(deps, { sourceCompositionLineId: 931, userConfirmed: true })).code, "COMPOSITION_CONTROLLED_TARGET_REJECTED");
+  assert.equal((await createCompositionExecutor().startLine(deps, { sourceCompositionLineId: 931, userConfirmed: true })).code, "COMPOSITION_TARGET_REJECTED");
 }
 {
   const sample = authority(after930Rows);
   sample.content.composition[2].review_status = "DRAFT";
   const deps = fakeDeps([sample], { liveArmed: true });
-  assert.equal((await createCompositionExecutor().startLine(deps, { sourceCompositionLineId: 931, userConfirmed: true })).code, "COMPOSITION_CONTROLLED_TARGET_REJECTED");
+  assert.equal((await createCompositionExecutor().startLine(deps, { sourceCompositionLineId: 931, userConfirmed: true })).code, "COMPOSITION_TARGET_REJECTED");
 }
 {
   const deps = fakeDeps([authority(after930Rows, {
@@ -496,7 +451,7 @@ for (const [label, mutate] of [
     workflow_row_version: 11,
     content_hash: HASH,
   })], { liveArmed: true });
-  assert.equal((await createCompositionExecutor().preview(deps)).controlledPhase2Eligible, false);
+  assert.equal((await createCompositionExecutor().preview(deps)).entryEligible, false);
   assert.equal((await createCompositionExecutor().startLine(deps, { sourceCompositionLineId: 931, userConfirmed: true })).code, "ACTIVE_RUN_EXISTS");
 }
 
@@ -536,15 +491,15 @@ for (const [label, mutate, code] of [
 {
   const deps = fakeDeps([authority(after930Rows)], { liveArmed: true });
   const result = await createCompositionExecutor().startLine(deps, { sourceCompositionLineId: 999, userConfirmed: true });
-  assert.equal(result.code, "COMPOSITION_CONTROLLED_TARGET_REJECTED");
-  assert.equal(deps.calls.length, 0);
+  assert.equal(result.code, "TARGET_NOT_EXACTLY_MISSING");
+  assert.equal(deps.calls.some(([name]) => name === "armRun"), false);
   assert.equal(deps.calls.some(([name]) => name === "armRun"), false);
 }
 {
   const deps = fakeDeps([authority(after930Rows)], { liveArmed: true });
   const result = await createCompositionExecutor().startLine(deps, { sourceCompositionLineId: 930, userConfirmed: true });
-  assert.equal(result.code, "COMPOSITION_CONTROLLED_TARGET_REJECTED");
-  assert.equal(deps.calls.length, 0);
+  assert.equal(result.code, "TARGET_NOT_EXACTLY_MISSING");
+  assert.equal(deps.calls.some(([name]) => name === "armRun"), false);
 }
 
 // Trusted injected arm exercises arm -> server projection -> one Save -> durable outcome -> verification.
@@ -935,6 +890,7 @@ const nativeFillTarget = {
 {
   const harness = nativeFillOrderHarness();
   const adapter = buildCompositionLiveAdapters({
+    productId: 262,
     page: harness.page,
     callRpc: async () => ({}),
     getWorkerState: () => "READY",
@@ -974,6 +930,7 @@ const nativeFillTarget = {
 async function loadIdentityAuthority(options, request = {}) {
   const harness = pageIdentityHarness(options);
   const adapter = buildCompositionLiveAdapters({
+    productId: 262,
     page: harness.page,
     callRpc: harness.callRpc,
     getWorkerState: () => "READY",
@@ -1000,7 +957,7 @@ async function loadIdentityAuthority(options, request = {}) {
   assert.equal(result.ok, true);
   assert.deepEqual(harness.calls.find(([name]) => name === "list"), ["list", REF]);
   assert.equal(result.pageIdentityDiagnostics.productidEqualsServerPortalRef, true);
-  assert.equal(result.pageIdentityDiagnostics.producthidEqualsProduct262, true);
+  assert.equal(result.pageIdentityDiagnostics.producthidEqualsLocalProductId, true);
   assert.equal(result.pageIdentityDiagnostics.actionMode, "EDIT_OR_UPDATE");
   assert.equal(result.pageIdentityDiagnostics.id.classification, "NONBLANK");
   assert.doesNotMatch(JSON.stringify(result.pageIdentityDiagnostics), new RegExp(REF));
@@ -1053,7 +1010,7 @@ async function loadIdentityAuthority(options, request = {}) {
 // Native SaveData contract: observer first, exact endpoint, bounded business result.
 {
   const harness = nativeSaveHarness();
-  const adapters = buildCompositionLiveAdapters({ page: harness.page, callRpc: async () => ({}), liveArmed: true });
+  const adapters = buildCompositionLiveAdapters({ productId: 262, page: harness.page, callRpc: async () => ({}), liveArmed: true });
   const observed = await adapters.invokeSaveOnce(runId);
   assert.equal(harness.invocationCount(), 1);
   assert.ok(harness.events.indexOf("on:request") < harness.events.indexOf("invoke:SaveData"));
@@ -1063,19 +1020,19 @@ async function loadIdentityAuthority(options, request = {}) {
 }
 {
   const harness = nativeSaveHarness({ returnedFalse: true, requests: 0 });
-  const observed = await buildCompositionLiveAdapters({ page: harness.page, callRpc: async () => ({}), liveArmed: true }).invokeSaveOnce(runId);
+  const observed = await buildCompositionLiveAdapters({ productId: 262, page: harness.page, callRpc: async () => ({}), liveArmed: true }).invokeSaveOnce(runId);
   assert.equal(observed.rejectionReason, "NATIVE_SAVE_VALIDATION_REJECTED");
   assert.equal(classifySave(observed).outcome, "REJECTED");
 }
 {
   const harness = nativeSaveHarness({ requests: 2 });
-  const observed = await buildCompositionLiveAdapters({ page: harness.page, callRpc: async () => ({}), liveArmed: true }).invokeSaveOnce(runId);
+  const observed = await buildCompositionLiveAdapters({ productId: 262, page: harness.page, callRpc: async () => ({}), liveArmed: true }).invokeSaveOnce(runId);
   assert.equal(observed.matchingRequestCount, 2);
   assert.equal(classifySave(observed).outcome, "AMBIGUOUS");
 }
 {
   const harness = nativeSaveHarness({ actionMode: "edit" });
-  const observed = await buildCompositionLiveAdapters({ page: harness.page, callRpc: async () => ({}), liveArmed: true }).invokeSaveOnce(runId);
+  const observed = await buildCompositionLiveAdapters({ productId: 262, page: harness.page, callRpc: async () => ({}), liveArmed: true }).invokeSaveOnce(runId);
   assert.equal(observed.rejectionReason, "NATIVE_ACTION_MODE_NOT_ADD");
   assert.equal(harness.invocationCount(), 0);
 }
@@ -1159,8 +1116,7 @@ const activeRun = (status) => ({
     false,
     "OFFLINE_MISSING must not be final-stage eligible",
   );
-  assert.deepEqual(FINAL_STAGE_REQUIRED_MATCHED_IDS, [929, 930, 931]);
-}
+  }
 
 function finalStagePlanner(overrides = {}) {
   return {
@@ -1266,7 +1222,7 @@ function finalStageAuthority(overrides = {}) {
   assert.equal(result.code, "ALREADY_COMPLETE");
   assert.equal(result.finalStageVerifyEligible, true);
   assert.equal(result.stageVerifyEnabled, true);
-  assert.equal(result.controlledPhase2Eligible, false);
+  assert.equal(result.entryEligible, false);
   assert.deepEqual(result.executionEligibleSourceLineIds, []);
   assert.deepEqual(result.matchedSourceLineIds, [929, 930, 931]);
   assert.deepEqual(result.missingSourceLineIds, []);
@@ -1291,7 +1247,7 @@ function finalStageAuthority(overrides = {}) {
   assert.equal(result.code, "OFFLINE_MISSING");
   assert.equal(result.finalStageVerifyEligible, false);
   assert.equal(result.stageVerifyEnabled, false);
-  assert.equal(result.controlledPhase2Eligible, true);
+  assert.equal(result.entryEligible, true);
 }
 
 // Final stage proof is a distinct server-only action with no portal Save.
@@ -1366,14 +1322,12 @@ const files = {
 };
 assert.equal((`${files.contract}\n${files.arm}`.match(/const COMPOSITION_LIVE_ARM_DEFAULT = false/g) || []).length, 1);
 assert.equal((`${files.contract}\n${files.arm}`.match(/COMPOSITION_LIVE_ARM_DEFAULT = false/g) || []).length, 1);
-assert.equal((`${files.contract}\n${files.arm}`.match(/COMPOSITION_FIRST_LIVE_930_RELEASE = false/g) || []).length, 1);
-assert.equal((`${files.contract}\n${files.arm}`.match(/COMPOSITION_CONTROLLED_PHASE2_931_RELEASE = true/g) || []).length, 1);
-assert.match(files.contract, /Number\(sourceCompositionLineId\) === COMPOSITION_CONTROLLED_SOURCE_LINE_ID/);
-assert.match(files.worker, /sourceCompositionLineId !== 931/);
-assert.match(files.executor, /targetId !== CONTROLLED_SOURCE_LINE_ID/);
-assert.match(files.executor, /targetId !== CONTROLLED_SOURCE_LINE_ID[\s\S]*?deps\.liveArmed[\s\S]*?await collect\(deps/);
-assert.match(files.executor, /assessPhase2Line931ServerAuthority/);
-assert.match(files.executor, /phase2_line_931/);
+assert.equal((`${files.contract}\n${files.arm}`.match(/const COMPOSITION_LINE_ENTRY_RELEASE = true/g) || []).length, 1);
+for (const source of [files.contract, files.arm, files.executor, files.adapter]) {
+  assert.doesNotMatch(source, /\b(262|929|930|931)\b/, "no product or line is wired into Composition entry");
+}
+assert.match(files.executor, /targetId === null[\s\S]*?deps\.liveArmed[\s\S]*?await collect\(deps/);
+assert.match(files.executor, /line_gate\?\.server_gate_ready !== true/);
 assert.doesNotMatch(files.executor, /stage\.row_version === 10|workflow_row_version === 11/);
 assert.doesNotMatch(files.contract, /stage\.row_version === 10|workflow_row_version === 11/);
 const trustedDepsBuilder = files.worker.match(
@@ -1409,8 +1363,8 @@ assert.ok(files.adapter.indexOf("select(typeSelectors") < files.adapter.indexOf(
 assert.match(files.adapter, /async function verifyFilledTarget/);
 assert.match(files.adapter, /POST_FILL_SELECT_MISMATCH/);
 assert.match(files.control, /executionEligibleSourceLineIds/);
-assert.match(files.control, /Enter line 931 - Kēram/);
-assert.match(files.control, /controlledPhase2Eligible/);
+assert.match(files.control, /`Enter \$\{lineNames\.get\(Number\(id\)\)\}`/);
+assert.match(files.control, /entryEligible/);
 assert.match(files.control, /finalStageVerifyEligible/);
 assert.match(files.control, /btnWorkerCompositionVerifyStage/);
 assert.match(files.control, /submitWorkerCompositionVerifyStage/);
@@ -1420,27 +1374,27 @@ assert.match(files.control, /COMPOSITION_PORTAL_VERIFIED/);
 assert.match(files.control, /previewWorkerComposition\(state\.selectedProductId, token\)/);
 assert.match(files.control, /renderReadiness\(\)/);
 assert.doesNotMatch(files.control, /Enter line 930 - Karpūra/);
-assert.match(files.html, /source line 931 - Kēram/);
-assert.match(files.html, /Confirm &amp; enter Kēram/);
+assert.match(files.html, /id="compositionConfirmTarget"/);
+assert.match(files.html, /Confirm &amp; enter line/);
 assert.doesNotMatch(files.control.match(/function compositionPortalExecutionHtml\(\)[\s\S]*?function dictionaryStatusLabel/)?.[0] || "", /blockers\.join\(/);
 assert.match(files.html, /id="compositionConfirmBackdrop"/);
 assert.match(files.html, /ambiguous Save is recorded and is never retried automatically/);
 assert.match(files.html, /id="compositionStageVerifyConfirmBackdrop"/);
-assert.match(files.html, /Product 262 - Karpooradi Thailam/);
-assert.match(files.html, /All 3 governed Composition rows are currently portal matched/);
+assert.match(files.html, /id="compositionStageVerifyTarget"/);
+assert.match(files.html, /id="compositionStageVerifyCount"/);
+assert.doesNotMatch(files.html, /Kēram|Karpooradi/);
 assert.match(files.html, /does NOT add, edit or delete Composition rows/);
 assert.match(files.html, /PORTAL_VERIFIED in the controlled server lifecycle/);
 assert.match(files.html, /does NOT perform QC Register work/);
 assert.match(files.html, /does NOT final Submit the product/);
 assert.match(files.html, /Confirm &amp; verify Composition stage/);
 assert.match(files.executor, /assessFinalStageVerifyEligibility/);
-assert.match(files.executor, /FINAL_STAGE_REQUIRED_MATCHED_IDS = \[929, 930, 931\]/);
 assert.match(files.executor, /stageVerifyEnabled: finalStageVerifyEligible/);
 const finalStageHelperSrc =
   files.executor.match(/function assessFinalStageVerifyEligibility\([\s\S]*?\r?\n\}\r?\n\r?\nfunction previewProjection/)?.[0] || "";
 assert.match(finalStageHelperSrc, /ALREADY_COMPLETE/);
 assert.doesNotMatch(finalStageHelperSrc, /liveArmed/);
-assert.doesNotMatch(finalStageHelperSrc, /controlledPhase2Eligible|assessPhase2PlannerPartition/);
+assert.doesNotMatch(finalStageHelperSrc, /entryEligible|assessPhase2PlannerPartition/);
 const verifyStageSrc =
   files.executor.match(/async function verifyStage\([\s\S]*?\r?\n  \}\r?\n\r?\n  return \{ preview/)?.[0] || "";
 assert.match(verifyStageSrc, /assessFinalStageVerifyEligibility\(collected\.authority, collected\.planner\)/);
@@ -1487,7 +1441,7 @@ for (const channel of ["composition-preview", "composition-start-line", "composi
   assert.match(files.ipc, new RegExp(channel));
   assert.match(files.preload, new RegExp(channel));
 }
-assert.match(files.control, /Composition live execution is not armed/);
+assert.match(files.control, /Composition entry is switched off in this app/);
 assert.doesNotMatch(`${files.ipc}\n${files.preload}`, /page\.evaluate|rpcName|plannerReport.*payload/);
 
 

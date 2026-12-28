@@ -939,13 +939,14 @@ function createEaushadhiWorker({
     };
   }
 
-  function buildCompositionTrustedDeps(accessToken, sourceCompositionLineId = 931) {
+  function buildCompositionTrustedDeps(accessToken, productId) {
     const activePage = controlledPage;
-    const liveArmed = isCompositionLiveArmedFor(PD_PRODUCT_ID, sourceCompositionLineId);
+    const liveArmed = isCompositionLiveArmedFor(productId);
     let adapters = null;
     const getAdapters = () => {
       if (!adapters) {
         adapters = buildCompositionLiveAdapters({
+          productId,
           page: activePage,
           callRpc: (name, args) => rpcCall(accessToken, name, args),
           getWorkerState: () => machine.get(),
@@ -956,7 +957,7 @@ function createEaushadhiWorker({
       return adapters;
     };
     return {
-      productId: PD_PRODUCT_ID,
+      productId,
       liveArmed,
       loadAuthority: (options) => getAdapters().loadAuthority(options),
       recheckMutationIdentity: (portalProductRef) =>
@@ -975,28 +976,18 @@ function createEaushadhiWorker({
   async function previewCompositionExecution(rawProductId, rawAccessToken) {
     const id = validateProductId(rawProductId);
     const accessToken = validateAccessToken(rawAccessToken);
-    if (id !== PD_PRODUCT_ID) {
-      return { ok: false, code: "PRODUCT_LOCK_REJECTED", message: `Composition V1 accepts only product_id ${PD_PRODUCT_ID}.` };
-    }
-    return compositionExecutor.preview(buildCompositionTrustedDeps(accessToken, 931));
+    return compositionExecutor.preview(buildCompositionTrustedDeps(accessToken, id));
   }
 
   async function startCompositionLineExecution(rawProductId, rawAccessToken, rawOptions = {}) {
     const id = validateProductId(rawProductId);
     const accessToken = validateAccessToken(rawAccessToken);
     const command = sanitizeRendererCommand(rawOptions);
-    if (id !== PD_PRODUCT_ID) {
-      return { ok: false, code: "PRODUCT_LOCK_REJECTED", message: `Composition V1 accepts only product_id ${PD_PRODUCT_ID}.` };
-    }
     const sourceCompositionLineId = sourceIdFromRenderer(rawOptions?.sourceCompositionLineId);
-    if (sourceCompositionLineId !== 931) {
-      return {
-        ok: false,
-        code: "COMPOSITION_CONTROLLED_TARGET_REJECTED",
-        message: "Controlled Phase-2 Composition execution accepts only Product 262 line 931.",
-      };
+    if (sourceCompositionLineId === null) {
+      return { ok: false, code: "COMPOSITION_TARGET_REJECTED", message: "Choose one Composition line." };
     }
-    return compositionExecutor.startLine(buildCompositionTrustedDeps(accessToken, sourceCompositionLineId), {
+    return compositionExecutor.startLine(buildCompositionTrustedDeps(accessToken, id), {
       sourceCompositionLineId,
       userConfirmed: command.userConfirmed === true,
     });
@@ -1016,10 +1007,7 @@ function createEaushadhiWorker({
     const id = validateProductId(rawProductId);
     const accessToken = validateAccessToken(rawAccessToken);
     const command = sanitizeRendererCommand(rawOptions);
-    if (id !== PD_PRODUCT_ID) {
-      return { ok: false, code: "PRODUCT_LOCK_REJECTED", message: `Composition V1 accepts only product_id ${PD_PRODUCT_ID}.` };
-    }
-    return compositionExecutor.recoverRun(buildCompositionTrustedDeps(accessToken), {
+    return compositionExecutor.recoverRun(buildCompositionTrustedDeps(accessToken, id), {
       runId: runIdFromRenderer(rawOptions?.runId),
       userConfirmed: command.userConfirmed === true,
     });
@@ -1029,10 +1017,7 @@ function createEaushadhiWorker({
     const id = validateProductId(rawProductId);
     const accessToken = validateAccessToken(rawAccessToken);
     const command = sanitizeRendererCommand(rawOptions);
-    if (id !== PD_PRODUCT_ID) {
-      return { ok: false, code: "PRODUCT_LOCK_REJECTED", message: `Composition V1 accepts only product_id ${PD_PRODUCT_ID}.` };
-    }
-    return compositionExecutor.verifyStage(buildCompositionTrustedDeps(accessToken), {
+    return compositionExecutor.verifyStage(buildCompositionTrustedDeps(accessToken, id), {
       userConfirmed: command.userConfirmed === true,
     });
   }
