@@ -31,7 +31,7 @@ const ICONS = {
 const qcrButton = (action, label, icon, { primary = false, attrs = "", hint = true } = {}) =>
   `<button type="button" class="icon-btn with-label ea-doc-btn ${primary ? "primary ea-btn ea-btn--primary" : "ea-btn ea-btn--secondary"}" data-qcr="${action}"${hint ? ` title="${esc(label)}"` : ""}${attrs}>${ICONS[icon]}<span class="ea-doc-btn-label">${esc(label)}</span></button>`;
 
-export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () => {}, confirmDiscard = async () => true, onOpenDocuments = () => {}, onOpenReport = null, onLoaded = () => {} }) {
+export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () => {}, confirmDiscard = async () => true, onOpenDocuments = () => {}, onOpenReport = null, onLoaded = () => {}, approvalBlock = () => "" }) {
   const S = { notYet: false, productId: null, loading: false, error: "", data: null, selected: null, draft: {}, ack: false, verifyOpen: false, facts: emptyFactEvidence(),
     attest: false, reopenOpen: false, reopenReason: REOPEN_REASON, reopenWord: "", busy: false, notice: "", dirty: false, token: 0, labsFailed: false, labsBusy: false,
     saveState: "", edits: 0 };
@@ -55,7 +55,8 @@ export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () 
 
   const missing = () => missingForApproval(S.draft, code(), study());
   const needsBinding = () => S.selected !== "new" && code() !== NA_CODE && reportNeedsBinding(savedDraft(), study());
-  const canApprove = () => writable() && !S.dirty && !needsBinding() && missing().length === 0;
+  const blockedBy = () => (S.selected === "new" ? "" : approvalBlock(S.selected) || "");
+  const canApprove = () => writable() && !S.dirty && !needsBinding() && missing().length === 0 && !blockedBy();
 
   function cancelAutosave() { if (timer) clearTimeout(timer); timer = null; }
 
@@ -279,7 +280,7 @@ export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () 
     const note = frozen() ? "Changes are paused for a few minutes while the document system is being switched over. You can read everything here; nothing needs to be done."
       : verified() || isNew ? ""
       : bind ? "The checked report is not yet part of the saved study. Press Save study."
-      : S.saveState === "failed" ? "The latest change is not saved." : "";
+      : S.saveState === "failed" ? "The latest change is not saved." : blockedBy();
     return `<section class="section-card${verified() ? " is-verified" : ""}" data-testid="qcr-bar">
       ${head("Study", info, statusChip() + saveStateHtml(), `<div class="ux6-section-actions"><div class="action-row">${buttons}</div></div>`)}
       <p class="muted-note" data-qcr-missing${!verified() && !frozen() && gaps.length ? "" : " hidden"}>${missingText(gaps)}</p>
@@ -419,5 +420,6 @@ export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () 
     reload: () => load(S.productId),
     cardStates: (productId) => (S.productId === productId ? qcCardStates(S.data) : null),
     hasUnsaved: () => S.dirty === true,
+    repaint: () => { if (S.data && !S.verifyOpen && !S.reopenOpen) paint(); },
   };
 }

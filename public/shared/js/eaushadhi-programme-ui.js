@@ -20,6 +20,7 @@ import { announce, badge, pill, esc, layerDepth, openDialog, pushLayer, removeLa
 import * as W from "./eaushadhi-programme-workspace.js";
 import { emptyWorklistStatus, readServerStatusMap, rowAuthority, rowNote } from "./eaushadhi-programme-worklist.js";
 import { onReviewWrite } from "./eaushadhi-review-api.js";
+import { docInfo } from "./eaushadhi-documents-ui.js";
 import { createDocumentRegisterUi } from "./eaushadhi-documents-register.js";
 
 export const NAV_ITEMS = Object.freeze([
@@ -54,7 +55,7 @@ function makeApi() {
 export function createProgrammeUi(host) {
   const $ = (id) => document.getElementById(id);
   const api = host.api || makeApi();
-  const documentRegister = createDocumentRegisterUi({ rpc: (name) => supabase.rpc(name) });
+  const documentRegister = createDocumentRegisterUi({ rpc: (name) => supabase.rpc(name), actions: host.sharedCopy || null, classify: host.classificationRows });
   const summaryRunner = createLatestRunner();
   const listRunner = createLatestRunner();
   const readinessRunner = createLatestRunner();
@@ -68,7 +69,7 @@ export function createProgrammeUi(host) {
     list: { filters: M.emptyFilters(), draft: null, pageSize: LIST_PAGE_SIZE, more: "idle", restoreLimit: null, status: "idle", data: null, error: null, scroll: 0, focusId: null, mode: "products" },
     reviewLane: "verification",
     outstanding: { category: "", text: "" },
-    activity: { status: "idle", data: null, error: null },
+    activity: { status: "idle", items: [], total: 0, people: [], error: null, more: "idle", filters: { search: "", kind: "", person: "", from: "", to: "" } },
     serverStatus: new Map(),
     ws: { productId: null, status: "idle", data: null, error: null },
     wl: emptyWorklistStatus(),
@@ -565,6 +566,11 @@ export function createProgrammeUi(host) {
 
   /** Infinite scroll: fetch the next step when the table is scrolled near its end. */
   function maybeLoadMore() {
+    if (S.view === "activity") {
+      const box = $("eapListScroll");
+      if (box && S.activity.more === "idle" && box.scrollHeight - box.scrollTop - box.clientHeight <= 240) void loadActivity({ more: true });
+      return;
+    }
     const L = S.list;
     if (S.view !== "products" || L.status !== "ready" || L.more === "loading" || !L.data || L.data.nextCursor == null) return;
     const sc = $("eapListScroll");
@@ -780,30 +786,163 @@ export function createProgrammeUi(host) {
   }
 
   /* ---- activity ---- */
+  const ACTIVITY_PAGE = 50;
+  const ACTIVITY_INFO = "Changes made by people, from the permanent change record. Repeated saves of the same thing within 10 minutes show as one line. Changes the system makes by itself are left out.";
+  const ACTIVITY_KINDS = [["details", "Product Details"], ["classification", "Classification"], ["composition", "Composition"], ["qc", "QC Register"], ["documents", "Documents"], ["approval", "Product approval"], ["portal", "Portal entry"], ["lists", "Reference and portal lists"]];
+  const activityRunner = createLatestRunner();
+  const emptyActivityFilters = () => ({ search: "", kind: "", person: "", from: "", to: "" });
+  const activityLayer = { el: null, trap: false, close: (o) => closeActivityFilters(o) };
+
   function renderActivityShell() {
-    view().innerHTML = `<div class="eap-view" data-view="activity">
-      <div class="eap-view-head"><div><h2 id="eapViewTitle" class="visually-hidden">Activity</h2><p class="eap-muted">Recent changes you are allowed to read. Read-only.</p></div></div>
-      <div id="eapActivityBody" aria-live="polite">${loadingHtml("Loading activity\u2026")}</div></div>`;
+    const f = S.activity.filters;
+    view().innerHTML = `<div class="eap-view eap-view--list" data-view="activity">
+      <h2 id="eapViewTitle" class="visually-hidden">Activity</h2>
+      <div class="eap-toolbar" role="search">
+        <button type="button" class="eap-filter-btn" id="eapActFilterBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="eapActFilterPanel" aria-label="Filters" title="Filters" data-eap-act="open-activity-filters">${iconHtml("filter", 16)}<span class="eap-count" id="eapActFilterCount" hidden></span></button>
+        <div class="eap-search"><label class="eap-sr-only" for="eapActSearch">Search by product name or ID</label>${iconHtml("search", 16)}<input id="eapActSearch" type="search" inputmode="search" autocomplete="off" placeholder="Search product" value="${esc(f.search)}" /><span id="eapActCount" class="eap-searchcount" role="status" aria-live="polite"></span></div>
+        ${docInfo("Activity", ACTIVITY_INFO)}
+        <div id="eapActFilterPanel" class="eap-filter-panel" role="dialog" aria-labelledby="eapActFilterTitle" aria-modal="false" tabindex="-1" hidden></div></div>
+      <div id="eapActChips" class="eap-chips" aria-label="Active filters"></div>
+      <div class="eap-list-card"><div class="eap-list-body" id="eapActivityBody"></div></div></div>`;
+    paintActivityChips();
   }
 
-  async function loadActivity() {
-    S.activity.status = "loading";
-    try {
-      const rows = await host.fetchRecentActivity();
-      S.activity = { status: "ready", data: rows, error: null, at: new Date().toISOString() };
-    } catch (err) {
-      S.activity = { status: "error", data: null, error: await describeError(err, "activity") };
+  function activityChips() {
+    const f = S.activity.filters;
+    const person = S.activity.people.find((p) => p.id === f.person);
+    return [["kind", ACTIVITY_KINDS.find(([k]) => k === f.kind)?.[1]], ["person", f.person && (person?.name || "One person")], ["from", f.from && `From ${f.from}`], ["to", f.to && `To ${f.to}`]].filter(([, label]) => label);
+  }
+
+  function paintActivityChips() {
+    const chips = activityChips();
+    const count = $("eapActFilterCount");
+    if (count) { count.hidden = !chips.length; count.textContent = String(chips.length); }
+    $("eapActFilterBtn")?.setAttribute("aria-label", chips.length ? `Filters, ${chips.length} active` : "Filters");
+    const el = $("eapActChips");
+    if (el) el.innerHTML = chips.map(([key, label]) => `<button type="button" class="eap-chip" data-eap-clear-activity="${key}" aria-label="Remove filter: ${esc(label)}">${esc(label)} <span aria-hidden="true">\u2715</span></button>`).join("") + (chips.length ? `<button type="button" class="eap-link" data-eap-act="reset-activity-filters">Clear all</button>` : "");
+  }
+
+  function paintActivityFilterPanel() {
+    const panel = $("eapActFilterPanel");
+    if (!panel) return;
+    const f = S.activity.filters;
+    const sel = (key, label, opts) => `<label class="eap-field"><span>${label}</span><select id="eapAct_${key}" data-activity-filter="${key}" class="eap-control"><option value="">Any</option>${opts.map(([v, t]) => `<option value="${esc(v)}"${f[key] === v ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
+    const date = (key, label) => `<label class="eap-field"><span>${label}</span><input type="date" id="eapAct_${key}" data-activity-filter="${key}" class="eap-control" value="${esc(f[key])}" /></label>`;
+    panel.innerHTML = `<div class="eap-filter-inner"><div class="eap-filter-head"><span class="eap-filter-title" id="eapActFilterTitle">Filters</span><button type="button" class="eap-icon-btn" data-eap-act="close-activity-filters" aria-label="Close filters" title="Close">\u2715</button></div>
+      <div class="eap-fsec"><div class="eap-fsec-title">Change</div><div class="eap-fgrid">${sel("kind", "Type of change", ACTIVITY_KINDS)}${sel("person", "Person", S.activity.people.map((p) => [p.id, p.name]))}</div></div>
+      <div class="eap-fsec"><div class="eap-fsec-title">Date</div><div class="eap-fgrid">${date("from", "From")}${date("to", "To")}</div></div>
+      <div class="eap-filter-foot"><button type="button" class="eap-btn eap-btn--quiet" data-eap-act="reset-activity-filters">Clear all</button></div></div>`;
+  }
+
+  function openActivityFilters() {
+    const panel = $("eapActFilterPanel");
+    if (!panel) return;
+    S.activity.trigger = document.activeElement;
+    paintActivityFilterPanel();
+    panel.hidden = false;
+    $("eapActFilterBtn")?.setAttribute("aria-expanded", "true");
+    const phone = isPhone();
+    panel.setAttribute("aria-modal", phone ? "true" : "false");
+    panel.classList.toggle("is-sheet", phone);
+    activityLayer.el = panel;
+    activityLayer.trap = phone;
+    pushLayer(activityLayer);
+    if (phone) setBackgroundInertExcept(panel, true);
+    (panel.querySelector("select, input") || panel).focus({ preventScroll: true });
+  }
+
+  function closeActivityFilters({ restoreFocus = true } = {}) {
+    const panel = $("eapActFilterPanel");
+    if (!panel || panel.hidden) return;
+    panel.hidden = true;
+    removeLayer(activityLayer);
+    $("eapActFilterBtn")?.setAttribute("aria-expanded", "false");
+    if (sheetInert) setBackgroundInertExcept(panel, false);
+    if (restoreFocus) $("eapActFilterBtn")?.focus({ preventScroll: true });
+  }
+
+  function setActivityFilter(key, value) {
+    S.activity.filters = { ...S.activity.filters, [key]: value };
+    paintActivityChips();
+    void loadActivity();
+  }
+
+  function resetActivityFilters() {
+    S.activity.filters = { ...emptyActivityFilters(), search: S.activity.filters.search };
+    paintActivityChips();
+    if ($("eapActFilterPanel") && !$("eapActFilterPanel").hidden) paintActivityFilterPanel();
+    void loadActivity();
+  }
+
+  async function loadActivity({ more = false } = {}) {
+    const A = S.activity;
+    if (more && (A.more === "loading" || A.status !== "ready" || A.items.length >= A.total)) return;
+    const body = $("eapActivityBody");
+    if (more) A.more = "loading";
+    else {
+      A.status = "loading";
+      A.more = "idle";
+      if (body && !A.items.length) body.innerHTML = loadingHtml("Loading activity\u2026");
     }
+    paintActivityMore();
+    const f = A.filters;
+    try {
+      const out = await activityRunner.run(() => host.fetchRecentActivity({ ...f, limit: ACTIVITY_PAGE, offset: more ? A.items.length : 0 }));
+      if (out === STALE) return;
+      const fresh = Array.isArray(out?.items) ? out.items : [];
+      A.items = more ? [...A.items, ...fresh] : fresh;
+      A.total = Number(out?.total) || A.items.length;
+      A.people = Array.isArray(out?.people) ? out.people : [];
+      A.status = "ready";
+      A.more = "idle";
+      if (more) {
+        $("eapListScroll")?.querySelector("tbody")?.insertAdjacentHTML("beforeend", fresh.map(activityRowHtml).join(""));
+        paintActivityCount();
+        paintActivityMore();
+        requestAnimationFrame(maybeLoadMore);
+        return;
+      }
+    } catch (err) {
+      if (more) { A.more = "error"; paintActivityMore(); return; }
+      A.status = "error";
+      A.error = await describeError(err, "activity");
+    }
+    paintActivity();
+  }
+
+  function activityRowHtml(it) {
+    const open = it.product_id != null;
+    return `<tr class="eap-row"${open ? ` data-product="${esc(it.product_id)}"` : ""}><td class="eap-col-when" data-label="When">${esc(M.formatIst(it.at))}</td><th scope="row" data-label="Product">${open ? `<button type="button" class="eap-product-link" data-open-product="${esc(it.product_id)}">${esc(it.product_name || `Product ${it.product_id}`)}</button>` : `<span class="eap-muted">Not about one product</span>`}</th><td data-label="What happened">${esc(it.what)}</td><td data-label="By">${esc(it.person)}</td></tr>`;
+  }
+
+  function paintActivityCount() {
+    const el = $("eapActCount");
+    const A = S.activity;
+    if (el) el.textContent = A.status === "ready" ? `${A.items.length} of ${A.total}` : "";
+  }
+
+  function paintActivityMore() {
+    const el = $("eapActMore");
+    if (!el) return;
+    el.innerHTML = S.activity.more === "loading" ? "Loading more\u2026" : S.activity.more === "error" ? `Could not load more. <button type="button" class="eap-link" data-eap-act="retry-activity-more">Try again</button>` : "";
+  }
+
+  function paintActivity() {
+    const A = S.activity;
     const body = $("eapActivityBody");
     if (!body || S.view !== "activity") return;
-    if (S.activity.status === "error") {
-      body.innerHTML = errorBlockHtml(S.activity.error, "refresh-activity");
+    paintActivityCount();
+    paintActivityChips();
+    if (A.status === "error") { body.innerHTML = errorBlockHtml(A.error, "refresh-activity"); return; }
+    if (!A.items.length) {
+      body.innerHTML = `<div class="eap-empty"><p><strong>No activity found.</strong></p>${activityChips().length || A.filters.search ? `<p class="eap-muted">Try removing a filter or searching for another product.</p>` : ""}</div>`;
       return;
     }
-    const rows = S.activity.data || [];
-    body.innerHTML = `<p class="eap-inline-msg eap-inline-msg--info" role="note">A full history of every change is not available yet: the server has no read endpoint for the audit trail. This list shows products by when their review record last changed, from the existing worklist. Open a product and use its History tab for details. Audit records are never edited or removed.</p>
-      <p class="eap-muted" role="status">Read at ${esc(M.formatIst(S.activity.at))}</p>
-      ${rows.length ? `<div class="eap-table-scroll"><table class="eap-table eap-table--stack"><thead><tr><th scope="col">Product</th><th scope="col">Last updated (IST)</th><th scope="col">Server status</th><th scope="col"><span class="eap-sr-only">Open</span></th></tr></thead><tbody>${rows.slice(0, 50).map((r) => { const s = S.serverStatus.get(r.product_id); const o = s ? M.describeOverallStatus(s.overall) : null; return `<tr><th scope="row" data-label="Product"><span class="eap-product-name">${esc(r.product_name || `Product ${r.product_id}`)}</span><span class="eap-sub">ID ${esc(r.product_id)}</span></th><td data-label="Last updated">${esc(M.formatIst(r.updated_at))}</td><td data-label="Server status">${o ? badge(o.label, o.tone) : `<span class="eap-muted">Open to check</span>`}</td><td><button type="button" class="eap-btn eap-btn--secondary eap-btn--sm" data-open-product="${esc(r.product_id)}">Open</button></td></tr>`; }).join("")}</tbody></table></div>` : `<div class="eap-empty"><p><strong>No recent activity is available.</strong></p></div>`}`;
+    body.innerHTML = `<div class="eap-table-scroll eap-table-scroll--list" id="eapListScroll"><table class="eap-table eap-table--stack eap-table--products eap-table--activity" aria-label="Activity">
+      <thead><tr><th scope="col" class="eap-col-when">When</th><th scope="col">Product</th><th scope="col">What happened</th><th scope="col">By</th></tr></thead>
+      <tbody>${A.items.map(activityRowHtml).join("")}</tbody></table><div class="eap-list-more" id="eapActMore" role="status" aria-live="polite"></div></div>`;
+    paintActivityMore();
+    requestAnimationFrame(maybeLoadMore);
   }
 
   /* ---------------------------------- portal worklist: the server answer is part of every row ---------------------------------- */
@@ -1010,10 +1149,6 @@ export function createProgrammeUi(host) {
       else if (!data) stat.innerHTML = error ? errorBlockHtml(error, "retry-workspace") : "";
       else stat.innerHTML = `${error ? `<p class="eap-inline-msg eap-inline-msg--warning" role="status">The latest read failed. What is shown below is from ${esc(M.formatIst(data.asOf))} and may be out of date. Actions that depend on it are switched off until it is refreshed.</p>` : ""}${error ? errorBlockHtml(error, "retry-workspace") : ""}${W.statusSummaryHtml(data, { ...tools, changes: host.getChanges?.() || null })}${W.boardHtml(data, { ...tools, detailsCards: host.getDetailsCards?.() || null, compositionCards: host.getCompositionCards?.() || null, qcCards: host.getQcCards?.() || null, changes: host.getChanges?.() || null, copyState: host.getCopyState?.() || null })}`;
     }
-    const hist = $("tab-history");
-    if (hist && !hist.hidden) {
-      hist.innerHTML = data ? `<div class="section-card">${W.historyHtml(data, { stageReview: host.getStageReview?.() || [], userId: currentUserId() })}</div>` : status === "loading" ? loadingHtml("Loading history\u2026") : error ? errorBlockHtml(error, "retry-workspace") : "";
-    }
     if (id) {
       const set = (el, html) => { const e = $(el); if (e) e.innerHTML = html; };
       const o = data ? M.describeOverallStatus(data.overall_status) : null;
@@ -1035,13 +1170,15 @@ export function createProgrammeUi(host) {
       void navigate(nav.dataset.nav);
       return;
     }
+    const clearAct = t.closest("[data-eap-clear-activity]");
+    if (clearAct) { setActivityFilter(clearAct.dataset.eapClearActivity, ""); return; }
     const open = t.closest("[data-open-product]");
     if (open && (open.closest("#programmeView") || open.closest("#eapActivityBody"))) {
       event.preventDefault();
       void openProductFromUi(Number(open.dataset.openProduct), { tab: open.dataset.openTab || null, trigger: open });
       return;
     }
-    const rowEl = t.closest("#eapListBody tr.eap-row[data-product]");
+    const rowEl = t.closest("#eapListBody tr.eap-row[data-product], #eapActivityBody tr.eap-row[data-product]");
     if (rowEl && !t.closest("a, button, input, select, textarea, label, summary")) {
       void openProductFromUi(Number(rowEl.dataset.product), { trigger: rowEl.querySelector("[data-open-product]") });
       return;
@@ -1137,6 +1274,10 @@ export function createProgrammeUi(host) {
     if (name === "refresh-summary") void loadSummary();
     else if (name === "refresh-list" || name === "retry-list") void loadList();
     else if (name === "refresh-activity") void loadActivity();
+    else if (name === "open-activity-filters") ($("eapActFilterPanel")?.hidden ? openActivityFilters() : closeActivityFilters());
+    else if (name === "close-activity-filters") closeActivityFilters();
+    else if (name === "reset-activity-filters") resetActivityFilters();
+    else if (name === "retry-activity-more") { S.activity.more = "idle"; void loadActivity({ more: true }); }
     else if (name === "retry-workspace") void loadWorkspaceReadiness();
     else if (name === "retry-stale") void loadStaleLane();
     else if (name === "refresh-worklist-status") void loadWorklistStatus();
@@ -1179,6 +1320,10 @@ export function createProgrammeUi(host) {
       const v = t.value;
       $("eapSearchClear")?.toggleAttribute("hidden", !v);
       S.searchTimer = setTimeout(() => setSearch(v), SEARCH_DEBOUNCE_MS);
+    } else if (t.id === "eapActSearch") {
+      clearTimeout(S.searchTimer);
+      const q = t.value.trim();
+      S.searchTimer = setTimeout(() => setActivityFilter("search", q), SEARCH_DEBOUNCE_MS);
     } else if (t.id === "eapOutSearch") {
       S.outstanding.text = t.value;
       paintOutstanding();
@@ -1193,6 +1338,8 @@ export function createProgrammeUi(host) {
       applyFiltersLive();
       paintFilterPanel();
       $(id)?.focus({ preventScroll: true });
+    } else if (t.matches("[data-activity-filter]")) {
+      setActivityFilter(t.dataset.activityFilter, t.value);
     } else if (t.id === "eapOutCat") {
       S.outstanding.category = t.value;
       paintOutstanding();
@@ -1250,11 +1397,15 @@ export function createProgrammeUi(host) {
     if (!panel || !target || panel.contains(target) || target === $("eapFilterBtn")) return;
     // A desktop popover closes when focus moves outside it, without stealing focus back.
     closeFilters({ restoreFocus: false });
+    closeActivityFilters({ restoreFocus: false });
   }
 
   function onDocumentClick(event) {
-    if (!S.filtersOpen || isPhone()) return;
+    if (isPhone()) return;
     const t = event.target instanceof Element ? event.target : null;
+    // a control that was just repainted is no longer in the page, so it says nothing about where the click was
+    if (t && t.isConnected && !t.closest("#eapActFilterPanel") && !t.closest("#eapActFilterBtn")) closeActivityFilters({ restoreFocus: false });
+    if (!S.filtersOpen) return;
     if (t && !t.closest("#eapFilterPanel") && !t.closest("#eapFilterBtn")) closeFilters({ restoreFocus: false });
   }
 
@@ -1355,7 +1506,7 @@ export function createProgrammeUi(host) {
     $("eaNavSelBtn")?.addEventListener("click", () => { setNavOpen("sheet", S.navOpen !== "sheet"); syncNavLayer(); });
     $("eaNavSheetClose")?.addEventListener("click", () => { setNavOpen("sheet", false); syncNavLayer(); });
     $("eaNavScrim")?.addEventListener("click", () => { setNavOpen(S.navOpen, false); syncNavLayer(); });
-    window.addEventListener("resize", () => { if (S.navOpen) { setNavOpen(S.navOpen, false, { restoreFocus: false }); syncNavLayer(); } if (S.filtersOpen) closeFilters({ restoreFocus: false }); });
+    window.addEventListener("resize", () => { if (S.navOpen) { setNavOpen(S.navOpen, false, { restoreFocus: false }); syncNavLayer(); } if (S.filtersOpen) closeFilters({ restoreFocus: false }); closeActivityFilters({ restoreFocus: false }); });
     window.addEventListener("hashchange", () => {
       const id = window.location.hash.replace(/^#/, "");
       if (NAV_ITEMS.some((n) => n.id === id && n.kind === "programme") && id !== S.view && !host.isProductMode?.()) void navigate(id);
@@ -1379,7 +1530,7 @@ export function createProgrammeUi(host) {
     S.list.data = null;
     S.list.status = "idle";
     S.list.more = "idle";
-    S.activity = { status: "idle", data: null, error: null };
+    S.activity = { status: "idle", items: [], total: 0, people: [], error: null, more: "idle", filters: emptyActivityFilters() };
     documentRegister.reset();
     S.staleLane = { status: "idle", error: null };
     S.serverStatus.clear();

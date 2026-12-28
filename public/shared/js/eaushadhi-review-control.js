@@ -14,6 +14,9 @@ import {
 } from "./eaushadhi-portal-status.js";
 import { createDocumentApi, describeApprovedCopy, validateDocumentFile, TONE_CLASS } from "./eaushadhi-documents.js";
 import { createStabilityReportUi, docButton, docInfo } from "./eaushadhi-documents-ui.js";
+import { pill } from "./eaushadhi-programme-dom.js";
+import { itemRow } from "./eaushadhi-programme-workspace.js";
+import { createSharedCopyActions, confirmUploadText } from "./eaushadhi-shared-copy.js";
 import { enhancePharmActions, enhanceProductDetails, refreshQuickButtons, PORTAL_DISEASES_MAX, STANDARD_WORDING, toPortalText, installHoverHints, portalChip, searchableSelect, suggestInput } from "./eaushadhi-details-enhance.js";
 import { openLineReferenceWindow, lineReferenceDetail } from "./eaushadhi-line-reference.js";
 import { createQcRegisterApi, newStudyDraft, payloadFromDraft, sourceKeyFor } from "./eaushadhi-qc-register.js";
@@ -132,7 +135,6 @@ import {
   PORTAL_GATE_REASON_RANGE_COPY,
   classificationSelectedOptionDisplay,
   productDetailsVerifyPendingCopy,
-  promoteUnavailableReason,
   provenanceLabel,
   resetQueueRenderCount,
   resolveClassificationSubtypeMode,
@@ -164,7 +166,6 @@ import {
   SUGGESTION_FIELD_KEYS,
   toggleVocabActionDraft,
   toInt,
-  verifyProductUnavailableReason,
   verifyReviewedConfirmLabel,
   verifyReviewedEmptyGuidance,
   visibleQueueRows,
@@ -174,7 +175,6 @@ import {
   associateReferenceMappingsByLine,
   filterReferenceDictionary,
   positiveReferenceSelectionId,
-  referenceMatchLabel,
   referenceGovernanceLabel,
 } from "./eaushadhi-reference-mapping.js";
 import {
@@ -182,12 +182,12 @@ import {
   createReferencePortalMappingDraft,
   createReferenceWork,
   EaushadhiRpcError,
-  fetchReferenceAliasCandidates,
   fetchReferenceDictionary,
   fetchReferenceWorkOptions,
   fetchProductQueue,
   fetchWorklist,
   fetchMyRoles,
+  fetchActivity,
   fetchStageReviewState,
   fetchPortalEntryGate,
   setPortalEntryGate,
@@ -198,6 +198,10 @@ import {
   fetchIngredientLookup,
   fetchProductReferenceRecords,
   fetchInventoryUnitCodes,
+  createIngredientIdentity,
+  linkLineIdentity,
+  linkSameNameLines,
+  searchIngredientIdentities,
   fetchLineReferenceData,
   removeCompositionLine,
   correctWorkingSourceLine,
@@ -206,7 +210,6 @@ import {
   verifyReferenceMapping,
   loadProductWorkspace,
   loadSessionCatalogs,
-  promoteVerifiedFormulation,
   registerApprovedProductCopy,
   removeApprovedProductCopyObject,
   reopenLineReview,
@@ -227,7 +230,6 @@ import {
   signedApprovedProductCopyUrl,
   evidenceFileSize,
   uploadApprovedProductCopyObject,
-  verifyProduct,
 } from "./eaushadhi-review-api.js";
 import {
   CACHE_NAME_UX1,
@@ -372,6 +374,7 @@ const state = {
     rows: [],
     search: "",
     statusFilter: "all",
+    portalFilter: "",
   },
   referenceWorkOptions: [],
   referenceWorkOptionsLoaded: false,
@@ -400,6 +403,9 @@ const state = {
   lineBaselines: new Map(),
   actionsDraft: [],
   actionsBaseline: [],
+  portalEntryGateReasonOrigin: "unset",
+  unlinkedLineIds: null,
+  linkCache: new Map(),
   promoteNotes: "",
   promoteNotesOrigin: "unset",
   verifyNotes: "",
@@ -708,13 +714,17 @@ function currentPreEntryReopenAvailability(kind, lineId = null) {
   });
 }
 
-function preEntryReopenButton({ kind, lineId = null, id, label, dataAttribute = "" }) {
+function preEntryReopenButton({ kind, lineId = null, id, label, dataAttribute = "", withIcon = false }) {
   const availability = currentPreEntryReopenAvailability(kind, lineId);
   if (!availability.visible) return "";
   const disabled = availability.enabled
     ? ""
     : ` disabled aria-disabled="true" data-force-disabled="true" title="${escapeHtml(availability.reason)}"`;
-  return `<button type="button" class="icon-btn with-label ea-reopen-btn ea-btn ea-btn--secondary" id="${escapeHtml(id)}" data-edit-action="true"${dataAttribute}${disabled}>${escapeHtml(label)}</button>`;
+  const content = withIcon
+    ? `<svg class="ea-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.2 7.2A5 5 0 1 1 4 11"/><path d="M3 3.6v3.8h3.8"/></svg><span class="ea-btn-label">${escapeHtml(label)}</span>`
+    : escapeHtml(label);
+  const extra = withIcon ? ` ea-line-btn` : "";
+  return `<button type="button" class="icon-btn with-label ea-reopen-btn ea-btn ea-btn--secondary${extra}" id="${escapeHtml(id)}" aria-label="${escapeHtml(label)}" data-edit-action="true"${dataAttribute}${disabled}>${content}</button>`;
 }
 
 function currentPostEntryIngredientFormReconcile(lineId) {
@@ -813,6 +823,31 @@ function portalTextBlockingReason() {
   return "";
 }
 
+/** Why this person cannot approve the portal text now; empty when they can. */
+function portalTextApprovalReason() {
+  const blocked = portalTextBlockingReason();
+  if (blocked) return blocked;
+  const draft = state.portalTextDraft;
+  if (draft && isVerifiedStatus(state.portalTextRow?.portal_review_status)
+    && safeText(draft.editableText) === safeText(state.portalTextRow?.selected_portal_text)) {
+    return "This portal text is already approved.";
+  }
+  const gate = stageGate("details");
+  const row = state.portalTextRow;
+  const wording = safeText(draft?.editableText);
+  // whoever types their own wording cannot approve it; the system's wording follows the Product Details saver
+  if (draft && row && wording !== safeText(row.suggested_portal_text)) {
+    if (wording !== safeText(row?.selected_portal_text)) {
+      return "This wording is not saved yet. Once saved, another person approves it.";
+    }
+    if (row?.wording_typed) {
+      if (row.wording_typed_by_me) return "You typed this wording. Another person must approve it.";
+      return gate?.code === "APPROVER_ROLE_REQUIRED" ? gate.userMessage : "";
+    }
+  }
+  return gate?.userMessage || "";
+}
+
 function syncPortalTextUi() {
   const locked = portalTextEntryLocked();
   ["fldPortalDiseases", "fldPortalDiseasesReason"].forEach((id) => {
@@ -821,7 +856,7 @@ function syncPortalTextUi() {
     field.readOnly = locked;
     field.setAttribute("aria-readonly", String(locked));
   });
-  const hint = portalTextBlockingReason();
+  const hint = portalTextApprovalReason();
   const ok = !hint && canWrite();
   ["btnVerifyPortalDiseases"].forEach((id) => {
     const btn = $(id);
@@ -869,8 +904,8 @@ function approvalNoticeHtml(stage, itemKey = "") {
         <div class="ea-change-pair"><dt>Hint</dt><dd>${escapeHtml(notice.technical.hint || "Not recorded")}</dd></div>
       </dl></div></details>`
     : "";
-  if (!notice.unknown) return tech;
-  return `<p class="disabled-reason">${escapeHtml(`${notice.text} ${notice.next}`)}</p>${tech}`;
+  const message = notice.unknown ? `<p class="disabled-reason">${escapeHtml(`${notice.text} ${notice.next}`)}</p>` : "";
+  return message || tech ? `<div class="ea-approval-notice">${message}${tech}</div>` : "";
 }
 
 function rememberApprovalRefusal(err) {
@@ -1235,7 +1270,7 @@ function patchAutosaveEl(id, status) {
   } else if (status === "failed" || status === "stale") el.setAttribute("aria-live", "polite");
   else el.removeAttribute("aria-live");
   if (status === "saved" && /^(details|classification|actions|portalFields|portalText)Autosave$/.test(String(id))) {
-    if (!document.querySelector(".sasv-toast")) showToast("Saved.", "success", 1800);
+    if (!state.busy && !document.querySelector(".sasv-toast")) showToast("Saved.", "success", 1800);
     paintStageChip(id);
     paintQuickButtons();
   }
@@ -1767,6 +1802,8 @@ function tipHtml(title, text) {
 }
 
 /** Stage states in plain words. */
+const DETAILS_APPROVAL_TIP = "Regulatory purpose, Composition title, Diseases / Conditions and Controlled declarations are approved together, with Approve on the Controlled declarations card. Reopen appears there once approved.";
+
 function humanStatus(status) {
   const key = safeText(status).toUpperCase() || "PENDING";
   return { PENDING: "Not saved", IN_REVIEW: "Awaiting approval", VERIFIED: "Approved", REVIEW_REQUIRED: "Needs review" }[key] || key;
@@ -1809,12 +1846,201 @@ function detailsCardStates() {
 }
 
 /** Where the ingredient lines stand, counted from the same lines and rules as the Composition tab. */
+const isUnlinkedLine = (row) => state.unlinkedLineIds?.has(String(row?.source_composition_line_id)) === true;
+
+const sameText = (a, b) => safeText(a).toLowerCase() === safeText(b).toLowerCase();
+
+const LINK_ICONS = {
+  link: "M6.8 9.2l2.4-2.4M7.2 4.8l.9-.9a2.8 2.8 0 0 1 4 4l-.9.9M8.8 11.2l-.9.9a2.8 2.8 0 0 1-4-4l.9-.9",
+  yes: "M3 8.5l3.2 3.2L13 4.8",
+  search: "M7 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10Zm3.6-1.4L14 14",
+  add: "M8 3v10M3 8h10",
+  cancel: "M4 4l8 8M12 4l-8 8",
+};
+
+function linkButton(attrs, icon, label, primary = false) {
+  return `<button type="button" class="icon-btn with-label ea-link-btn${primary ? " primary" : ""}" data-edit-action="true" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}" ${attrs}>${lineIcon(LINK_ICONS[icon])}<span class="ea-btn-label">${escapeHtml(label)}</span></button>`;
+}
+
+function identityOption(row) {
+  const name = safeText(row.canonical_name);
+  const scientific = safeText(row.scientific_name);
+  return `<div class="ea-link-option"><span class="ea-link-name">${escapeHtml(name)}${scientific && !sameText(scientific, name) ? ` <i>${escapeHtml(scientific)}</i>` : ""}</span>${linkButton(`data-link-pick="${escapeHtml(String(row.ingredient_identity_id))}" data-link-name="${escapeHtml(name)}"`, "link", "Link", true)}</div>`;
+}
+
+/** First card of the line panel: whether the written ingredient is linked to the master list, and linking it. */
+function linkCardHtml(row) {
+  if (!state.unlinkedLineIds) return "";
+  const id = escapeHtml(String(row.source_composition_line_id));
+  const unlinked = isUnlinkedLine(row);
+  const head = `<div class="ea-link-head"><span class="ea-link-title">${lineIcon("M6.8 9.2l2.4-2.4M7.2 4.8l.9-.9a2.8 2.8 0 0 1 4 4l-.9.9M8.8 11.2l-.9.9a2.8 2.8 0 0 1-4-4l.9-.9")}Ingredient link</span>${chip(unlinked ? "warning" : "success", unlinked ? "Required" : "Linked")}</div>`;
+  if (!unlinked) return `<section class="ea-link-card is-linked">${head}</section>`;
+  const note = !canWrite() ? "No entry linked yet." : isVerifiedStatus(row.review_status) ? "Reopen the line to link it." : "";
+  if (note) return `<section class="ea-link-card">${head}<p class="ea-link-note">${note}</p></section>`;
+  return `<section class="ea-link-card" data-link-card="${id}">${head}<p class="ea-link-note" data-link-loading>Loading...</p></section>`;
+}
+
+const lineIcon = (path) => `<svg class="ea-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="${path}" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+async function fillLinkCard(lineId) {
+  const card = document.querySelector(`#compositionLineModalBody [data-link-card="${CSS.escape(String(lineId))}"]`);
+  const line = (state.lines || []).find((row) => idsEqual(row.source_composition_line_id, lineId));
+  if (!card || !line) return;
+  const written = safeText(line.raw_ingredient_name);
+  const scientific = safeText(line.raw_scientific_name);
+  const productId = state.selectedProductId;
+  let found = state.linkCache.get(String(lineId));
+  if (!found) {
+    found = { suggested: [], others: 0 };
+    try {
+      if (scientific.length >= 2) found.suggested = (await searchIngredientIdentities(scientific)).filter((row) => sameText(row.scientific_name, scientific));
+    } catch (err) {
+      console.error("[eaushadhi] ingredient suggestion unavailable", err);
+      found.unchecked = true; // without the check, adding is not offered
+    }
+    try {
+      found.others = Number((await linkSameNameLines({ lineId }))?.found) || 0;
+    } catch {
+      found.others = 0; // the database action is not there: offer this line only
+    }
+    if (!found.unchecked) state.linkCache.set(String(lineId), found);
+  }
+  if (!card.isConnected || !idsEqual(state.selectedProductId, productId)) return;
+  const { suggested, others } = found;
+  const who = `<strong>${escapeHtml(written)}</strong>`;
+  // One question, chosen by what the list already holds. Adding is offered only when the list has nothing
+  // under this scientific name, so the same plant is not entered twice.
+  let body;
+  if (suggested.length === 1) {
+    const match = safeText(suggested[0].canonical_name);
+    const named = sameText(match, scientific) ? `<i>${escapeHtml(match)}</i>` : `<strong>${escapeHtml(match)}</strong> (<i>${escapeHtml(scientific)}</i>)`;
+    body = `<p class="ea-link-ask">Is ${who} the same as ${named} in the ingredient list?</p>
+      <div class="ea-link-buttons">${linkButton(`data-link-pick="${escapeHtml(String(suggested[0].ingredient_identity_id))}" data-link-name="${escapeHtml(match)}"`, "yes", "Yes, link it", true)}${linkButton('data-link-other aria-expanded="false"', "search", "No, choose another")}</div>`;
+  } else if (suggested.length) {
+    body = `<p class="ea-link-ask">Which entry is ${who}?</p><div class="ea-link-list">${suggested.map(identityOption).join("")}</div>
+      <div class="ea-link-buttons">${linkButton('data-link-other aria-expanded="false"', "search", "None of these")}</div>`;
+  } else if (found.unchecked) {
+    body = `<p class="ea-link-ask">The ingredient list could not be checked for ${who}. Search it, or reopen this line to try again.</p>
+      <div class="ea-link-buttons">${linkButton('data-link-other aria-expanded="false"', "search", "Search the list")}</div>`;
+  } else {
+    body = `<p class="ea-link-ask">${who}${scientific ? ` (<i>${escapeHtml(scientific)}</i>)` : ""} is not in the ingredient list yet.</p>
+      <div class="ea-link-buttons">${linkButton(`data-link-pick="new" data-link-name="${escapeHtml(scientific || written)}"`, "add", "Add it and link", true)}${linkButton('data-link-other aria-expanded="false"', "search", "It is there under another name")}</div>`;
+  }
+  card.querySelector("[data-link-loading]")?.remove();
+  card.insertAdjacentHTML("beforeend", `${body}
+    <div class="ea-link-search" hidden>
+      <input id="fldLinkSearch" class="sasv-control" type="search" autocomplete="off" placeholder="Type a name to search" aria-label="Search the ingredient list">
+      <div id="linkResults" class="ea-link-list" aria-live="polite"></div>
+    </div>
+    ${others ? `<p class="ea-link-note">Your answer also applies to ${others} other line${others === 1 ? "" : "s"} written the same way.</p>` : ""}
+    <p id="linkError" class="ea-line-error" role="alert" hidden></p>`);
+  card.addEventListener("click", (event) => {
+    const pick = event.target.closest("[data-link-pick]");
+    if (pick) {
+      void submitIngredientLink(card, lineId, pick.dataset.linkPick, others, pick.dataset.linkName);
+      return;
+    }
+    const other = event.target.closest("[data-link-other]");
+    if (other) {
+      const search = card.querySelector(".ea-link-search");
+      search.hidden = !search.hidden;
+      other.setAttribute("aria-expanded", String(!search.hidden));
+      if (!search.hidden) card.querySelector("#fldLinkSearch").focus();
+    }
+  });
+  let timer = 0;
+  let asked = 0;
+  card.querySelector("#fldLinkSearch").addEventListener("input", (event) => {
+    clearTimeout(timer);
+    const query = event.target.value.trim();
+    const request = ++asked;
+    timer = setTimeout(async () => {
+      let html = "";
+      try {
+        const rows = query.length >= 2 ? await searchIngredientIdentities(query) : [];
+        html = rows.length ? rows.map(identityOption).join("") : query.length >= 2 ? '<p class="ea-link-note">Nothing found.</p>' : "";
+      } catch (err) {
+        html = `<p class="disabled-reason">${escapeHtml(userMessageForError(err))}</p>`;
+      }
+      const host = card.querySelector("#linkResults");
+      if (host && request === asked) { host.innerHTML = html; applyPermissionUi(); }
+    }, 250);
+  });
+  applyPermissionUi();
+}
+
+async function submitIngredientLink(card, lineId, pick, others, entry) {
+  if (state.busy || !canWrite()) return;
+  const showError = (text) => {
+    const host = card.querySelector("#linkError");
+    if (!host) return showToast(text, "error");
+    host.textContent = text;
+    host.hidden = !text;
+  };
+  showError("");
+  const productId = state.selectedProductId;
+  const written = safeText(state.lines.find((row) => idsEqual(row.source_composition_line_id, lineId))?.raw_ingredient_name);
+  const all = others > 0;
+  const confirmed = await openQcConfirm({
+    title: pick === "new" ? "Add to the list and link?" : "Link this ingredient?",
+    message: `${written} will be linked to \u201c${entry}\u201d${pick === "new" ? ", a new entry in the ingredient list" : ""}.${all ? ` ${others} other line${others === 1 ? "" : "s"} written the same way will be linked too.` : ""} The link cannot be changed from this screen afterwards.`,
+    okLabel: pick === "new" ? "Add and link" : "Link",
+    cancelLabel: "Cancel",
+    idPrefix: "linkIngredientConfirm",
+    returnFocus: card.querySelector("[data-link-pick]"),
+  });
+  if (!confirmed || state.busy || !idsEqual(state.selectedProductId, productId)) return;
+  // Settle any pending autosave first, so the line version sent is the current one.
+  if (flushDebounced(autosaveTimers, `line:${lineId}`)) await autosaveLine(lineId);
+  await waitLineIdle(lineId);
+  const line = state.lines.find((row) => idsEqual(row.source_composition_line_id, lineId));
+  if (!line) return;
+  // A new entry is named by its scientific name, as the existing list is.
+  const scientificName = safeText(line.raw_scientific_name);
+  const name = scientificName || safeText(line.raw_ingredient_name);
+  const buttons = card.querySelectorAll("[data-link-pick]");
+  state.busy = true;
+  buttons.forEach((button) => { button.disabled = true; });
+  let linked = false;
+  let extra = "";
+  try {
+    const identityId = pick === "new" ? (await createIngredientIdentity({ name, scientificName }))?.ingredient_identity_id : pick;
+    await linkLineIdentity({ productId, lineId, identityId, rowVersion: line.row_version });
+    linked = true;
+    if (all) {
+      try {
+        const done = await linkSameNameLines({ lineId, identityId, apply: true });
+        extra = ` ${done.linked} other line${done.linked === 1 ? "" : "s"} linked${done.skipped ? `, ${done.skipped} could not be changed` : ""}.`;
+      } catch (err) {
+        console.error("[eaushadhi] linking the other lines failed", err);
+        extra = " The other lines were not linked.";
+      }
+    }
+  } catch (err) {
+    console.error("[eaushadhi] ingredient link failed", err);
+    if (err instanceof EaushadhiRpcError && err.kind === ERROR_KIND.STALE) {
+      await handleStale(err);
+      showError("Someone else changed this first. The latest version was reloaded; check it and try again.");
+    } else {
+      showError(String(err?.original?.message || "").replace(/^[A-Z_]+: /, "") || userMessageForError(err));
+    }
+  } finally {
+    state.busy = false;
+    buttons.forEach((button) => { button.disabled = false; });
+    applyPermissionUi();
+  }
+  if (!linked) return;
+  showToast(`Ingredient linked.${extra} Review and approve the line again.`, "success");
+  await reloadSelected({ preserveDrafts: true, restoreComposition: true, focusLineId: String(lineId) });
+}
+
 function compositionCardStates() {
   const lines = Array.isArray(state.lines) ? state.lines : [];
   // the same four rows for every product, with or without lines, so the Overview card never changes shape
   const count = (title, done, word) => ({ title, state: lines.length && done === lines.length ? "done" : "todo", label: lines.length ? `${done} of ${lines.length} ${word}` : "No lines yet" });
   const status = (row) => normalizeReviewStatus(row.review_status);
   return [
+    ...(state.unlinkedLineIds && lines.length ? [count("Linked to ingredient list", lines.filter((row) => !isUnlinkedLine(row)).length, "linked")] : []),
     count("Source reference", lines.filter((row) => !lineSourceGaps(row).length).length, "set"),
     count("Portal selections", lines.filter((row) => lineSelectionsComplete(state.lineDrafts.get(optionId(row.source_composition_line_id)) || lineDraftFromRow(row))).length, "complete"),
     count("Saved for review", lines.filter((row) => ["IN_REVIEW", "VERIFIED"].includes(status(row))).length, "lines"),
@@ -2017,7 +2243,6 @@ function renderDetails() {
               }>Approve</button>`
         }
       </div>
-      ${approvalNoticeHtml("classification")}
       ${
         classLocked
           ? ""
@@ -2025,6 +2250,7 @@ function renderDetails() {
       }
       </div>
       </div>
+      ${approvalNoticeHtml("classification")}
       ${classLocked ? lockNoteHtml() : ""}
       <div class="form-grid ux6-classification-grid">
       <div class="form-field">
@@ -2070,7 +2296,13 @@ function renderDetails() {
     </div>
     <div class="ux6-details-pair">
     <div class="section-card${locked ? " is-verified" : ""}">
-      <h3 class="section-title">Regulatory purpose</h3>
+      <div class="ux6-section-head">
+      <div class="section-title-row">
+        <h3 class="section-title">Regulatory purpose</h3>
+        ${chip(reviewStatusChipClass(review.review_status), humanStatus(review.review_status))}
+        ${tipHtml("Regulatory purpose", DETAILS_APPROVAL_TIP)}
+      </div>
+      </div>
       ${locked ? lockNoteHtml() : ""}
       <div class="form-field">
         <label for="fldPurpose">Permission Purpose</label>
@@ -2083,6 +2315,7 @@ function renderDetails() {
       <div class="section-title-row">
         <h3 class="section-title">Product description</h3>
         ${chip(portalTextChipClass, humanStatus(portalTextStatus === "REVIEW_REQUIRED" ? "IN_REVIEW" : portalTextStatus))}
+        ${chip(reviewStatusChipClass(review.review_status), `Details: ${humanStatus(review.review_status)}`)}
         ${tipHtml("Portal text", "It fills itself from Diseases / Conditions, and approving it approves only this text. Only this version is typed into the government portal, which accepts up to 100 characters. The entered Diseases / Conditions text is kept as it is.")}
       </div>
       ${portalTextAvailable ? `<div class="ux6-section-actions">
@@ -2170,7 +2403,8 @@ function renderDetails() {
       <div class="ux6-section-head">
       <div class="section-title-row">
         <h3 class="section-title">Controlled declarations</h3>
-        ${tipHtml("Controlled declarations", "SASV in-scope products are recorded as No. An unanswered item stays Not reviewed. Changes save automatically; approve when correct.")}
+        ${locked ? "" : chip(reviewStatusChipClass(review.review_status), humanStatus(review.review_status))}
+        ${tipHtml("Controlled declarations", `SASV in-scope products are recorded as No. An unanswered item stays Not reviewed. Changes save automatically. ${DETAILS_APPROVAL_TIP}`)}
       </div>
       <div class="ux6-section-actions">
       ${autosaveHtml(state.detailsSaveStatus, "detailsAutosave")}
@@ -2193,7 +2427,6 @@ function renderDetails() {
               }>Approve</button>`
         }
       </div>
-      ${approvalNoticeHtml("details")}
       ${
         locked
           ? ""
@@ -2201,6 +2434,7 @@ function renderDetails() {
       }
       </div>
       </div>
+      ${approvalNoticeHtml("details")}
       <div class="form-grid ux6-entry-grid ux6-declare-grid">
       ${combinedDeclarationControl(draft)}
       <div class="form-field">
@@ -2330,13 +2564,14 @@ function renderCompositionLegacy() {
         </dl>
       </section>`;
       const actionButtons = locked
-        ? `${chip("success", "Verified")} ${lockNoteHtml()}
+        ? `${lockNoteHtml()}
           ${preEntryReopenButton({
             kind: "line",
             lineId: id,
             id: `btn-reopen-${id}`,
             label: "Reopen for correction",
             dataAttribute: ` data-line-reopen="${escapeHtml(id)}"`,
+            withIcon: true,
           })}
           ${postEntryIngredientFormReconcileButton(id)}`
         : `${saveReviewUi.visible && saveReviewUi.label !== LINE_SAVED_FOR_REVIEW_LABEL
@@ -2362,6 +2597,7 @@ function renderCompositionLegacy() {
               ])}</div>`
             : ""
         }
+        ${linkCardHtml(row)}
         <span class="portal-mapping-label">Portal mapping</span>
         <div class="portal-fields">${fields}</div>
         ${referenceBlock}
@@ -2413,9 +2649,11 @@ function compositionTableRowHtml(row) {
   const ingredient = sourceFieldDisplay(row.raw_ingredient_name);
   const scientific = safeText(row.raw_scientific_name);
   const quantity = formatRawQuantityDisplay(row.raw_quantity_text, row.raw_unit_text) || "-";
-  const attention = top
-    ? chip(severityRank(top.severity) >= 2 ? "danger" : "warning", severityLabel(top.severity))
-    : '<span class="visually-hidden">Clear</span>';
+  const flags = [
+    isUnlinkedLine(row) ? chip("warning", "Not linked") : "",
+    top ? chip(severityRank(top.severity) >= 2 ? "danger" : "warning", severityLabel(top.severity)) : "",
+  ].join("");
+  const attention = flags || '<span class="visually-hidden">Clear</span>';
   const tone = top && severityRank(top.severity) >= 2 ? "danger" : reviewStatusChipClass(row.review_status);
   return `<tr class="composition-table-row${isVerifiedStatus(row.review_status) ? " is-verified" : ""}" data-tone="${escapeHtml(tone)}" data-line-id="${escapeHtml(id)}" tabindex="-1" aria-haspopup="dialog" aria-label="Open line ${escapeHtml(displayText(row.source_row_no))}: ${escapeHtml(ingredient)}">
     <td class="composition-col-line">${escapeHtml(displayText(row.source_row_no))}</td>
@@ -2467,22 +2705,33 @@ function sourceReferenceToolbarHtml() {
   </div>`;
 }
 
+/** Lines the signed-in person may actually approve: never the ones they saved themselves. */
+function reviewedLinesSummary() {
+  const summary = summarizeVerifyReviewedLines(state.lines, state.lineDrafts, state.issues);
+  const eligible = summary.eligible.filter((id) => !stageGate("line", id));
+  const gated = summary.eligible.find((id) => stageGate("line", id));
+  return { ...summary, eligible, gateReason: eligible.length || !gated ? "" : stageGate("line", gated).userMessage };
+}
+
 function renderCompositionToolbarActions() {
   const host = $("compositionToolbarActions");
   if (host) host.innerHTML = sourceReferenceToolbarHtml();
   const batchRunning = state.verifyReviewed.running === true;
   const approve = $("btnVerifyReviewedLines");
   if (approve) {
-    const nothing = summarizeVerifyReviewedLines(state.lines, state.lineDrafts, state.issues).eligible.length === 0;
+    const reviewed = reviewedLinesSummary();
+    const nothing = reviewed.eligible.length === 0;
     const allowed = canWrite() && !batchRunning && !nothing;
     const reason = !canWrite()
       ? "e-Aushadhi Automation permission is required."
       : batchRunning
         ? "An action is already in progress."
         : nothing
-          ? "Nothing to approve yet: a line must be saved for review, with its source reference and portal selections, and have no open issue."
+          ? reviewed.gateReason || "Nothing to approve yet: a line must be saved for review, with its source reference and portal selections, and have no open issue."
           : "";
     approve.disabled = !allowed;
+    // the shared permission pass re-enables anything not marked
+    approve.dataset.forceDisabled = allowed ? "false" : "true";
     approve.setAttribute("aria-disabled", allowed ? "false" : "true");
     approve.classList.toggle("ea-btn--primary", canWrite());
     approve.classList.toggle("ea-btn--secondary", !canWrite());
@@ -2636,47 +2885,62 @@ function dictionaryStatusLabel(status) {
   return "Mapping required";
 }
 
+const countText = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
 function usageText(row) {
-  return `${Number(row?.line_count || 0)} composition lines / ${Number(row?.product_count || 0)} products`;
+  return `${countText(Number(row?.line_count || 0), "line")} in ${countText(Number(row?.product_count || 0), "product")}`;
+}
+
+/** One status per book: ready, a saved match waiting to be confirmed, or still to be matched. */
+function dictionaryStanding(row) {
+  if (row?.reference_ready === true) return { tone: "info", label: "Ready" };
+  const drafted = [row?.alias_mapping_status, row?.portal_mapping_status].some((value) => String(value || "").toUpperCase() === "DRAFT");
+  return drafted ? { tone: "warning", label: "To verify" } : { tone: "neutral", label: "Needs match" };
 }
 
 function referenceWorkOptionHtml(selectedId) {
   const selected = String(selectedId ?? "");
-  return `<option value="">Select canonical Reference Work</option>${state.referenceWorkOptions.map((option) => {
+  return `<option value="">Choose a book</option>${state.referenceWorkOptions.map((option) => {
     const id = option.controlled_term_id;
     return `<option value="${escapeHtml(id)}"${String(id) === selected ? " selected" : ""}>${escapeHtml(option.label)}${option.code ? ` / ${escapeHtml(option.code)}` : ""}</option>`;
   }).join("")}`;
 }
 
 function dictionaryRows() {
-  return filterReferenceDictionary(state.referenceDictionary.rows, state.referenceDictionary);
+  const portal = state.referenceDictionary.portalFilter;
+  return filterReferenceDictionary(state.referenceDictionary.rows, state.referenceDictionary).filter((row) => !portal || String(row.portal_label || "").trim() === portal);
 }
 
 let referenceDictionaryFilterMenuOpen = false;
 
-function referenceDictionaryFilterItems() {
-  return [...$("referenceDictionaryFilterMenu")?.querySelectorAll('[role="menuitemradio"]') || []];
-}
-
 function closeReferenceDictionaryFilterMenu({ restoreFocus = false } = {}) {
-  const menu = $("referenceDictionaryFilterMenu");
+  const panel = $("referenceDictionaryFilterMenu");
   const trigger = $("referenceDictionaryFilterBtn");
-  if (menu) menu.hidden = true;
+  if (panel) panel.hidden = true;
   if (trigger) trigger.setAttribute("aria-expanded", "false");
   referenceDictionaryFilterMenuOpen = false;
   if (restoreFocus) trigger?.focus();
 }
 
+/** The same drawer as Licensed Products: a pop-over beside the button, the whole page on a phone. */
 function openReferenceDictionaryFilterMenu() {
   closeWorkerMenu();
-  const menu = $("referenceDictionaryFilterMenu");
+  const panel = $("referenceDictionaryFilterMenu");
   const trigger = $("referenceDictionaryFilterBtn");
-  if (!menu || !trigger) return;
-  menu.hidden = false;
+  if (!panel || !trigger) return;
+  const portal = panel.querySelector('[data-reference-filter="portalFilter"]');
+  if (portal) {
+    const books = [...new Set(state.referenceDictionary.rows.map((row) => String(row.portal_label || "").trim()).filter(Boolean))].sort();
+    portal.innerHTML = `<option value="">Any</option>${books.map((book) => `<option value="${escapeHtml(book)}">${escapeHtml(book)}</option>`).join("")}`;
+  }
+  panel.querySelectorAll("[data-reference-filter]").forEach((field) => {
+    field.value = state.referenceDictionary[field.dataset.referenceFilter];
+  });
+  panel.hidden = false;
+  panel.classList.toggle("is-sheet", window.matchMedia("(max-width: 640px)").matches);
   trigger.setAttribute("aria-expanded", "true");
   referenceDictionaryFilterMenuOpen = true;
-  const items = referenceDictionaryFilterItems();
-  (items.find((item) => item.getAttribute("aria-checked") === "true") || items[0])?.focus();
+  panel.querySelector("select")?.focus({ preventScroll: true });
 }
 
 function toggleReferenceDictionaryFilterMenu() {
@@ -2684,52 +2948,65 @@ function toggleReferenceDictionaryFilterMenu() {
   else openReferenceDictionaryFilterMenu();
 }
 
-function selectReferenceDictionaryFilter(value) {
-  if (!["all", "mapping-required", "suggested", "ready"].includes(value)) return;
-  state.referenceDictionary.statusFilter = value;
-  closeReferenceDictionaryFilterMenu({ restoreFocus: true });
+const REFERENCE_FILTER_DEFAULTS = Object.freeze({ statusFilter: "all", portalFilter: "" });
+const REFERENCE_STATUS_LABELS = Object.freeze({ "mapping-required": "Needs match", suggested: "To verify", ready: "Ready" });
+
+function setReferenceDictionaryFilter(key, value) {
+  if (!(key in REFERENCE_FILTER_DEFAULTS)) return;
+  state.referenceDictionary[key] = value;
   renderReferenceDictionary();
+}
+
+function clearReferenceDictionaryFilter(key = "") {
+  for (const name of key ? [key] : Object.keys(REFERENCE_FILTER_DEFAULTS)) {
+    state.referenceDictionary[name] = REFERENCE_FILTER_DEFAULTS[name];
+    const field = $("referenceDictionaryFilterMenu")?.querySelector(`[data-reference-filter="${name}"]`);
+    if (field) field.value = REFERENCE_FILTER_DEFAULTS[name];
+  }
+  renderReferenceDictionary();
+}
+
+/** Count on the filter button and a removable chip per filter in use. */
+function paintReferenceDictionaryFilters() {
+  const { statusFilter, portalFilter } = state.referenceDictionary;
+  const chips = [];
+  if (statusFilter !== "all") chips.push(["statusFilter", `Status: ${REFERENCE_STATUS_LABELS[statusFilter] || statusFilter}`]);
+  if (portalFilter) chips.push(["portalFilter", `Portal book: ${portalFilter}`]);
+  const count = $("referenceDictionaryFilterCount");
+  if (count) {
+    count.textContent = String(chips.length);
+    count.hidden = !chips.length;
+  }
+  const host = $("referenceDictionaryChips");
+  if (host) host.innerHTML = chips.map(([key, label]) => `<button type="button" class="eap-chip" data-reference-chip="${key}" aria-label="Remove filter: ${escapeHtml(label)}">${escapeHtml(label)} <span aria-hidden="true">\u2715</span></button>`).join("") + (chips.length ? '<button type="button" class="eap-link" data-reference-chip="">Clear all</button>' : "");
 }
 
 function renderReferenceDictionary() {
   const rows = dictionaryRows();
   const allRows = state.referenceDictionary.rows;
-  const filterLabels = { all: "All", "mapping-required": "Mapping required", suggested: "Suggested", ready: "Ready" };
-  const activeFilterLabel = filterLabels[state.referenceDictionary.statusFilter] || filterLabels.all;
-  const filterButton = $("referenceDictionaryFilterBtn");
-  if (filterButton) {
-    const label = state.referenceDictionary.statusFilter === "all"
-      ? "Filter Reference Dictionary"
-      : `Filter Reference Dictionary: ${activeFilterLabel}`;
-    filterButton.title = label;
-    filterButton.setAttribute("aria-label", label);
-    filterButton.classList.toggle("is-active", state.referenceDictionary.statusFilter !== "all");
-  }
-  $("referenceDictionaryFilterMenu")?.querySelectorAll("[data-reference-filter]").forEach((option) => {
-    option.setAttribute("aria-checked", String(option.dataset.referenceFilter === state.referenceDictionary.statusFilter));
-  });
+  paintReferenceDictionaryFilters();
 
   const status = $("referenceDictionaryStatus");
   if (status) {
     status.textContent = state.referenceDictionary.loading
-      ? "Loading Reference Dictionary..."
-      : state.referenceDictionary.error || `${rows.length} of ${allRows.length} source references shown.`;
-    status.className = state.referenceDictionary.error ? "ea-autosave is-failed" : "muted-note";
+      ? "Loading..."
+      : state.referenceDictionary.error || `${rows.length} of ${allRows.length}`;
+    status.classList.toggle("is-failed", Boolean(state.referenceDictionary.error));
   }
 
   const sourceHost = $("sourceReferenceDictionaryRows");
+  // Same markup and classes as the Licensed Products table, so both read and fold into cards alike.
   if (sourceHost) sourceHost.innerHTML = rows.length ? rows.map((row) => {
-    const portal = row.portal_label && row.portal_external_id ? `${row.portal_label} / ${row.portal_external_id}` : "Not mapped";
-    return `<tr class="reference-dictionary-row" tabindex="0" data-reference-source="${escapeHtml(row.source_reference_text)}" aria-label="Review Reference Mapping for ${escapeHtml(row.source_reference_text)}">
-      <td data-label="Source Reference"><strong>${escapeHtml(row.source_reference_text)}</strong></td>
-      <td data-label="Usage">${escapeHtml(usageText(row))}</td>
-      <td data-label="Canonical Reference Work">${escapeHtml(row.canonical_label || "Not mapped")}</td>
-      <td data-label="Source Mapping">${chip(row.source_to_canonical_ready === true ? "success" : "warning", dictionaryStatusLabel(row.alias_mapping_status))}</td>
-      <td data-label="e-Aushadhi Reference">${escapeHtml(portal)}</td>
-      <td data-label="Portal Mapping">${chip(row.canonical_to_portal_ready === true ? "success" : "warning", dictionaryStatusLabel(row.portal_mapping_status))}</td>
-      <td data-label="Overall" class="reference-dictionary-overall">${chip(row.reference_ready === true ? "success" : "warning", row.reference_ready === true ? "Ready" : "Mapping required")}<span class="reference-row-chevron" aria-hidden="true">›</span></td>
+    const standing = dictionaryStanding(row);
+    const number = allRows.indexOf(row) + 1;
+    return `<tr class="eap-row reference-dictionary-row" data-reference-source="${escapeHtml(row.source_reference_text)}" data-tone="${standing.tone}">
+      <td class="eap-col-id" data-label="No."><span class="eap-id">${number}</span></td>
+      <th scope="row" data-label="Product"><button type="button" class="eap-product-link"><span class="eap-product-name">${escapeHtml(row.source_reference_text)}</span></button></th>
+      <td data-label="Status">${pill(standing.label, standing.tone)}</td>
+      <td data-label="Portal book">${escapeHtml(row.portal_label || "-")}</td>
+      <td data-label="Used in" title="${escapeHtml(usageText(row))}">${escapeHtml(countText(Number(row?.product_count || 0), "product"))}</td>
     </tr>`;
-  }).join("") : `<tr><td colspan="7" class="empty-state">No source references match the current filters.</td></tr>`;
+  }).join("") : `<tr><td colspan="5" class="empty-state">No books match.</td></tr>`;
   applyPermissionUi();
 }
 
@@ -2761,8 +3038,10 @@ async function openReferenceDictionary() {
     programme?.onProductClosed();
   }
   setAppMode("reference-dictionary");
+  const info = $("referenceDictionaryInfo");
+  if (info && !info.firstChild) info.innerHTML = docInfo("Reference books", "Each book name, as it is written in your records, is matched to a book, and that book to the portal's list. A match is saved first and then confirmed. One match covers every line and product that uses it.");
   renderReferenceDictionary();
-  await loadReferenceDictionary();
+  await loadReferenceDictionary({ force: true });
   $("referenceDictionarySearch")?.focus();
 }
 
@@ -2784,14 +3063,15 @@ function bindRequiredReferenceSelection(dialog, selector, feedbackSelector, butt
   const select = dialog.querySelector(selector);
   const confirm = dialog.querySelector(buttonSelector);
   const feedback = dialog.querySelector(feedbackSelector);
-  const sync = () => {
+  // The warning waits until the user has touched the box; until then the button is simply off.
+  const sync = (touched = false) => {
     const selectedId = positiveReferenceSelectionId(select?.value);
     const valid = selectedId !== null;
     if (confirm) confirm.disabled = !valid || !canWrite();
-    select?.setAttribute("aria-invalid", valid ? "false" : "true");
-    if (feedback) feedback.hidden = valid;
+    select?.setAttribute("aria-invalid", valid || !touched ? "false" : "true");
+    if (feedback) feedback.hidden = valid || !touched;
   };
-  select?.addEventListener("change", sync);
+  select?.addEventListener("change", () => sync(true));
   sync();
 }
 
@@ -2807,89 +3087,51 @@ function portalOptionText(row) {
 
 let referenceReviewSource = null;
 let referenceReviewTrigger = null;
-let referenceReviewCandidates = [];
 let referenceReviewSelectedCanonicalId = null;
 
 function currentReferenceReviewRow() {
   return state.referenceDictionary.rows.find((row) => row.source_reference_text === referenceReviewSource) || null;
 }
 
-function referenceCandidateHtml() {
-  return referenceReviewCandidates.slice(0, 10).map((item) =>
-    `<li><strong>${escapeHtml(item.canonical_label)}</strong> / ${escapeHtml(referenceMatchLabel(item.match_basis))} / score ${escapeHtml(item.similarity_score)}</li>`,
-  ).join("") || "<li>No suggested candidates.</li>";
-}
+const referenceStep = (id, number, title, body) => `<section class="reference-review-section" aria-labelledby="${id}">
+    <h3 id="${id}" tabindex="-1">${number}. ${title}</h3>${body}
+  </section>`;
+
+const referenceButton = (attrs, icon, label, primary = false, type = "button") =>
+  `<button type="${type}" class="icon-btn with-label reference-btn${primary ? " primary" : ""}" aria-label="${label}" title="${label}" ${attrs}>${lineIcon(LINK_ICONS[icon])}<span class="ea-btn-label">${label}</span></button>`;
+
+const referenceDone = (name) => `<p class="reference-done"><span aria-hidden="true">\u2713</span> ${escapeHtml(name)}</p>`;
 
 function sourceReferenceSectionHtml(row) {
   const status = String(row.alias_mapping_status || "").toUpperCase();
-  if (status === "VERIFIED") {
-    return `<section class="reference-review-section" aria-labelledby="referenceSourceSectionTitle">
-      <h3 id="referenceSourceSectionTitle" tabindex="-1">Section A - Source Reference Mapping</h3>
-      <div class="reference-dialog-summary">
-        <div><span class="muted-note">Source Reference</span><strong>${escapeHtml(row.source_reference_text)}</strong></div>
-        <div><span class="muted-note">Canonical Reference Work</span><strong>${escapeHtml(row.canonical_label || "Not mapped")}</strong></div>
-        <div><span class="muted-note">Match Basis</span><strong>${escapeHtml(referenceMatchLabel(row.alias_match_basis))}</strong></div>
-        <div><span class="muted-note">Mapping Status</span>${chip("success", "Verified")}</div>
-      </div>
-    </section>`;
-  }
-  const selectedId = status === "DRAFT"
-    ? row.canonical_term_id
-    : referenceReviewSelectedCanonicalId || referenceReviewCandidates[0]?.canonical_term_id || null;
-  const draftCopy = status === "DRAFT"
-    ? `<div class="reference-dialog-summary">
-        <div><span class="muted-note">Current suggestion</span><strong>${escapeHtml(row.canonical_label || "Not mapped")}</strong></div>
-        <div><span class="muted-note">Match Basis</span><strong>${escapeHtml(referenceMatchLabel(row.alias_match_basis))}</strong></div>
-        <div><span class="muted-note">Mapping Status</span>${chip("warning", "Suggested")}</div>
-      </div>`
-    : `<div><span class="muted-note">Candidate guidance (diagnostic only)</span><ul class="reference-candidates">${referenceCandidateHtml()}</ul></div>`;
-  const action = status === "DRAFT" ? "Confirm & verify source mapping" : "Create source mapping draft";
-  const actionAttr = status === "DRAFT" ? "data-reference-source-verify" : "data-reference-source-draft";
-  return `<section class="reference-review-section" aria-labelledby="referenceSourceSectionTitle">
-    <h3 id="referenceSourceSectionTitle" tabindex="-1">Section A - Source Reference Mapping</h3>
-    ${draftCopy}
-    <label for="referenceCanonicalOption">Canonical Reference Work</label>
-    <select id="referenceCanonicalOption" class="sasv-control" required aria-describedby="referenceCanonicalRequired referenceCanonicalHelp" data-edit-action="true">${referenceWorkOptionHtml(selectedId)}</select>
-    <p id="referenceCanonicalRequired" class="disabled-reason" hidden>Select a canonical Reference Work before continuing.</p>
-    <p id="referenceCanonicalHelp" class="reference-mapping-helper">${status === "DRAFT" ? "Changing the suggested Reference Work will be recorded as a manual mapping." : "Creating a draft does not verify the source mapping."}</p>
-    ${status === "DRAFT" ? "" : `<div class="reference-work-create"><label for="newReferenceWorkLabel">New canonical Reference Work</label><div><input id="newReferenceWorkLabel" class="sasv-control" type="text" data-edit-action="true" /><button type="button" class="icon-btn with-label" data-reference-work-create data-edit-action="true">Create canonical work</button></div><p class="reference-mapping-helper">Creates a reusable canonical work only. The source draft still requires a separate action.</p></div>`}
-    <div class="reference-section-actions"><button type="button" class="icon-btn with-label primary" ${actionAttr} data-edit-action="true">${action}</button></div>
-  </section>`;
+  const step = (body) => referenceStep("referenceSourceSectionTitle", 1, "Which book is this?", body);
+  if (status === "VERIFIED") return step(referenceDone(row.canonical_label || "Not matched"));
+  const draft = status === "DRAFT";
+  // Nothing is chosen for the user: the box stays empty until they pick (or have just added) a book.
+  const selectedId = draft ? row.canonical_term_id : referenceReviewSelectedCanonicalId || null;
+  const action = draft ? "Confirm match" : "Save match";
+  const actionAttr = draft ? "data-reference-source-verify" : "data-reference-source-draft";
+  return step(`${draft ? '<p class="reference-mapping-helper">Saved, not yet confirmed.</p>' : ""}
+    <label class="visually-hidden" for="referenceCanonicalOption">Book</label>
+    <select id="referenceCanonicalOption" class="sasv-control" required aria-describedby="referenceCanonicalRequired" data-edit-action="true">${referenceWorkOptionHtml(selectedId)}</select>
+    <p id="referenceCanonicalRequired" class="disabled-reason" hidden>Choose a book first.</p>
+    ${draft ? "" : `<details class="reference-work-create"><summary>Not listed? Add a new book</summary><div><input id="newReferenceWorkLabel" class="sasv-control" type="text" aria-label="New book name" placeholder="Book name" data-edit-action="true" />${referenceButton('data-reference-work-create data-edit-action="true"', "add", "Add book")}</div></details>`}
+    <div class="reference-section-actions">${referenceButton(`${actionAttr} data-edit-action="true"`, "yes", action, true)}</div>`);
 }
 
 function portalReferenceSectionHtml(row) {
-  const sharedNote = `<p class="ea-callout reference-shared-note">Shared mapping: applies to every source wording resolving to this canonical Reference Work.</p>`;
-  if (!positiveReferenceSelectionId(row.canonical_term_id)) {
-    return `<section class="reference-review-section is-unavailable" aria-labelledby="referencePortalSectionTitle">
-      <h3 id="referencePortalSectionTitle" tabindex="-1">Section B - Shared Canonical to e-Aushadhi Mapping</h3>
-      ${sharedNote}<p class="muted-note">Source Reference Mapping must first establish a canonical Reference Work.</p>
-    </section>`;
-  }
+  const step = (body) => referenceStep("referencePortalSectionTitle", 2, "Match it to the portal's book", body);
+  if (!positiveReferenceSelectionId(row.canonical_term_id)) return step('<p class="reference-mapping-helper">Opens after step 1.</p>');
   const status = String(row.portal_mapping_status || "").toUpperCase();
-  if (status === "VERIFIED") {
-    return `<section class="reference-review-section" aria-labelledby="referencePortalSectionTitle">
-      <h3 id="referencePortalSectionTitle" tabindex="-1">Section B - Shared Canonical to e-Aushadhi Mapping</h3>
-      ${sharedNote}<div class="reference-dialog-summary">
-        <div><span class="muted-note">Canonical Reference Work</span><strong>${escapeHtml(row.canonical_label)}</strong></div>
-        <div><span class="muted-note">e-Aushadhi Reference</span><strong>${escapeHtml(portalOptionText(row))}</strong></div>
-        <div><span class="muted-note">Mapping Status</span>${chip("success", "Verified")}</div>
-      </div>
-    </section>`;
-  }
-  const action = status === "DRAFT" ? "Confirm & verify portal mapping" : "Create portal mapping draft";
-  const actionAttr = status === "DRAFT" ? "data-reference-portal-verify" : "data-reference-portal-draft";
-  return `<section class="reference-review-section" aria-labelledby="referencePortalSectionTitle">
-    <h3 id="referencePortalSectionTitle" tabindex="-1">Section B - Shared Canonical to e-Aushadhi Mapping</h3>
-    ${sharedNote}<div class="reference-dialog-summary">
-      <div><span class="muted-note">Canonical Reference Work</span><strong>${escapeHtml(row.canonical_label)}</strong></div>
-      ${status === "DRAFT" ? `<div><span class="muted-note">Current suggestion</span><strong>${escapeHtml(portalOptionText(row))}</strong></div><div><span class="muted-note">Mapping Status</span>${chip("warning", "Suggested")}</div>` : ""}
-    </div>
-    <label for="referencePortalOption">e-Aushadhi Reference option</label>
-    <select id="referencePortalOption" class="sasv-control" required aria-describedby="referencePortalRequired referencePortalHelp" data-edit-action="true">${optionHtml(state.catalogs.portalOptions.REFERENCE, status === "DRAFT" ? row.portal_option_id : null)}</select>
-    <p id="referencePortalRequired" class="disabled-reason" hidden>Select an e-Aushadhi Reference option before continuing.</p>
-    <p id="referencePortalHelp" class="reference-mapping-helper">${status === "DRAFT" ? "Changing the suggested option will be recorded as a manual mapping." : "Creates a global draft mapping. Verification is a separate step."}</p>
-    <div class="reference-section-actions"><button type="button" class="icon-btn with-label primary" ${actionAttr} data-edit-action="true">${action}</button></div>
-  </section>`;
+  if (status === "VERIFIED") return step(referenceDone(portalOptionText(row)));
+  const draft = status === "DRAFT";
+  const action = draft ? "Confirm match" : "Save match";
+  const actionAttr = draft ? "data-reference-portal-verify" : "data-reference-portal-draft";
+  return step(`<p class="reference-mapping-helper">${draft ? "Saved, not yet confirmed. " : ""}Applies to every spelling of ${escapeHtml(row.canonical_label)}.</p>
+    <label class="visually-hidden" for="referencePortalOption">Portal book</label>
+    <select id="referencePortalOption" class="sasv-control" required aria-describedby="referencePortalRequired" data-edit-action="true">${optionHtml(state.catalogs.portalOptions.REFERENCE, draft ? row.portal_option_id : null)}</select>
+    <p id="referencePortalRequired" class="disabled-reason" hidden>Choose the portal's book first.</p>
+    <div class="reference-section-actions">${referenceButton(`${actionAttr} data-edit-action="true"`, "yes", action, true)}</div>`);
 }
 
 function syncReferenceReviewSelection(dialog, selectSelector, feedbackSelector, buttonSelector) {
@@ -2900,10 +3142,9 @@ function renderReferenceReviewDialog(row, { focusSection = null } = {}) {
   const dialog = $("referenceReviewDialog");
   const body = dialog?.querySelector("[data-reference-review-body]");
   if (!dialog || !body || !row) return;
-  body.innerHTML = `<div class="reference-dialog-summary reference-review-identity">
-      <div><span class="muted-note">Source Reference</span><strong>${escapeHtml(row.source_reference_text)}</strong></div>
-      <div><span class="muted-note">Usage</span><strong>${escapeHtml(usageText(row))}</strong></div>
-    </div>${sourceReferenceSectionHtml(row)}${portalReferenceSectionHtml(row)}`;
+  body.innerHTML = `<p class="reference-review-identity">${escapeHtml(usageText(row))}</p>${sourceReferenceSectionHtml(row)}${portalReferenceSectionHtml(row)}`;
+  const title = $("referenceReviewTitle");
+  if (title) title.textContent = row.source_reference_text;
   if (dialog.querySelector("[data-reference-source-draft]")) syncReferenceReviewSelection(dialog, "#referenceCanonicalOption", "#referenceCanonicalRequired", "[data-reference-source-draft]");
   if (dialog.querySelector("[data-reference-source-verify]")) syncReferenceReviewSelection(dialog, "#referenceCanonicalOption", "#referenceCanonicalRequired", "[data-reference-source-verify]");
   if (dialog.querySelector("[data-reference-portal-draft]")) syncReferenceReviewSelection(dialog, "#referencePortalOption", "#referencePortalRequired", "[data-reference-portal-draft]");
@@ -2948,11 +3189,11 @@ async function handleReferenceReviewAction(event) {
   const button = event.target.closest("button");
   if (!dialog || !row || !button) return;
   if (button.matches("[data-reference-source-draft]")) {
-    const termId = requirePositiveReferenceSelection(dialog, "#referenceCanonicalOption", "#referenceCanonicalRequired", "Select a canonical Reference Work before creating the draft.");
-    await runReferenceReviewMutation(button, () => createReferenceAliasDraft(row.source_reference_text, termId), { focusSection: "#referenceSourceSectionTitle", message: "Global source mapping draft created." });
+    const termId = requirePositiveReferenceSelection(dialog, "#referenceCanonicalOption", "#referenceCanonicalRequired", "Choose a book first.");
+    await runReferenceReviewMutation(button, () => createReferenceAliasDraft(row.source_reference_text, termId), { focusSection: "#referenceSourceSectionTitle", message: "Saved. Confirm it to finish step 1." });
   } else if (button.matches("[data-reference-source-verify]")) {
-    const termId = requirePositiveReferenceSelection(dialog, "#referenceCanonicalOption", "#referenceCanonicalRequired", "Select a canonical Reference Work before verifying.");
-    await runReferenceReviewMutation(button, () => verifyReferenceAlias(row.alias_mapping_id, row.alias_mapping_status, termId), { focusSection: "#referenceSourceSectionTitle", message: "Global source mapping verified." });
+    const termId = requirePositiveReferenceSelection(dialog, "#referenceCanonicalOption", "#referenceCanonicalRequired", "Choose a book first.");
+    await runReferenceReviewMutation(button, () => verifyReferenceAlias(row.alias_mapping_id, row.alias_mapping_status, termId), { focusSection: "#referenceSourceSectionTitle", message: "Book confirmed." });
   } else if (button.matches("[data-reference-work-create]")) {
     const input = dialog.querySelector("#newReferenceWorkLabel");
     const label = String(input?.value || "").trim();
@@ -2979,10 +3220,10 @@ async function handleReferenceReviewAction(event) {
     }
   } else if (button.matches("[data-reference-portal-draft]")) {
     const optionId = requirePositiveReferenceSelection(dialog, "#referencePortalOption", "#referencePortalRequired", "Select an e-Aushadhi Reference option before creating the draft.");
-    await runReferenceReviewMutation(button, () => createReferencePortalMappingDraft(row.canonical_term_id, optionId), { focusSection: "#referencePortalSectionTitle", message: "Global portal mapping draft created." });
+    await runReferenceReviewMutation(button, () => createReferencePortalMappingDraft(row.canonical_term_id, optionId), { focusSection: "#referencePortalSectionTitle", message: "Saved. Confirm it to finish step 2." });
   } else if (button.matches("[data-reference-portal-verify]")) {
     const optionId = requirePositiveReferenceSelection(dialog, "#referencePortalOption", "#referencePortalRequired", "Select an e-Aushadhi Reference option before verifying.");
-    await runReferenceReviewMutation(button, () => verifyReferenceMapping({ mappingId: row.portal_mapping_id, expectedStatus: row.portal_mapping_status, portalOptionId: optionId }), { focusSection: "#referencePortalSectionTitle", message: "Global portal mapping verified." });
+    await runReferenceReviewMutation(button, () => verifyReferenceMapping({ mappingId: row.portal_mapping_id, expectedStatus: row.portal_mapping_status, portalOptionId: optionId }), { focusSection: "#referencePortalSectionTitle", message: "Portal book confirmed." });
   }
 }
 
@@ -2991,24 +3232,22 @@ async function openReferenceReview(row, trigger) {
   referenceReviewTrigger = trigger;
   referenceReviewSelectedCanonicalId = null;
   await ensureReferenceWorkOptions();
-  referenceReviewCandidates = row.alias_mapping_id ? [] : await fetchReferenceAliasCandidates(row.source_reference_text);
   const dialog = document.createElement("dialog");
   dialog.id = "referenceReviewDialog";
   dialog.className = "sasv-modal reference-dictionary-modal";
   dialog.innerHTML = `<form method="dialog" class="modal-card reference-dictionary-modal-card">
-    <h2 id="referenceReviewTitle" tabindex="-1">Review Reference Mapping</h2>
+    <h2 id="referenceReviewTitle" tabindex="-1"></h2>
     <div data-reference-review-body></div>
-    <div class="modal-actions"><button type="submit" class="icon-btn with-label">Close</button></div>
+    <div class="modal-actions">${referenceButton("", "cancel", "Cancel", false, "submit")}</div>
   </form>`;
   dialog.setAttribute("aria-labelledby", "referenceReviewTitle");
   dialog.addEventListener("click", (event) => void handleReferenceReviewAction(event).catch(toastError));
   dialog.addEventListener("close", () => {
     dialog.remove();
     const refreshedTrigger = document.querySelector(`[data-reference-source="${CSS.escape(referenceReviewSource)}"]`);
-    (refreshedTrigger || referenceReviewTrigger)?.focus?.();
+    (refreshedTrigger?.querySelector("button") || referenceReviewTrigger)?.focus?.();
     referenceReviewSource = null;
     referenceReviewTrigger = null;
-    referenceReviewCandidates = [];
     referenceReviewSelectedCanonicalId = null;
   }, { once: true });
   document.body.append(dialog);
@@ -3883,6 +4122,7 @@ function openQcConfirm(options) {
     extraText,
     cancelClassName,
     okClassName,
+    choices,
   } = options || {};
   if (openQcConfirm.showing === true) return Promise.resolve(false);
   openQcConfirm.showing = true;
@@ -3924,6 +4164,17 @@ function openQcConfirm(options) {
       extra.id = `${prefix}Extra`;
       extra.textContent = String(extraText);
       body.append(extra);
+    }
+    let choiceInput = null;
+    if (choices) {
+      const wrap = document.createElement("label");
+      wrap.textContent = `${choices.label} `;
+      choiceInput = document.createElement("select");
+      choiceInput.id = `${prefix}Choice`;
+      choiceInput.className = "sasv-control";
+      for (const [value, text] of choices.options) choiceInput.append(new Option(text, value, false, value === choices.value));
+      wrap.append(choiceInput);
+      body.append(wrap);
     }
     let reasonInput = null;
     if (reasonRequired === true) {
@@ -4006,7 +4257,7 @@ function openQcConfirm(options) {
         });
         return;
       }
-      close(true);
+      close(choiceInput ? { ok: true, choice: choiceInput.value } : true);
     });
     document.body.append(backdrop);
     document.addEventListener("keydown", onKeydown, true);
@@ -4246,7 +4497,7 @@ function syncWorkerToolbarUi() {
 }
 
 function refreshReadinessIfActive() {
-  if (state.tab === "readiness" && state.selectedProductId) renderReadiness();
+  if (state.tab === "overview" && state.selectedProductId) renderReadiness();
 }
 
 const QC_PREP_DATE_BASIS = "OPERATOR_REVIEWED_CROSS_SECTIONAL_MANUFACTURING_SPAN";
@@ -5333,7 +5584,7 @@ async function loadQcEvidenceRecheck(productId, preparationId, request) {
       if (state.tab === "qc") renderQc();
       else queueQcReadinessLoad();
       if (state.tab === "evidence") renderEvidence();
-      if (state.tab === "readiness") renderReadiness();
+      if (state.tab === "overview") renderReadiness();
     }
   }
 }
@@ -5586,7 +5837,7 @@ async function loadQcReadiness(productId, preparationId, request) {
     if (request === state.qcReadinessRequest) state.qcReadinessLoading = false;
     if (state.selectedProductId === productId) {
       if (state.tab === "qc") renderQc();
-      if (state.tab === "readiness") renderReadiness();
+      if (state.tab === "overview") renderReadiness();
     }
   }
 }
@@ -8404,22 +8655,7 @@ function queueQcPreparationLoad() {
 
 function renderQcSurface() {
   if (state.tab === "qc") renderQc();
-  else if (state.tab === "readiness") renderReadiness();
-}
-
-function qcReadinessSummaryText() {
-  if (!isFirstControlledEntryProduct(state.selectedProductId)) {
-    return "The QC Register tab shows each study and whether its report is checked or not required.";
-  }
-  if (!state.qcPrepServer && !state.qcPrepLoading && !workerApiAvailable()) return "QC preparation is read in the SASV desktop app. The QC Register stage status above is the server record.";
-  if (!state.qcPrepServer && !state.qcPrepLoading) return "No QC preparation saved yet.";
-  const openChecks = qcPrepLocalHints(qcPrepForm()).length;
-  const registered = qcRegisteredReport(state.qcPrepServer?.preparation_id);
-  const version = registered ? String(registered.version_no).padStart(2, "0") : "";
-  const b1 = version ? `B1: Report registered (V${version})` : "B1: Report registered";
-  const byte = qcReportByteLabel(registered, state.qcReportByteResult);
-  const readinessLabel = state.qcReadiness?.status ? qcReadinessBadge(state.qcReadiness).label : "not loaded";
-  return `QC Register: ${qcPrepStatusText(state.qcPrepServer, state.qcPrepLoading)} — ${openChecks} form checks open. ${b1}. B2: Server byte check: ${byte}. B4 readiness: ${readinessLabel}.`;
+  else if (state.tab === "overview") renderReadiness();
 }
 
 function renderQc() {
@@ -8473,7 +8709,7 @@ function queuePortalEntryGateLoad() {
   if (state.portalEntryGateLoading) return;
   if (state.portalEntryGate && Number(state.portalEntryGate.product_id) === id) return;
   void loadPortalEntryGate(id).then(() => {
-    if (state.tab === "readiness" && idsEqual(state.selectedProductId, id)) renderReadiness();
+    if (state.tab === "overview" && idsEqual(state.selectedProductId, id)) renderReadiness();
   });
 }
 
@@ -8494,6 +8730,7 @@ async function submitPortalEntryGateToggle(enabled) {
   try {
     await setPortalEntryGate({ productId: id, enabled: enabled === true, reason });
     state.portalEntryGateReason = "";
+    state.portalEntryGateReasonOrigin = "unset";
     await loadPortalEntryGate(id);
     showToast(
       enabled === true ? "Portal entry is turned on for this product." : "Portal entry is turned off for this product.",
@@ -8504,9 +8741,37 @@ async function submitPortalEntryGateToggle(enabled) {
     await loadPortalEntryGate(id);
   } finally {
     state.portalEntryGateBusy = false;
-    if (state.tab === "readiness") renderReadiness();
+    if (state.tab === "overview") renderReadiness();
   }
 }
+
+/* ---- Overview: the two cards after the status board (final approval, portal entry) and their pop-up windows ---- */
+
+const APPROVAL_DEFAULTS = Object.freeze({
+  gateOn: "Reviewed and ready for entry on the government portal.",
+  gateOff: "Portal entry turned off for further checking.",
+});
+
+const PORTAL_GATE_WAITING_COPY = "Available once the product is verified.";
+
+const approvalSvg = (paths) => `<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
+const APPROVAL_ICONS = {
+  power: approvalSvg('<path d="M8 2v6M4.700 4.300a5 5 0 1 0 6.600 0"/>'),
+};
+
+function approvalButton(id, icon, label, ok, reason) {
+  return `<button type="button" class="ea-btn ea-btn--secondary ea-approval-btn" id="${id}" data-edit-action="true" aria-label="${escapeHtml(label)}" title="${escapeHtml(ok ? label : reason || label)}"${ok ? "" : ' data-force-disabled="true"'}>${APPROVAL_ICONS[icon]}<span class="ea-approval-btn-label">${escapeHtml(label)}</span></button>`;
+}
+
+/** One card in the look of the status cards above: header, where it stands in the flow, check rows, then its actions. */
+function approvalCard({ id, title, info, step, rows, fields, actions }) {
+  return `<section class="eap-group eap-lane ea-approval-card" id="${id}">
+    <header class="eap-group-head"><h3 class="eap-group-title">${escapeHtml(title)}</h3>${info}</header>
+    <div class="eap-lane-body"><p class="ea-approval-step">${escapeHtml(step)}</p><ul class="eap-chklist">${rows}</ul>${fields}${actions ? `<div class="ea-approval-actions">${actions}</div>` : ""}</div>
+  </section>`;
+}
+
+const approvalField = (id, label, value) => `<div class="form-field"><label for="${id}">${escapeHtml(label)}</label><textarea id="${id}" class="sasv-control" rows="2" data-edit-action="true">${escapeHtml(value)}</textarea></div>`;
 
 function renderFillOnPortalSection() {
   const isApprover = state.myRoles?.is_approver === true;
@@ -8522,77 +8787,28 @@ function renderFillOnPortalSection() {
     gateEnabled,
     isApprover,
   });
-  const statusHtml = model.statusRows
-    .map(
-      (row) =>
-        `<div class="readiness-chip"><span>${escapeHtml(row.label)}</span>${chip(
-          reviewStatusChipClass(row.status),
-          row.statusLabel,
-        )}</div>`,
-    )
-    .join("");
   if (model.closedProduct) {
-    return `<div class="section-card" id="fillOnPortalSection">
-      <h3 class="section-title">Fill on portal</h3>
-      <p class="muted-note" id="fillOnPortalClosedNote">${escapeHtml(model.closedMessage)}</p>
-    </div>`;
+    return approvalCard({ id: "fillOnPortalSection", title: "Portal entry", info: "", step: "Last step, after verification", fields: "", actions: "",
+      rows: `<li class="eap-chk" data-state="ok"><span class="eap-chk-main" id="fillOnPortalClosedNote">${escapeHtml(model.closedMessage)}</span></li>` });
   }
   queuePortalEntryGateLoad();
-  const stepsHtml = model.portalSteps
-    .map(
-      (step) =>
-        `<div class="portal-fill-step" data-portal-fill-step="${escapeHtml(step.id)}">
-          <strong>${escapeHtml(step.label)}</strong>
-          <p class="muted-note">${escapeHtml(step.reason)}</p>
-        </div>`,
-    )
-    .join("");
-  const warningHtml = model.samePersonWarning
-    ? `<p class="muted-note" id="fillOnPortalSamePersonWarning">${escapeHtml(model.samePersonWarning)}</p>`
-    : "";
-  const gateLoadingHtml = state.portalEntryGateLoading
-    ? `<p class="muted-note" id="fillOnPortalGateLoading">Reading portal entry gate.</p>`
-    : "";
-  const gateErrorHtml = state.portalEntryGateError
-    ? `<p class="disabled-reason" id="fillOnPortalGateError">${escapeHtml(state.portalEntryGateError)}</p>`
-    : "";
-  const gateStatusHtml = `<p class="muted-note" id="fillOnPortalGateStatus">Portal entry gate: <strong>${
-    gateEnabled ? "On" : "Off"
-  }</strong> (from server).</p>`;
-  const reasonValue = escapeHtml(state.portalEntryGateReason || "");
+  if (state.portalEntryGateReasonOrigin !== "user") state.portalEntryGateReason = gateEnabled ? APPROVAL_DEFAULTS.gateOff : APPROVAL_DEFAULTS.gateOn;
   const reasonOk = portalGateReasonOk(state.portalEntryGateReason);
-  const gateToggleHtml = model.showGateToggle
-    ? `<div class="form-field" id="fillOnPortalGateControls">
-        <label for="fldPortalEntryGateReason">Reason for turning portal entry on or off</label>
-        <textarea id="fldPortalEntryGateReason" class="sasv-control" rows="2" data-edit-action="true">${reasonValue}</textarea>
-        <span class="muted-note">${escapeHtml(PORTAL_GATE_REASON_RANGE_COPY)}</span>
-        <div class="action-row">
-          <button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnPortalEntryGateOn" data-edit-action="true"${
-            reasonOk && !gateEnabled && !state.portalEntryGateBusy ? "" : ' data-force-disabled="true"'
-          }>Turn on portal entry</button>
-          <button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnPortalEntryGateOff" data-edit-action="true"${
-            reasonOk && gateEnabled && !state.portalEntryGateBusy ? "" : ' data-force-disabled="true"'
-          }>Turn off portal entry</button>
-        </div>
-      </div>`
-    : `<p class="muted-note" id="fillOnPortalApproverOnly">${escapeHtml(model.approverOnlyCopy)}</p>`;
-  const onMessageHtml =
-    gateEnabled && model.gateOnMessage
-      ? `<p class="muted-note" id="fillOnPortalOnNoAutosave">${escapeHtml(PORTAL_ENTRY_ON_NO_AUTOSAVE_COPY)}</p>`
-      : "";
-  return `<div class="section-card" id="fillOnPortalSection">
-      <h3 class="section-title">Fill on portal</h3>
-      ${gateLoadingHtml}
-      ${gateErrorHtml}
-      ${gateStatusHtml}
-      <p class="muted-note" id="fillOnPortalEntryNote">${escapeHtml(model.portalEntryMessage)}</p>
-      ${onMessageHtml}
-      ${warningHtml}
-      ${gateToggleHtml}
-      <div class="readiness-compact" id="fillOnPortalStatusList">${statusHtml}</div>
-      <div class="portal-fill-steps" id="fillOnPortalSteps">${stepsHtml}</div>
-      <p class="muted-note">This build does not Save, Submit, or Authorize a portal Save. The server remains the only judge of enablement.</p>
-    </div>`;
+  const busy = state.portalEntryGateBusy;
+  const waiting = !gateEnabled && !isVerifiedStatus(state.review?.review_status); // turning off stays possible
+  const rows = itemRow({ kind: gateEnabled ? "ok" : "warn", label: "Entry for this product", state: state.portalEntryGateLoading ? "Checking" : gateEnabled ? "On" : "Off" });
+  const notes = [model.portalEntryMessage, model.gateOnMessage, model.samePersonWarning].filter((t, n, all) => t && all.indexOf(t) === n);
+  const info = docInfo("Portal entry", ["An Approver switches entry on for one product at a time, with a reason of 10 to 1000 characters. The entry itself is made from the SASV desktop app.", ...notes].join(" "));
+  const error = state.portalEntryGateError ? `<p class="disabled-reason" id="fillOnPortalGateError">${escapeHtml(state.portalEntryGateError)}</p>` : "";
+  const hint = waiting && model.showGateToggle ? `<p class="ea-approval-step" id="fillOnPortalWaiting">${PORTAL_GATE_WAITING_COPY}</p>` : "";
+  const fields = `${hint}<span id="fillOnPortalGateStatus" class="eap-visually-hidden">Portal entry is ${gateEnabled ? "On" : "Off"}.</span>${error}`
+    + (model.showGateToggle
+      ? `<div id="fillOnPortalGateControls">${approvalField("fldPortalEntryGateReason", gateEnabled ? "Reason for turning entry off" : "Reason for turning entry on", state.portalEntryGateReason)}</div>`
+      : `<p class="ea-approval-step" id="fillOnPortalApproverOnly">${escapeHtml(model.approverOnlyCopy)}</p>`);
+  const toggle = model.showGateToggle
+    ? approvalButton(gateEnabled ? "btnPortalEntryGateOff" : "btnPortalEntryGateOn", "power", gateEnabled ? "Turn off entry" : "Turn on entry", reasonOk && !busy && !waiting, waiting ? PORTAL_GATE_WAITING_COPY : PORTAL_GATE_REASON_RANGE_COPY)
+    : "";
+  return approvalCard({ id: "fillOnPortalSection", title: "Portal entry", info, step: "Last step, after verification", rows, fields, actions: toggle });
 }
 
 function renderReadiness() {
@@ -8615,81 +8831,26 @@ function renderReadiness() {
     approvedFormulationPresent: evidence.approved_formulation_present,
     workflowRowVersion: row.workflow_row_version,
   };
-  const verifyArgs = currentVerifyArgs();
   const promoteOk = canPromoteFormulation(promoteArgs);
-  const verifyOk = canVerifyProductWorkflow(verifyArgs);
-  const blockersClear = toInt(row.open_blockers) === 0 && issueCount === 0;
-  const gates = [
-    ["Product Details", normalizeReviewStatus(review.review_status) === "VERIFIED", false],
-    ["Pharmacological Action", evidence.pharmacological_action_present === true, false],
-    ["Composition", compositionIsComplete(row, evidence), false],
-    ["Blocking issues", blockersClear, !blockersClear],
-    ["Approved Product Copy", evidence.approved_product_copy_present === true, false],
-    ["Approved Formulation", evidence.approved_formulation_present === true, false],
-  ];
-  const classificationStatus =
-    normalizeReviewStatus(state.classification?.review_status) || "PENDING";
-  const ready = row.is_ready_for_entry === true;
   const showPromote = evidence.approved_formulation_present !== true;
   const showVerify = normalizeReviewStatus(review.review_status ?? row.review_status) !== "VERIFIED";
-  const promoteReason = promoteUnavailableReason(promoteArgs);
-  const verifyReason = verifyProductUnavailableReason(verifyArgs);
+  const rows = itemRow({ kind: showPromote ? "warn" : "ok", label: "Official formulation saved", state: showPromote ? "Waiting" : "Done" })
+    + itemRow({ kind: showVerify ? "warn" : "ok", label: "Product verified", state: showVerify ? "Waiting" : "Done" });
+  const info = docInfo("Final approval", "Nothing to press here. When the last item above is approved or uploaded, the system saves the official formulation and marks the product verified. It needs Product Details, every composition line, the QC Register and the approved product copy. Nothing is sent to the government portal.");
+  // said as soon as it is known, not only once the composition is approved: the formulation cannot be saved without the link
+  const unlinked = showPromote ? (state.lines || []).filter(isUnlinkedLine).map((line) => sourceFieldDisplay(line.raw_ingredient_name)) : [];
+  const stuck = unlinked.length
+    ? `<p class="disabled-reason" id="finalApprovalStuck">${unlinked.length} ingredient${unlinked.length === 1 ? " is" : "s are"} not linked to the ingredient list, so the official formulation cannot be saved: ${escapeHtml(unlinked.join(", "))}.</p>`
+    : showPromote && promoteOk
+      ? `<p class="disabled-reason" id="finalApprovalStuck">The composition is approved, but the official formulation could not be saved.</p>`
+      : "";
+  const focused = host.contains(document.activeElement) ? document.activeElement.id : "";
   host.innerHTML = `
-    <div class="section-card" id="qcReadinessSummary">
-      <p class="muted-note">${escapeHtml(qcReadinessSummaryText())}</p>
-      <button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnOpenQcTab">Open QC Register</button>
-    </div>
-    <div class="section-card">
-      <div class="readiness-banner ${ready ? "is-ready" : "is-not-ready"}">${
-        ready ? "READY FOR E-AUSHADHI" : "NOT READY"
-      }</div>
-      <div class="readiness-compact">
-        <div class="readiness-chip"><span>Portal Classification</span>${chip(
-          reviewStatusChipClass(classificationStatus),
-          displayText(classificationStatus, "PENDING"),
-        )}</div>
-        ${gates
-          .map(([label, met, blocked]) => {
-            const status = gateStatus(met, blocked);
-            return `<div class="readiness-chip"><span>${escapeHtml(label)}</span>${chip(status.cls, status.label)}</div>`;
-          })
-          .join("")}
-      </div>
-      ${
-        showPromote
-          ? `<div class="form-field" style="margin-top:12px">
-        <label for="fldPromoteNotes">Promotion notes</label>
-        <textarea id="fldPromoteNotes" class="sasv-control" rows="2" data-edit-action="true">${escapeHtml(state.promoteNotes)}</textarea>
-      </div>
-      <div class="action-row">
-        <button type="button" class="icon-btn with-label primary ea-btn ea-btn--primary" id="btnPromote" data-edit-action="true" ${
-          promoteOk ? "" : `data-force-disabled="true" title="${escapeHtml(promoteReason)}"`
-        }>Promote Verified Formulation</button>
-      </div>
-      ${promoteOk ? "" : `<p class="disabled-reason">${escapeHtml(promoteReason)}</p>`}`
-          : ""
-      }
-      ${
-        showVerify
-          ? `<div class="form-field" style="margin-top:12px">
-        <label for="fldVerifyNotes">Internal product verification notes</label>
-        <textarea id="fldVerifyNotes" class="sasv-control" rows="2" data-edit-action="true">${escapeHtml(state.verifyNotes)}</textarea>
-      </div>
-      <div class="action-row">
-        <button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnVerifyProduct" data-edit-action="true" ${
-          verifyOk ? "" : `data-force-disabled="true" title="${escapeHtml(verifyReason)}"`
-        }>Verify Product internally</button>
-      </div>
-      ${verifyOk ? "" : `<p class="disabled-reason">${escapeHtml(verifyReason)}</p>`}`
-          : ""
-      }
-      <p class="muted-note">These actions prepare internal records only. They do not enter or submit the Government portal.</p>
-      <p class="muted-note">Portal entry statuses (${escapeHtml(normalizeEntryStatus(row.entry_status))}) are display-only in this module.</p>
-    </div>
+    ${approvalCard({ id: "finalApprovalSection", title: "Final approval", info, step: "Done by the system when the cards above are complete", rows, fields: stuck, actions: "" })}
     ${renderFillOnPortalSection()}
-    ${renderWorkerFoundationCard()}
-    ${renderEntryDryRunCard()}`;
+    ${workerApiAvailable() ? `${renderWorkerFoundationCard()}${renderEntryDryRunCard()}` : ""}`;
   applyPermissionUi();
+  if (focused) $(focused)?.focus({ preventScroll: true });
 }
 
 function workspaceActionContext() {
@@ -9214,6 +9375,7 @@ function refreshCompositionLineModal(lineId, { focus = false, focusNext = false 
   }
   body.innerHTML = html;
   body.querySelectorAll("select").forEach(searchableSelect);
+  void fillLinkCard(id);
   fillReferenceRecord();
   void loadProductReferences();
   const saveStatusHost = $("compositionLineModalSaveStatus");
@@ -9453,18 +9615,17 @@ function renderActiveTab() {
   if (filters) filters.hidden = tab !== "composition";
   if (tab !== "composition" && $("compositionFilterDrawer")?.hidden === false) setCompositionFiltersOpen(false, { restoreFocus: false });
   if (tab === "composition") renderCompositionFilterLenses();
-  if (tab === "overview") renderOverview();
+  if (tab === "overview") { renderOverview(); renderReadiness(); }
   else if (tab === "details") { renderDetails(); renderActions(); }
   else if (tab === "composition") renderComposition();
   else if (tab === "qc") renderQc();
   else if (tab === "evidence") renderEvidence();
-  else if (tab === "history") programme?.paintWorkspace();
-  else if (tab === "readiness") renderReadiness();
   programme?.paintWorkspace();
   applyWorkspaceChrome();
 }
 
 function selectWorkflowTab(next, { focusTab = false } = {}) {
+  if (next === "history" || next === "readiness") next = "overview"; // both tabs are retired; their actions sit on Overview
   if (next !== "qc" && !WORKSPACE_TABS.includes(next)) return;
   if (next !== "composition" && state.compositionModalLineId) {
     void requestCloseCompositionLineModal().then((closed) => { if (closed) selectWorkflowTab(next, { focusTab }); });
@@ -9627,6 +9788,11 @@ function applyWorkspacePayload(payload, { preserveDrafts = false } = {}) {
   state.review = payload.review;
   state.referenceMappings = payload.referenceMappings || [];
   state.lines = associateReferenceMappingsByLine(payload.lines, state.referenceMappings);
+  // null = not known (the database reading is unavailable): then nothing is claimed either way
+  state.unlinkedLineIds = Array.isArray(payload.unlinkedLines) ? new Set(payload.unlinkedLines.map((row) => String(row.source_composition_line_id))) : null;
+  state.linkCache.clear();
+  // A line cannot be approved until its ingredient is linked.
+  for (const line of state.lines) line.ingredient_unlinked = isUnlinkedLine(line);
   state.actions = payload.actions || [];
   state.evidence = payload.evidence;
   state.issues = payload.issues || [];
@@ -9722,7 +9888,8 @@ function applyWorkspacePayload(payload, { preserveDrafts = false } = {}) {
     const id = optionId(row.source_composition_line_id);
     const fresh = lineDraftFromRow(row);
     nextBaselines.set(id, fresh);
-    if (preserveDrafts) {
+    // Carry over only real unsaved edits: an untouched draft (pre-filled note included) takes the fresh values.
+    if (preserveDrafts && lineDirty(state.lineDrafts.get(id), state.lineBaselines.get(id))) {
       const merged = mergePreservedLineDraft(row, state.lineDrafts.get(id));
       nextDrafts.set(id, merged.draft);
       if (merged.preserved) state.preservedAfterStale = true;
@@ -9802,6 +9969,7 @@ async function openProduct(productId, returnFocus = null) {
     state.portalEntryGateLoading = false;
     state.portalEntryGateError = "";
     state.portalEntryGateReason = "";
+    state.portalEntryGateReasonOrigin = "unset";
     state.portalEntryGateBusy = false;
     state.worklistRow = (state.worklist || []).find((row) => Number(row.product_id) === Number(productId)) || null;
     state.queueRow = findQueueRow(state.queue, productId);
@@ -9908,6 +10076,7 @@ async function leaveProduct(returnFocus = "backToQueueBtn") {
   state.portalEntryGateLoading = false;
   state.portalEntryGateError = "";
   state.portalEntryGateReason = "";
+  state.portalEntryGateReasonOrigin = "unset";
   state.portalEntryGateBusy = false;
   state.approvalNotice = null;
   state.pendingApproval = null;
@@ -9927,6 +10096,7 @@ async function leaveProduct(returnFocus = "backToQueueBtn") {
   state.portalTextSaveStatus = "";
   state.promoteNotes = "";
   state.promoteNotesOrigin = "unset";
+  state.portalEntryGateReasonOrigin = "unset";
   state.verifyNotes = "";
   state.verifyNotesOrigin = "unset";
   state.copyContract = null;
@@ -10044,6 +10214,8 @@ async function runMutation(fn) {
     state.pendingApproval = null;
     state.busy = false;
     applyPermissionUi();
+    // whatever was drawn while the action ran was drawn as busy: draw it again
+    if (state.selectedProductId && typeof renderActiveTab === "function" && isProductMode()) renderActiveTab();
   }
 }
 
@@ -10279,9 +10451,10 @@ function autosavePortalText() {
   const productId = state.selectedProductId;
   return onReviewRow(async () => {
     if (productId !== state.selectedProductId || !canWrite()) return;
-    // once portal entry has begun, a correction is made only by approving it
-    if (normalizeEntryStatus(editingEntryStatus()) !== "NOT_STARTED") return;
+    // once portal entry has begun, a correction is saved only with its reason; another person then approves it
+    const entry = normalizeEntryStatus(editingEntryStatus());
     syncPortalTextDraftFromForm();
+    if (entry !== "NOT_STARTED" && !(entry === "IN_PROGRESS" && safeText(state.portalTextDraft?.reason))) return;
     const draft = state.portalTextDraft;
     const details = state.detailsDraft;
     if (!draft || !details || portalTextBlockingReason()) return;
@@ -10380,6 +10553,10 @@ async function refreshPortalTextFromServer(result) {
     if (result.selected_portal_text !== undefined || result.canonical_text !== undefined) {
       row = result;
     } else if (result.selected_diseases_conditions_portal_text !== undefined) {
+      // only the get call says who typed the wording
+      row = await fetchProductPortalText(state.selectedProductId).catch(() => null);
+    }
+    if (!row && result.selected_diseases_conditions_portal_text !== undefined) {
       // portal_text_save returns the product_review row; normalize to get-RPC shape.
       row = {
         product_id: result.product_id,
@@ -10437,7 +10614,7 @@ async function persistPortalText(verify, rowVersion) {
 
 async function submitPortalText(verify) {
   syncPortalTextDraftFromForm();
-  const blocked = portalTextBlockingReason();
+  const blocked = verify ? portalTextApprovalReason() : portalTextBlockingReason();
   if (blocked) {
     showToast(blocked, "error");
     return;
@@ -10457,7 +10634,7 @@ async function submitPortalText(verify) {
       throw err;
     }
     showToast(
-      verify ? "Portal text verified." : "Portal text saved for review.",
+      verify ? "Portal text approved." : "Portal text saved for review.",
       "success",
     );
     renderDetails();
@@ -10585,12 +10762,16 @@ async function submitClassification(verify) {
     const reason = classificationVerifyPendingCopy(state.classificationDraft, {
       saveStatus: state.classificationSaveStatus,
       reviewStatus: state.classification?.review_status,
+      categoryOptions: state.classificationOptions.PRODUCT_CATEGORY,
+      subtypeOptions: state.classificationOptions.PRODUCT_SUBTYPE,
     });
     if (
       !canVerifyClassification(state.classificationDraft, {
         canEdit: canWrite(),
         saveStatus: state.classificationSaveStatus,
         reviewStatus: state.classification?.review_status,
+        categoryOptions: state.classificationOptions.PRODUCT_CATEGORY,
+        subtypeOptions: state.classificationOptions.PRODUCT_SUBTYPE,
       })
     ) {
       showToast(reason || "Portal Classification is not ready to verify.", "error");
@@ -10831,32 +11012,6 @@ async function submitActions(verify) {
     await savePendingPortalFields();
     await persistActions(true);
     showToast("Pharmacological actions approved.", "success");
-    await reloadSelected();
-  });
-}
-
-async function submitPromote() {
-  state.promoteNotes = $("fldPromoteNotes")?.value || state.promoteNotes;
-  await runMutation(async () => {
-    await promoteVerifiedFormulation({
-      productId: state.selectedProductId,
-      expectedWorkflowRowVersion: state.queueRow?.workflow_row_version,
-      approvalNotes: safeText(state.promoteNotes) || null,
-    });
-    showToast("Verified formulation promoted.", "success");
-    await reloadSelected();
-  });
-}
-
-async function submitVerifyProduct() {
-  state.verifyNotes = $("fldVerifyNotes")?.value || state.verifyNotes;
-  await runMutation(async () => {
-    await verifyProduct({
-      productId: state.selectedProductId,
-      expectedRowVersion: state.queueRow?.workflow_row_version,
-      notes: safeText(state.verifyNotes) || null,
-    });
-    showToast("Product internally verified. This is not portal entry.", "success");
     await reloadSelected();
   });
 }
@@ -11205,7 +11360,7 @@ async function submitReopen() {
 function renderVerifyReviewedBody() {
   const host = $("verifyReviewedBody");
   if (!host) return;
-  const summary = summarizeVerifyReviewedLines(state.lines, state.lineDrafts, state.issues);
+  const summary = reviewedLinesSummary();
   const eligible = summary.eligible.length;
   const nameOf = (row) => `<span class="ea-approve-no">${escapeHtml(displayText(row.source_row_no))}</span><span class="ea-approve-name">${escapeHtml(sourceFieldDisplay(row.raw_ingredient_name))}</span>`;
   const ready = state.lines.filter((row) => summary.eligible.includes(optionId(row.source_composition_line_id)));
@@ -11259,7 +11414,7 @@ function openVerifyReviewed() {
 
 async function submitVerifyReviewed() {
   if (state.verifyReviewed.running) return;
-  const summary = summarizeVerifyReviewedLines(state.lines, state.lineDrafts, state.issues);
+  const summary = reviewedLinesSummary();
   const ids = summary.eligible.slice();
   if (!ids.length) {
     showToast(verifyReviewedEmptyGuidance(0), "error");
@@ -11608,7 +11763,10 @@ const qcRegisterUi = createQcRegisterUi({
   host: () => $("tab-qc"),
   canWrite: () => canWrite(),
   toast: (message, kind) => showToast(message, kind),
+  approvalBlock: (preparationId) => stageGate("qc", preparationId)?.userMessage || "",
   onChanged: () => {
+    // who saved last decides who may approve
+    void refreshStageReview().then(() => qcRegisterUi.repaint());
     state.docLoadedFor = null;
     // reopening or approving a study can change where the product stands
     void loadPortalStatus(state.selectedProductId).then(() => { syncProductLock(); programme?.paintWorkspace(); });
@@ -11619,6 +11777,16 @@ const qcRegisterUi = createQcRegisterUi({
   onOpenDocuments: () => selectWorkflowTab("evidence", { focusTab: true }),
   confirmDiscard: () => openQcConfirm({ title: "Unsaved study changes", message: "You have unsaved changes to this study. Discard them?", okLabel: "Discard changes", cancelLabel: "Keep editing", returnFocus: "qcRegister", idPrefix: "qcDiscardConfirm" }),
 });
+
+async function startStabilityStudy(productId) {
+  const data = await qcRegisterApi.load(productId);
+  if (!data.preparations.length) {
+    const draft = newStudyDraft(data.options, data.state?.product_class);
+    await qcRegisterApi.save({ productId, preparationId: null, sourceKey: sourceKeyFor(productId, []), rowVersion: 0, payload: payloadFromDraft(draft, data.options) });
+  }
+  const probe = await qcRegisterApi.docs.probeDocumentMode(productId);
+  return probe.state;
+}
 
 const stabilityReportUi = createStabilityReportUi({
   api: documentApi,
@@ -11636,15 +11804,7 @@ const stabilityReportUi = createStabilityReportUi({
   onOpenQcRegister: () => selectWorkflowTab("qc", { focusTab: true }),
   fileSize: evidenceFileSize,
   // a report belongs to a study: when there is none yet, save the same starting study the QC Register would open with
-  startStudy: async (productId) => {
-    const data = await qcRegisterApi.load(productId);
-    if (!data.preparations.length) {
-      const draft = newStudyDraft(data.options, data.state?.product_class);
-      await qcRegisterApi.save({ productId, preparationId: null, sourceKey: sourceKeyFor(productId, []), rowVersion: 0, payload: payloadFromDraft(draft, data.options) });
-    }
-    const probe = await qcRegisterApi.docs.probeDocumentMode(productId);
-    return probe.state;
-  },
+  startStudy: startStabilityStudy,
   openFile: openEvidenceFile,
 });
 
@@ -11666,7 +11826,27 @@ function pendingCopyCardHtml() {
     </div>`;
 }
 
+const sharedCopyActions = createSharedCopyActions({
+  api: documentApi,
+  rpc: (name, args) => supabase.rpc(name, args),
+  confirm: confirmSharedUpload,
+  openFile: openEvidenceFile,
+  startStudy: (productId) => startStabilityStudy(productId),
+  canWrite: () => canWrite(),
+  toast: (message, kind) => showToast(message, kind),
+  onChanged: (productId) => {
+    state.docLoadedFor = null;
+    if (productId) programme?.onLegacyWrite({ productId });
+    if (productId && state.selectedProductId === productId) void reloadSelected();
+  },
+});
+
+function confirmSharedUpload({ title, message, okLabel, choices }) {
+  return openQcConfirm({ title, message, okLabel, choices, cancelLabel: "Cancel", idPrefix: "eaSharedCopyConfirm" });
+}
+
 const APPROVED_COPY_INFO = "The approved copy the portal asks for on Product Details. PDF, 2 MB or smaller. The app gives the file its official name, so a file with any name can be chosen.";
+const SHARED_COPY_INFO = " This product is classical: one copy serves every product under its heading. Approved or submitted products keep the copy they have.";
 
 function canonicalCopyCardHtml({ copy, pick, desc, copyChip, canUpload, hasCopy }) {
   const maxMb = Math.floor((Number(state.docState?.limits?.max_bytes) || 2097152) / 1048576);
@@ -11690,13 +11870,23 @@ function canonicalCopyCardHtml({ copy, pick, desc, copyChip, canUpload, hasCopy 
   }
   // a finished file needs no sentence: the chip already says so
   const detail = desc.tone === "success" ? "" : `<p class="ea-copy-sub muted-note">${escapeHtml(desc.detail)}</p>`;
+  const shared = state.docState?.shared_copy || null;
+  let sharedNote = "";
+  if (shared) {
+    const earlier = shared.this_product_locked && shared.heading_copy_waiting ? " This product keeps its earlier copy because it is approved." : "";
+    sharedNote = `<p class="ea-copy-sub muted-note">Shared by ${Number(shared.products)} product${Number(shared.products) === 1 ? "" : "s"} under ${escapeHtml(shared.heading)}.${earlier}</p>`;
+    // a locked product never starts a replacement; an open one can also take the heading's copy
+    if (shared.this_product_locked) actions = hasCopy ? docButton("btnOpenCopy", "Open copy", "open") : "";
+    else if (shared.heading_copy_waiting && !pick?.file && canWrite()) actions = docButton("btnUseHeadingCopy", "Use heading copy", "join", { attrs: ` data-edit-action="true"` }) + actions;
+  }
   return `<div class="section-card ea-copy-card">
       <div class="ea-copy-head">
-        <div class="ea-copy-title-group"><h3 class="section-title">Approved product copy</h3>${docInfo("Approved product copy", APPROVED_COPY_INFO)}${copyChip}</div>
+        <div class="ea-copy-title-group"><h3 class="section-title">Approved product copy</h3>${docInfo("Approved product copy", APPROVED_COPY_INFO + (shared ? SHARED_COPY_INFO : ""))}${copyChip}</div>
         <div class="ea-copy-actions">${actions}</div>
       </div>
       <p class="ea-copy-sub muted-note ea-doc-file">${escapeHtml(sub)}</p>
       ${detail}
+      ${sharedNote}
       ${frozenNote}
       ${pick?.error ? `<p class="ea-copy-sub muted-note ea-autosave is-failed" aria-live="polite">${escapeHtml(pick.error)}</p>` : ""}
       ${state.docNotice ? `<p class="ea-copy-sub muted-note" aria-live="polite">${escapeHtml(state.docNotice)}</p>` : ""}
@@ -11739,6 +11929,9 @@ async function uploadCanonicalCopy() {
   const productId = state.selectedProductId;
   const error = validateDocumentFile(file, state.docState?.limits);
   if (error) { state.copyPick = { file: null, error }; renderEvidence(); return; }
+  const shared = state.docState?.shared_copy;
+  if (shared && !(await confirmSharedUpload({ title: "Upload approved copy", message: confirmUploadText(shared), okLabel: "Upload" }))) return;
+  if (state.selectedProductId !== productId) return;
   await runMutation(async () => {
     const result = await documentApi.uploadApprovedCopy({ productId, file, documentState: state.docState, isCurrent: () => state.selectedProductId === productId });
     if (result.abandoned) return;
@@ -11902,10 +12095,17 @@ function wireEvents() {
     event.stopPropagation();
     toggleReferenceDictionaryFilterMenu();
   });
+  $("referenceDictionaryFilterMenu")?.addEventListener("change", (event) => {
+    const field = event.target.closest("[data-reference-filter]");
+    if (field) setReferenceDictionaryFilter(field.dataset.referenceFilter, field.value);
+  });
   $("referenceDictionaryFilterMenu")?.addEventListener("click", (event) => {
-    const option = event.target.closest("[data-reference-filter]");
-    if (!option) return;
-    selectReferenceDictionaryFilter(option.dataset.referenceFilter);
+    if (event.target.closest("[data-reference-filter-close]")) closeReferenceDictionaryFilterMenu({ restoreFocus: true });
+    if (event.target.closest("[data-reference-filter-clear]")) clearReferenceDictionaryFilter();
+  });
+  $("referenceDictionaryChips")?.addEventListener("click", (event) => {
+    const chipButton = event.target.closest("[data-reference-chip]");
+    if (chipButton) clearReferenceDictionaryFilter(chipButton.dataset.referenceChip);
   });
   document.addEventListener("click", (event) => {
     if (!referenceDictionaryFilterMenuOpen) return;
@@ -11921,13 +12121,6 @@ function wireEvents() {
       closeReferenceDictionaryFilterMenu({ restoreFocus: true });
       return;
     }
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    const items = referenceDictionaryFilterItems();
-    if (!items.length) return;
-    event.preventDefault();
-    const current = items.indexOf(document.activeElement);
-    const direction = event.key === "ArrowDown" ? 1 : -1;
-    items[(current + direction + items.length) % items.length].focus();
   });
   document.addEventListener("keydown", (event) => {
     if (!workerMenuOpen) return;
@@ -12062,11 +12255,6 @@ function wireEvents() {
     }
   });
   $("backToQueueBtn")?.addEventListener("click", backToQueue);
-  $("backFromReferenceDictionaryBtn")?.addEventListener("click", () => {
-    closeWorkerMenu();
-    void programme?.navigate("overview");
-  });
-  $("refreshReferenceDictionaryBtn")?.addEventListener("click", () => void loadReferenceDictionary({ force: true }).catch(toastError));
   $("referenceDictionarySearch")?.addEventListener("input", (event) => {
     state.referenceDictionary.search = event.target.value || "";
     renderReferenceDictionary();
@@ -12074,14 +12262,6 @@ function wireEvents() {
   $("referenceDictionaryPanel")?.addEventListener("click", (event) => {
     const sourceRow = event.target.closest("tr[data-reference-source]");
     if (!sourceRow) return;
-    const row = state.referenceDictionary.rows.find((item) => item.source_reference_text === sourceRow.dataset.referenceSource);
-    if (row) void openReferenceReview(row, sourceRow).catch(toastError);
-  });
-  $("referenceDictionaryPanel")?.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" && event.key !== " ") return;
-    const sourceRow = event.target.closest("tr[data-reference-source]");
-    if (!sourceRow) return;
-    event.preventDefault();
     const row = state.referenceDictionary.rows.find((item) => item.source_reference_text === sourceRow.dataset.referenceSource);
     if (row) void openReferenceReview(row, sourceRow).catch(toastError);
   });
@@ -12668,6 +12848,7 @@ function wireEvents() {
       renderEvidence();
     }
     if (btn.id === "btnOpenCopy") void openCurrentCopy();
+    if (btn.id === "btnUseHeadingCopy") void sharedCopyActions.apply(state.docState?.shared_copy?.heading, state.selectedProductId);
     if (btn.id === "btnReplaceCopy") {
       state.copyPick = { file: null, error: "" };
       renderEvidence();
@@ -12676,12 +12857,9 @@ function wireEvents() {
   });
 
   $("tab-readiness")?.addEventListener("click", (event) => {
-    if (event.target.id === "btnPromote") submitPromote();
-    if (event.target.id === "btnVerifyProduct") submitVerifyProduct();
     if (event.target.id === "btnWorkerFoundation") submitWorkerFoundationCheck();
     if (event.target.id === "btnQcPreparationRead") submitQcPreparationReadProbe();
     if (event.target.id === "btnQcReportRead") submitQcReportReadProbe();
-    if (event.target.id === "btnOpenQcTab") selectWorkflowTab("qc");
     if (event.target.id === "btnPortalEntryGateOn") void submitPortalEntryGateToggle(true);
     if (event.target.id === "btnPortalEntryGateOff") void submitPortalEntryGateToggle(false);
     if (event.target.id === "btnWorkerEntryDryRun") submitWorkerEntryDryRun();
@@ -12699,15 +12877,8 @@ function wireEvents() {
     }
   });
   $("tab-readiness")?.addEventListener("input", (event) => {
-    if (event.target.id === "fldPromoteNotes") {
-      state.promoteNotes = event.target.value;
-      state.promoteNotesOrigin = "user";
-    }
-    if (event.target.id === "fldVerifyNotes") {
-      state.verifyNotes = event.target.value;
-      state.verifyNotesOrigin = "user";
-    }
     if (event.target.id === "fldPortalEntryGateReason") {
+      state.portalEntryGateReasonOrigin = "user";
       state.portalEntryGateReason = event.target.value || "";
       const onBtn = $("btnPortalEntryGateOn");
       const offBtn = $("btnPortalEntryGateOff");
@@ -12715,7 +12886,7 @@ function wireEvents() {
       const gateOn = state.portalEntryGate?.enabled === true;
       const busy = state.portalEntryGateBusy === true;
       if (onBtn) {
-        onBtn.disabled = !reasonOk || gateOn || busy || !canWrite();
+        onBtn.disabled = !reasonOk || gateOn || busy || !canWrite() || !isVerifiedStatus(state.review?.review_status);
         onBtn.dataset.forceDisabled = onBtn.disabled ? "true" : "false";
       }
       if (offBtn) {
@@ -13051,6 +13222,8 @@ async function loadAccessState() {
 
 function programmeHost() {
   return {
+    sharedCopy: sharedCopyActions,
+    classificationRows: async () => (Array.isArray(state.worklist) ? state.worklist : (await fetchWorklist()).map((row) => normalizeWorklistRow(row))),
     getRoles: () => (state.myRoles ? { ...state.myRoles } : null),
     canEdit: () => canWrite(),
     workerAvailable: () => workerApiAvailable(),
@@ -13071,13 +13244,7 @@ function programmeHost() {
       await openProduct(productId, trigger);
     },
     selectTab: (tab) => selectWorkflowTab(tab),
-    fetchRecentActivity: async () => {
-      const rows = Array.isArray(state.worklist) ? state.worklist : (await fetchWorklist()).map((row) => normalizeWorklistRow(row));
-      return rows
-        .filter((row) => row && row.updated_at)
-        .map((row) => ({ product_id: Number(row.product_id), product_name: row.product_name, updated_at: row.updated_at }))
-        .sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
-    },
+    fetchRecentActivity: (query) => fetchActivity(query),
     refreshAfterWrite: () => {
       void loadReviewHome().catch(() => {});
     },
@@ -13088,7 +13255,11 @@ function programmeHost() {
     getChanges: () => (productReopened() ? { ...state.portalStatus.reopen.changed, qc_was_approved: state.portalStatus.reopen.approved_before?.qc === true } : null),
     getCopyState: () => {
       queueDocumentStateLoad(); // the Overview shows the copy's standing too, so it needs the same reading as the Documents tab
-      return Number(state.docState?.product_id) === Number(state.selectedProductId) ? describeApprovedCopy(state.docState) : null;
+      if (Number(state.docState?.product_id) !== Number(state.selectedProductId)) return null;
+      const copy = describeApprovedCopy(state.docState);
+      const shared = state.docState?.shared_copy;
+      if (!shared?.heading_copy_waiting || shared.this_product_locked) return copy;
+      return { ...copy, label: copy.code === "MISSING" ? "Heading copy not yet added" : "Newer heading copy waiting" };
     },
     getLicensedClassification: () => licensedClassificationText(),
     toast: (message, tone) => showToast(message, tone || "info", 4200),

@@ -27,6 +27,7 @@ const DOC_ICONS = {
   check: svg('<polyline points="20 6 9 17 4 12"/>'),
   cancel: svg('<path d="M18 6 6 18M6 6l12 12"/>'),
   link: svg('<path d="M5 12h14M13 6l6 6-6 6"/>'),
+  join: svg('<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>'),
 };
 
 /** A Documents-tab button: icon and words on wide screens, icon only (words kept for screen readers) on narrow ones. */

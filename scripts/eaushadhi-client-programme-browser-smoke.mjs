@@ -221,7 +221,7 @@ async function workspaceAndDocuments() {
     await h.page.click('[data-open-product="10"]');
     await h.page.waitForSelector("#eapHeaderStatus .eap-badge");
     check(/Documents/.test(await h.page.innerText("#wf-tab-evidence")) && !/Evidence/.test(await h.page.innerText("#wf-tab-evidence")), "Evidence tab is relabelled Documents");
-    check(await h.page.evaluate(() => !!document.getElementById("wf-tab-history")), "History tab exists");
+    check(await h.page.evaluate(() => !document.getElementById("wf-tab-history") && !document.getElementById("wf-tab-readiness")), "the History and Readiness tabs are retired");
     const header = await h.page.innerText("#eapHeaderStatus");
     check(/Information missing/.test(header) && !/READY/.test(await h.page.innerText("#workspaceBadges")), "header shows the server status, not the local READY chip");
     check(!/Draft progress|What is this product|Review Progress/.test(await h.page.innerText("#tab-overview")), "overview no longer carries the draft-progress or product-summary cards");
@@ -263,9 +263,9 @@ async function workspaceAndDocuments() {
     const at = (re) => after.findIndex((c) => re.test(c.name));
     check(at(/qc_preparation_save/) >= 0 && at(/qc.*report.*reserv|reserve.*report/) > at(/qc_preparation_save/) && after[at(/qc.*report.*reserv|reserve.*report/)].args.p_preparation_id === "new-study", "uploading starts the study first, then reserves the report for it: " + after.map((c) => c.name).join(", "));
     h.table.rpc_eaushadhi_document_state_v1 = plainState;
-    // History tab
-    await h.page.click("#wf-tab-history");
-    check(/not available yet|no read endpoint/i.test(await h.page.innerText("#tab-history")), "History states the audit read gap honestly");
+    // final approval and portal entry sit on Overview
+    await h.page.click("#wf-tab-overview");
+    check((await h.page.locator("#tab-readiness #finalApprovalSection").isVisible()) && (await h.page.locator("#tab-readiness #fillOnPortalSection").isVisible()), "Overview carries final approval and portal entry");
     // Back restores the list, filter and focus
     await h.page.click("#backToQueueBtn");
     await h.page.waitForSelector(".eap-table--products");
@@ -347,7 +347,7 @@ async function lanesRailAndViews() {
     // Activity
     await h.page.click('#eaRailList [data-nav="activity"]');
     await h.page.waitForSelector("#eapActivityBody table");
-    check(/no read endpoint|not available yet/i.test(await h.page.innerText("#eapActivityBody")), "activity states the missing audit endpoint honestly");
+    check(/Product Details: approved/.test(await h.page.innerText("#eapActivityBody")), "activity lists who did what from the change record");
     check(h.consoleErrors.length === 0, "views: no console errors", h.consoleErrors.join(" | "));
   } finally {
     await h.close();
@@ -386,8 +386,8 @@ async function phoneInteractions() {
     await shot(h.page, "workspace-overview-390x844", { w: 390, h: 844 });
     await gotoTab(h.page, "evidence");
     await noOverflow(h.page, "390 documents tab");
-    await gotoTab(h.page, "history");
-    await noOverflow(h.page, "390 history tab");
+    await gotoTab(h.page, "overview");
+    await noOverflow(h.page, "390 overview with approval actions");
   } finally {
     await h.close();
   }

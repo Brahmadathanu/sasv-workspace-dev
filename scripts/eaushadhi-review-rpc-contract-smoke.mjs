@@ -285,9 +285,8 @@ assert(controlSrc.includes("clearIncompatibleClassificationChildren"), "incompat
 assert(controlSrc.includes("CLASSIFICATION_SUBTYPE_INDEPENDENCE_NOTE"), "Kuzhambu independence note rendered");
 assert(controlSrc.includes("is_ready_for_entry === true"), "readiness remains server-owned");
 assert(
-  /Portal Classification[\s\S]*reviewStatusChipClass\(classificationStatus\)/.test(controlSrc) ||
-    controlSrc.includes('span>Portal Classification</span>'),
-  "readiness shows Portal Classification status gate",
+  readFileSync(new URL("../public/shared/js/eaushadhi-programme-workspace.js", import.meta.url), "utf8").includes('"Portal Classification"'),
+  "Overview shows the Portal Classification status",
 );
 assert(!controlSrc.includes("classification_review_complete") || controlSrc.includes("is_ready_for_entry"), "READY not invented client-side from classification alone");
 assert(!/rpc_eaushadhi_worker_/.test(controlSrc.match(/persistClassification[\s\S]*?^async function/m)?.[0] || ""), "classification path has no worker calls");
@@ -578,7 +577,7 @@ assert(controlSrc.includes("get_user_permissions"), "canonical permission RPC");
 assert(controlSrc.includes("can_view === true"), "fail-closed strict can_view");
 assert(htmlSrc.includes("id=\"workspaceTabs\""), "workspace tabs exist");
 assert(htmlSrc.includes("Composition"), "composition tab copy");
-assert(htmlSrc.includes("Readiness"), "readiness tab copy");
+assert(htmlSrc.includes('aria-label="Final approval and portal entry"') && !htmlSrc.includes("wf-tab-readiness"), "final approval sits on Overview, not on its own tab");
 assert(htmlSrc.includes("ea-mode-programme") && controlSrc.includes('classList.toggle("ea-mode-queue"'), "programme boot mode class is present and the queue mode class is still applied by setAppMode");
 assert(controlSrc.includes("ea-mode-product"), "product mode is applied in controller");
 assert(controlSrc.includes("QUEUE_RENDER_CHUNK"), "progressive queue chunk is used");

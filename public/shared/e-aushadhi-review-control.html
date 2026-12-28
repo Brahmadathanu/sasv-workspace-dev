@@ -186,50 +186,47 @@
       </section>
 
       <section id="referenceDictionaryPanel" aria-labelledby="referenceDictionaryTitle" aria-hidden="true" inert hidden>
-        <div class="reference-dictionary-controls">
-          <div class="reference-dictionary-header">
-            <button id="backFromReferenceDictionaryBtn" type="button" class="icon-btn with-label">Back to queue</button>
-            <div class="reference-dictionary-title-block">
-              <h2 id="referenceDictionaryTitle">Global Reference Dictionary</h2>
-              <p class="muted-note">Govern reusable source, canonical, and e-Aushadhi Reference terminology.</p>
-            </div>
-            <button id="refreshReferenceDictionaryBtn" type="button" class="icon-btn with-label">Refresh</button>
-          </div>
-          <div class="reference-dictionary-filterbar">
+        <div class="eap-view eap-view--list ea-dict">
+          <h2 id="referenceDictionaryTitle" class="visually-hidden">Reference books</h2>
+          <div class="eap-toolbar reference-dictionary-filterbar" role="search">
             <div class="reference-dictionary-filter-control">
-              <button id="referenceDictionaryFilterBtn" type="button" class="icon-btn" title="Filter Reference Dictionary" aria-label="Filter Reference Dictionary" aria-haspopup="menu" aria-controls="referenceDictionaryFilterMenu" aria-expanded="false">
+              <button id="referenceDictionaryFilterBtn" type="button" class="eap-filter-btn" title="Filters" aria-label="Filters" aria-haspopup="dialog" aria-controls="referenceDictionaryFilterMenu" aria-expanded="false">
                 <svg class="ea-icon ea-icon-filter" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
                   <path d="M2 3h12l-4.7 5.2v4.2l-2.6 1.3V8.2L2 3Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"></path>
                 </svg>
+                <span class="eap-count" id="referenceDictionaryFilterCount" hidden></span>
               </button>
-              <div id="referenceDictionaryFilterMenu" class="reference-dictionary-filter-menu" role="menu" aria-label="Reference status filter" hidden>
-                <button type="button" role="menuitemradio" aria-checked="true" data-reference-filter="all">All</button>
-                <button type="button" role="menuitemradio" aria-checked="false" data-reference-filter="mapping-required">Mapping required</button>
-                <button type="button" role="menuitemradio" aria-checked="false" data-reference-filter="suggested">Suggested</button>
-                <button type="button" role="menuitemradio" aria-checked="false" data-reference-filter="ready">Ready</button>
+              <div id="referenceDictionaryFilterMenu" class="eap-filter-panel" role="dialog" aria-labelledby="referenceDictionaryFilterTitle" tabindex="-1" hidden>
+                <div class="eap-filter-inner">
+                  <div class="eap-filter-head"><span class="eap-filter-title" id="referenceDictionaryFilterTitle">Filters</span><button type="button" class="eap-icon-btn" data-reference-filter-close aria-label="Close filters" title="Close">&#10005;</button></div>
+                  <div class="eap-fsec"><div class="eap-fsec-title">Progress</div><div class="eap-fgrid"><label class="eap-field"><span>Status</span><select class="eap-control" data-reference-filter="statusFilter"><option value="all">Any</option><option value="mapping-required">Needs match</option><option value="suggested">To verify</option><option value="ready">Ready</option></select></label></div></div>
+                  <div class="eap-fsec"><div class="eap-fsec-title">Book</div><div class="eap-fgrid"><label class="eap-field"><span>Portal book</span><select class="eap-control" data-reference-filter="portalFilter"><option value="">Any</option></select></label></div></div>
+                  <div class="eap-filter-foot"><button type="button" class="eap-btn eap-btn--quiet" data-reference-filter-clear>Clear all</button></div>
+                </div>
               </div>
             </div>
             <label class="visually-hidden" for="referenceDictionarySearch">Search Reference Dictionary</label>
-            <div class="search-wrap input-with-icon">
+            <div class="eap-search">
               <svg class="ea-icon ea-icon-search" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
                 <circle cx="7" cy="7" r="4.75" fill="none" stroke="currentColor" stroke-width="1.5"></circle>
                 <path d="M10.6 10.6 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>
               </svg>
-              <input id="referenceDictionarySearch" type="search" placeholder="Search source, canonical, or portal wording" />
+              <input id="referenceDictionarySearch" type="search" autocomplete="off" placeholder="Search book" />
+              <span id="referenceDictionaryStatus" class="eap-searchcount" role="status" aria-live="polite"></span>
+            </div>
+            <span id="referenceDictionaryInfo"></span>
+          </div>
+          <div id="referenceDictionaryChips" class="eap-chips" aria-label="Active filters"></div>
+          <div class="eap-list-card">
+            <div id="referenceDictionaryScroll" class="eap-list-body">
+              <div class="eap-table-scroll eap-table-scroll--list">
+                <table class="eap-table eap-table--stack eap-table--products reference-dictionary-table" aria-label="Reference books">
+                  <thead><tr><th scope="col" class="eap-col-id">No.</th><th scope="col">Book as written</th><th scope="col">Status</th><th scope="col">Portal book</th><th scope="col">Used in</th></tr></thead>
+                  <tbody id="sourceReferenceDictionaryRows"></tbody>
+                </table>
+              </div>
             </div>
           </div>
-        </div>
-        <div id="referenceDictionaryScroll" class="workspace-scroll reference-dictionary-scroll">
-          <div id="referenceDictionaryStatus" role="status" aria-live="polite"></div>
-          <section aria-labelledby="sourceReferenceDictionaryTitle">
-            <h3 id="sourceReferenceDictionaryTitle">Source Reference Dictionary</h3>
-            <div class="reference-dictionary-table-wrap">
-              <table class="reference-dictionary-table">
-                <thead><tr><th scope="col">Source Reference</th><th scope="col">Usage</th><th scope="col">Canonical Reference Work</th><th scope="col">Source Mapping</th><th scope="col">e-Aushadhi Reference</th><th scope="col">Portal Mapping</th><th scope="col">Overall</th></tr></thead>
-                <tbody id="sourceReferenceDictionaryRows"></tbody>
-              </table>
-            </div>
-          </section>
         </div>
       </section>
 
@@ -255,8 +252,6 @@
             <button type="button" class="workflow-step" role="tab" id="wf-tab-composition" data-tab="composition" aria-controls="tab-composition" aria-selected="false">Composition</button>
             <button type="button" class="workflow-step" role="tab" id="wf-tab-qc" data-tab="qc" aria-controls="tab-qc" aria-selected="false">QC Register</button>
             <button type="button" class="workflow-step" role="tab" id="wf-tab-evidence" data-tab="evidence" aria-controls="tab-evidence" aria-selected="false">Documents</button>
-            <button type="button" class="workflow-step" role="tab" id="wf-tab-history" data-tab="history" aria-controls="tab-history" aria-selected="false">History</button>
-            <button type="button" class="workflow-step" role="tab" id="wf-tab-readiness" data-tab="readiness" aria-controls="tab-readiness" aria-selected="false">Readiness</button>
           </div>
           <div class="sasv-rail-select eap-tabmenu"><button type="button" id="eapTabBtn" class="sasv-rail-select-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="eapTabSheet"></button></div>
           <div id="eapTabScrim" class="sasv-rail-scrim" hidden></div>
@@ -316,13 +311,12 @@
 
         <div id="workspaceScroll" class="workspace-scroll">
           <div id="tab-overview" class="tab-panel" role="tabpanel" data-tab-panel="overview" aria-labelledby="wf-tab-overview"></div>
+          <div id="tab-readiness" class="ea-approval" data-tab-panel="overview" role="region" aria-label="Final approval and portal entry"></div>
           <div id="tab-details" class="tab-panel" role="tabpanel" data-tab-panel="details" aria-labelledby="wf-tab-details" hidden></div>
           <div id="tab-composition" class="tab-panel" role="tabpanel" data-tab-panel="composition" aria-labelledby="wf-tab-composition" hidden></div>
           <div id="tab-actions" class="tab-panel" role="tabpanel" data-tab-panel="actions" aria-labelledby="wf-tab-actions" hidden></div>
           <div id="tab-qc" class="tab-panel" role="tabpanel" data-tab-panel="qc" aria-labelledby="wf-tab-qc" hidden></div>
           <div id="tab-evidence" class="tab-panel" role="tabpanel" data-tab-panel="evidence" aria-labelledby="wf-tab-evidence" hidden></div>
-          <div id="tab-history" class="tab-panel" role="tabpanel" data-tab-panel="history" aria-labelledby="wf-tab-history" hidden></div>
-          <div id="tab-readiness" class="tab-panel" role="tabpanel" data-tab-panel="readiness" aria-labelledby="wf-tab-readiness" hidden></div>
         </div>
       </section>
     </div>

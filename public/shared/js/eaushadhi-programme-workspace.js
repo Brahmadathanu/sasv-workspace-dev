@@ -115,7 +115,7 @@ function infoButton(label, info) {
 }
 
 /** A checklist row: a ticked box when the item is in place, a crossed box when it is outstanding. Just the name; details sit behind the info button. */
-function itemRow({ kind, label, sub = "", state = "", info = null, hidden = "", compact = false }) {
+export function itemRow({ kind, label, sub = "", state = "", info = null, hidden = "", compact = false }) {
   return `<li class="eap-chk${compact ? " eap-chk--c" : ""}" data-state="${kind}">${boxIcon(kind)}${hidden ? `<span class="eap-visually-hidden">${esc(hidden)}</span>` : ""}<span class="eap-chk-main">${esc(label)}${sub ? `<span class="eap-rowitem-sub">${esc(sub)}</span>` : ""}</span>${state ? `<span class="eap-chk-state">${esc(state)}</span>` : ""}${infoButton(label, info)}</li>`;
 }
 
@@ -322,7 +322,7 @@ export function boardHtml(item, { portalAvailable = false, detailsCards = null, 
   if (changes && execution.length && execution.every((b) => b.code === "AMBIGUOUS_SAVE_UNRECONCILED")) {
     licenceRows[1] = itemRow({ kind: "warn", label: "Portal result to record", info: { action: "An earlier save by the desktop app was not confirmed. Check the portal, then press Finish changes: it records that you checked.", area: "Portal", code: "" }, hidden: "Outstanding: " });
   }
-  lanes.push({ key: "licence", name: "Licence and portal", tab: "readiness", summary: "", steps: "", rows: [], reqs: [], stageRows: licenceRows, grid: false });
+  lanes.push({ key: "licence", name: "Licence and portal", tab: null, summary: "", steps: "", rows: [], reqs: [], stageRows: licenceRows, grid: false });
   return `<div class="eap-board" role="group" aria-label="Where this product stands and what is outstanding">${markChanged(lanes, changes).map(laneHtml).join("")}</div>`;
 }
 
@@ -382,28 +382,3 @@ export function formatBytes(n) {
   return `${(v / 1024 / 1024).toFixed(2)} MiB`;
 }
 
-/* ---------------------------------- history ---------------------------------- */
-
-export function historyHtml(item, { stageReview = [], serverGap = true, userId = null } = {}) {
-  const stampRows = [
-    ["Product Details verified on portal", item.evidence_timestamps?.product_details_portal_verified_at],
-    ["Composition verified on portal", item.evidence_timestamps?.composition_portal_verified_at],
-    ["QC Register verified on portal", item.evidence_timestamps?.qc_register_portal_verified_at],
-  ];
-  const stages = stageList(item);
-  const reviews = (stageReview || [])
-    .filter((r) => r && (r.saved_at || r.saved_by_name))
-    .map((r) => ({ stage: humanizeCode(r.stage), item: r.item_key && r.item_key !== "-" ? ` (${esc(r.item_key)})` : "", status: humanizeCode(r.review_status), by: r.saved_by_me ? "you" : r.saved_by_name || "a colleague", at: r.saved_at }))
-    .sort((a, z) => String(z.at || "").localeCompare(String(a.at || "")));
-  return `<div class="eap-history" data-testid="history">
-    <p class="eap-muted">Read-only. Shown from data you are authorised to see. Times are in IST.</p>
-    <section class="eap-card"><h4>Portal verification</h4>
-      <ul class="eap-timeline">${stampRows.map(([label, at]) => `<li><span>${esc(label)}</span><span>${at ? esc(formatIst(at)) : "Not verified"}</span></li>`).join("")}</ul></section>
-    <section class="eap-card"><h4>Latest portal run outcome</h4>
-      <ul class="eap-timeline">${stages.map((s) => `<li><span>${esc(s.label)}</span><span>${s.lastOutcome ? esc(humanizeCode(s.lastOutcome)) : "No portal run recorded"}${s.activeRunId ? " (run in progress)" : ""}</span></li>`).join("")}</ul></section>
-    <section class="eap-card"><h4>Saved for review</h4>
-      ${reviews.length ? `<ul class="eap-timeline">${reviews.map((r) => `<li><span>${esc(r.stage)}${r.item} \u2013 ${esc(r.status)}</span><span>by ${esc(r.by)}${r.at ? `, ${esc(formatIst(r.at))}` : ""}</span></li>`).join("")}</ul>` : `<p class="eap-muted">No sections have been saved for review.</p>`}</section>
-    ${serverGap ? `<p class="eap-muted eap-note">A complete audit log is not available yet: the server has no read endpoint for the audit trail. The entries above are the per-product evidence you are authorised to read today (portal times, saved sections and the supporting-document versions), not a full history. Audit records are never edited or removed.</p>` : ""}
-    ${item.asOf ? `<p class="eap-muted">Server data as of ${esc(formatIst(item.asOf))}.</p>` : ""}
-  </div>`;
-}

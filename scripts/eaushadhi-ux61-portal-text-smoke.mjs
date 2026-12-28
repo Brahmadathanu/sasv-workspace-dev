@@ -28,7 +28,7 @@ const render = () => { elements = Object.fromEntries([...buttons.map((id) => [id
 const state = { queueRow: {}, busy: false, portalTextDraft: { rowVersion: 1, editableText: 'Approved text', reason: 'Approved correction reason' } };
 let writable = true;
 const document = { body: { classList: { toggle() {} } }, querySelectorAll: () => [...buttons, ...fields].map((id) => elements[id]) };
-const run = new Function('state', '$', 'normalizeEntryStatus', 'safeText', 'portalDiseasesCharsetOk', 'canWrite', 'document', 'access', 'HTMLButtonElement', 'HTMLInputElement', 'HTMLSelectElement', 'HTMLTextAreaElement', 'PORTAL_DISEASES_MAX', 'editingEntryStatus', 'currentPortalStage', `${reasonRequired}\n${ui}\n${permissions}\nreturn { portalTextBlockingReason, portalTextReasonRequired, syncPortalTextUi, applyPermissionUi };`)(state, (id) => elements[id], normalizeEntryStatus, (value) => String(value ?? '').trim(), portalDiseasesCharsetOk, () => writable, document, { canView: true, canEdit: true }, Button, Element, Element, Textarea, PORTAL_DISEASES_MAX, () => state.queueRow?.entry_status, () => 'open');
+const run = new Function('state', '$', 'normalizeEntryStatus', 'safeText', 'portalDiseasesCharsetOk', 'canWrite', 'document', 'access', 'HTMLButtonElement', 'HTMLInputElement', 'HTMLSelectElement', 'HTMLTextAreaElement', 'PORTAL_DISEASES_MAX', 'editingEntryStatus', 'currentPortalStage', 'isVerifiedStatus', 'stageGate', `${reasonRequired}\n${ui}\n${permissions}\nreturn { portalTextBlockingReason, portalTextReasonRequired, syncPortalTextUi, applyPermissionUi };`)(state, (id) => elements[id], normalizeEntryStatus, (value) => String(value ?? '').trim(), portalDiseasesCharsetOk, () => writable, document, { canView: true, canEdit: true }, Button, Element, Element, Textarea, PORTAL_DISEASES_MAX, () => state.queueRow?.entry_status, () => 'open', (value) => value === 'VERIFIED', () => (state.detailsSavedByMe ? { userMessage: 'Another person must approve this. You saved it for review.' } : null));
 for (const status of ['ENTERED', 'PORTAL_VERIFIED', 'SUBMITTED', 'IN_PROGRESS', 'NOT_STARTED']) {
   const locked = ['ENTERED', 'PORTAL_VERIFIED', 'SUBMITTED'].includes(status);
   state.queueRow.entry_status = status;
@@ -68,8 +68,24 @@ const withoutCardTint = (source) => source
   .replace('${portalTextEntryLocked() ? " is-locked" : ""}', '');
 const removeUi = (source, from) => source.replace(extract(source, from, 'stageRow'), 'PORTAL_TEXT_UI');
 check(control.includes('function renderCompositionLegacy()') && control.includes('function renderComposition({'), 'later UX-7 changes are isolated to the Composition presentation while the portal-text decision path remains present');
+writable = true; render(); state.queueRow = { entry_status: 'NOT_STARTED' }; state.portalTextDraft = { rowVersion: 1, editableText: 'Approved text', reason: '' };
+state.detailsSavedByMe = true; run.syncPortalTextUi(); run.applyPermissionUi();
+check(elements.btnVerifyPortalDiseases.disabled === true, 'the person who saved cannot approve the portal text');
+state.detailsSavedByMe = false; state.portalTextRow = { portal_review_status: 'VERIFIED', selected_portal_text: 'Approved text' };
+run.syncPortalTextUi(); run.applyPermissionUi();
+check(elements.btnVerifyPortalDiseases.disabled === true, 'approved portal text cannot be approved again');
+const wordingCase = (row, savedByMe) => {
+  state.portalTextRow = { portal_review_status: 'REVIEW_REQUIRED', selected_portal_text: 'Approved text', suggested_portal_text: 'System text', ...row };
+  state.detailsSavedByMe = savedByMe; run.syncPortalTextUi(); run.applyPermissionUi();
+  return elements.btnVerifyPortalDiseases.disabled;
+};
+check(wordingCase({ wording_typed: true, wording_typed_by_me: true }, false) === true, 'the person who typed the wording cannot approve it');
+check(wordingCase({ wording_typed: true, wording_typed_by_me: false }, true) === false, 'another person approves typed wording even if they saved Product Details');
+check(wordingCase({ selected_portal_text: 'System text' }, false) === true, 'unsaved wording cannot be approved');
+state.detailsSavedByMe = false;
+state.portalTextRow = null;
 const submit = control.slice(control.indexOf('async function submitPortalText('), control.indexOf('async function persistClassification('));
-check(submit.indexOf('const blocked = portalTextBlockingReason()') < submit.indexOf('await runMutation(') && submit.includes('if (blocked)'), 'existing submit guard refuses locked actions before mutation');
+check(submit.indexOf('const blocked = verify ? portalTextApprovalReason() : portalTextBlockingReason()') < submit.indexOf('await runMutation(') && submit.includes('if (blocked)'), 'existing submit guard refuses locked actions before mutation');
 check(/\.primary:disabled,[\s\S]*?background: #6b7280;/.test(readFileSync(join(root, 'public/shared/css/sasv-eaushadhi-review.css'), 'utf8')), 'existing grey disabled-primary style is available without colour changes');
 console.log(`UX-6.1 portal-text checks: ${passed} passed, ${failed} failed`);
 if (failed) process.exitCode = 1;

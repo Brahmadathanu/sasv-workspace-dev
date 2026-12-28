@@ -964,9 +964,7 @@ assert(htmlSrc.includes('id="tab-qc"') && htmlSrc.includes('aria-controls="tab-q
 assert(controlSrc.includes('else if (tab === "qc") renderQc();'), "renderActiveTab routes the qc tab");
 assert(controlSrc.includes('if (stage.id === "evidence") stages.push({ id: "qc", label: "QC Register" })'), "keyboard stage order inserts QC Register before Evidence");
 const readinessFn = extractFunction("renderReadiness");
-assert(readinessFn.includes('id="btnOpenQcTab"') && readinessFn.includes("Open QC Register"), "Readiness has an Open QC Register button");
-const summaryFn = extractFunction("qcReadinessSummaryText");
-assert(readinessFn.includes("qcReadinessSummaryText()") && summaryFn.includes("No QC preparation saved yet.") && summaryFn.includes("form checks open"), "Readiness shows the QC summary");
+assert(!readinessFn.includes("Open QC Register"), "the approval section does not repeat the QC Register summary");
 assert(!readinessFn.includes("qcPrepBatches") && !readinessFn.includes('type="date"') && !readinessFn.includes("qcPrepSha"), "Readiness has no QC inputs");
 assert(controlSrc.includes('$("tab-qc")?.addEventListener("input", onQcPrepField)'), "QC input listener is on tab-qc");
 assert(controlSrc.includes('$("tab-qc")?.addEventListener("change", onQcPrepField)'), "QC change listener is on tab-qc");

@@ -45,6 +45,8 @@ function messageOf(error) {
 const MESSAGES = Object.freeze({
   CANONICAL_FREEZE_ACTIVE: "Document actions are paused for a few minutes while the document system is being switched over. Please try again shortly.",
   STALE_APPROVED_COPY_VERSION: "Someone else has just changed this document. Reload the page and try again.",
+  SAME_FILE_ALREADY_STORED: "This exact file is already stored. Choose a different file.",
+  APPROVED_FILE_LOCKED: "This file is approved. Reopen the product before replacing it.",
   APPROVED_COPY_CONTRACT_FROZEN: "This page is out of date. Reload the page to continue.",
   APPROVED_COPY_REGISTRATION_FROZEN: "This page is out of date. Reload the page to continue.",
   DOCUMENT_KIND_UNSUPPORTED: "This document could not be checked. Please tell support.",
@@ -75,7 +77,7 @@ const BYTE_REASONS = Object.freeze({
 
 export function documentMessage(error, fallback = "The action could not be completed. Reload the page and try again.") {
   const raw = messageOf(error);
-  const prefix = raw.match(/^([A-Z][A-Z0-9_]{3,}):/)?.[1] || raw.match(/\b(CANONICAL_FREEZE_ACTIVE|STALE_APPROVED_COPY_VERSION|APPROVED_COPY_(?:CONTRACT|REGISTRATION)_FROZEN)\b/)?.[1];
+  const prefix = raw.match(/^([A-Z][A-Z0-9_]{3,}):/)?.[1] || raw.match(/\b(SAME_FILE_ALREADY_STORED|APPROVED_FILE_LOCKED|CANONICAL_FREEZE_ACTIVE|STALE_APPROVED_COPY_VERSION|APPROVED_COPY_(?:CONTRACT|REGISTRATION)_FROZEN)\b/)?.[1];
   if (prefix && MESSAGES[prefix]) return MESSAGES[prefix];
   const verifier = String(error?.verifierCode || "");
   if (verifier && MESSAGES[verifier]) return MESSAGES[verifier];

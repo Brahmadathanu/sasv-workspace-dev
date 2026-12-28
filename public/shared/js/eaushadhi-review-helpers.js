@@ -20,8 +20,6 @@ export const WORKSPACE_TABS = Object.freeze([
   "composition",
   "actions",
   "evidence",
-  "history",
-  "readiness",
 ]);
 
 export const WORKFLOW_STAGES = Object.freeze([
@@ -30,8 +28,6 @@ export const WORKFLOW_STAGES = Object.freeze([
   { id: "composition", step: 3, label: "Composition" },
   { id: "actions", step: 4, label: "Pharmacological Action" },
   { id: "evidence", step: 5, label: "Documents" },
-  { id: "history", step: 6, label: "History" },
-  { id: "readiness", step: 7, label: "Readiness" },
 ]);
 
 export const QUEUE_RENDER_CHUNK = 40;
@@ -293,6 +289,12 @@ export function fourEyesMessage(error) {
 export function approvalNoticeFromError(error) {
   const mapped = fourEyesMessage(error);
   if (mapped) return mapped;
+  if ([error?.message, error?.original?.message].some((v) => safeText(v).includes("DOSSIER_TERMS_REQUIRED"))) {
+    const text = "Product Details cannot be approved yet.";
+    const next = "This product has no dosage form or sub-type recorded.";
+    // unknown: true keeps the message on the card, not only in a passing toast
+    return { code: "DOSSIER_TERMS_REQUIRED", text, next, userMessage: `${text} ${next}`, unknown: true };
+  }
   return {
     code: safeText(error?.code || error?.original?.code),
     text: APPROVAL_UNKNOWN.text,
@@ -717,7 +719,9 @@ export function workingActionReviewStatus(rows) {
 
 /** What the licensed source itself still lacks on a line. A line is not approvable without it. */
 export function lineSourceGaps(row) {
-  return row && !String(row.raw_reference_text ?? "").trim() ? ["Source reference"] : [];
+  const gaps = row && !String(row.raw_reference_text ?? "").trim() ? ["Source reference"] : [];
+  if (row?.ingredient_unlinked) gaps.push("Ingredient link");
+  return gaps;
 }
 
 export function classifyVerifyReviewedLine(row, draft, issues) {
@@ -1098,20 +1102,20 @@ export function nextRequiredAction({
   if (ev.approved_formulation_present !== true) {
     return {
       code: "promote",
-      tab: "readiness",
+      tab: "overview",
       label: "Next: Promote verified formulation when eligible",
     };
   }
   if (row.is_ready_for_entry === true) {
     return {
       code: "ready",
-      tab: "readiness",
+      tab: "overview",
       label: "Ready for e-Aushadhi",
     };
   }
   return {
     code: "verify",
-    tab: "readiness",
+    tab: "overview",
     label: "Next: Verify Product internally",
   };
 }
@@ -1133,7 +1137,6 @@ export function workflowStageComplete(stageId, ctx = {}) {
       ev.pharmacological_action_present === true
     );
   }
-  if (stageId === "readiness") return row.is_ready_for_entry === true;
   return false;
 }
 

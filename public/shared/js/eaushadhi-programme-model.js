@@ -19,7 +19,7 @@ export const OVERALL_STATUS_COPY = Object.freeze({
 
 export const NEXT_ACTION_COPY = Object.freeze({
   RESOLVE_PRODUCT_IDENTITY: { label: "Resolve the product identity", detail: "Match this product to its licence record.", tab: "overview", needs: "edit" },
-  RECONCILE_PORTAL_OUTCOME: { label: "Reconcile the portal outcome", detail: "A portal save was ambiguous or conflicting. Check the portal read-only and reconcile before any retry.", tab: "readiness", needs: "edit" },
+  RECONCILE_PORTAL_OUTCOME: { label: "Reconcile the portal outcome", detail: "A portal save was ambiguous or conflicting. Check the portal read-only and reconcile before any retry.", tab: "overview", needs: "edit" },
   ENTER_PRODUCT_INFORMATION: { label: "Enter product information", detail: "Fill in Product Details, Composition and the QC Register for this product.", tab: "details", needs: "edit" },
   PREPARE_SOURCE_DATA: { label: "Prepare the source data", detail: "Create the review rows for this product from its verified source.", tab: "overview", needs: "edit" },
   REGISTER_REQUIRED_DOCUMENT: { label: "Add the required document", detail: "Upload the missing approved product copy in the Documents tab.", tab: "documents", needs: "edit" },
@@ -141,15 +141,15 @@ export const BLOCKER_CODE_COPY = Object.freeze({
 
 /** Where in the product workspace a requirement is worked on. Unknown or identity-level codes have no destination (nothing is guessed). */
 const BLOCKER_TAB_EXPLICIT = Object.freeze({
-  QC_PORTAL_VERIFICATION_PENDING: "readiness", QC_PAYLOAD_CHANGED_AFTER_VERIFICATION: "qc", QC_AWAITING_REVIEW: "qc", QC_AWAITING_APPROVER: "qc",
-  APPROVED_FORMULATION_MISSING: "composition", SOURCE_CHANGED_AFTER_PORTAL_VERIFICATION: "readiness", SOURCE_RESOLUTION_MISSING: "composition",
+  QC_PORTAL_VERIFICATION_PENDING: "overview", QC_PAYLOAD_CHANGED_AFTER_VERIFICATION: "qc", QC_AWAITING_REVIEW: "qc", QC_AWAITING_APPROVER: "qc",
+  APPROVED_FORMULATION_MISSING: "composition", SOURCE_CHANGED_AFTER_PORTAL_VERIFICATION: "overview", SOURCE_RESOLUTION_MISSING: "composition",
   APPROVED_PRODUCT_COPY_MISSING: "documents", ATTACHMENT_INTEGRITY_UNVERIFIED: "documents",
   ACTIONS_MISSING: "details", PHARMACOLOGICAL_ACTION_MISSING: "details", CONTROLLED_DECLARATION_UNVERIFIED: "details",
   DETAILS_REVIEW_INCOMPLETE: "details", CLASSIFICATION_REVIEW_INCOMPLETE: "details", DISEASES_CONDITIONS_MISSING: "details",
   DOSAGE_FORM_MISSING: "details", MEDICINE_CLASS_MISSING: "details", SUBTYPE_MISSING: "details",
   TERMINOLOGY_MAPPING_MISSING: "composition", TERMINOLOGY_MAPPING_CANDIDATE_ONLY: "composition",
-  AMBIGUOUS_SAVE_UNRECONCILED: "readiness", DUPLICATE_PORTAL_ROW: "readiness", PORTAL_ROW_CONFLICT: "readiness", FINAL_SUBMIT_NOT_AUTHORIZED: "readiness",
-  SAVE_UNAUTHORIZED: "readiness", SAVE_FOUND_UNAUTHORIZED: "readiness", ROW_MISMATCH: "readiness", DOCUMENT_MISMATCH: "readiness", ACTIVE_RUN: "readiness",
+  AMBIGUOUS_SAVE_UNRECONCILED: "overview", DUPLICATE_PORTAL_ROW: "overview", PORTAL_ROW_CONFLICT: "overview", FINAL_SUBMIT_NOT_AUTHORIZED: "overview",
+  SAVE_UNAUTHORIZED: "overview", SAVE_FOUND_UNAUTHORIZED: "overview", ROW_MISMATCH: "overview", DOCUMENT_MISMATCH: "overview", ACTIVE_RUN: "overview",
 });
 export const WORKSPACE_TAB_LABEL = Object.freeze({ details: "Product Details", composition: "Composition", qc: "QC Register", documents: "Documents", readiness: "Readiness" });
 
@@ -281,7 +281,7 @@ export function describeFilters(filters, { stageLabels = STAGE_LABEL } = {}) {
   if (f.productId) chips.push({ key: "productId", label: `Product ID ${f.productId}` });
   if (f.system) chips.push({ key: "system", label: `System: ${f.system}` });
   if (f.classification) chips.push({ key: "classification", label: `Class: ${f.classification}` });
-  if (f.readiness) chips.push({ key: "readiness", label: f.readiness === "PORTAL_READY" ? "Ready for portal entry (all steps)" : `Status: ${describeOverallStatus(f.readiness).label}` });
+  if (f.readiness) chips.push({ key: "overview", label: f.readiness === "PORTAL_READY" ? "Ready for portal entry (all steps)" : `Status: ${describeOverallStatus(f.readiness).label}` });
   if (f.portalStage) chips.push({ key: "portalStage", label: `${stageLabels[f.portalStage] || humanizeCode(f.portalStage)}: ${f.portalStageState === "VERIFIED" ? "verified on portal" : f.portalStageState === "NOT_VERIFIED" ? "not verified" : "any"}` });
   if (f.blocker) chips.push({ key: "blocker", label: `Requirement: ${describeBlocker({ category: "", code: f.blocker }).label}` });
   return chips;

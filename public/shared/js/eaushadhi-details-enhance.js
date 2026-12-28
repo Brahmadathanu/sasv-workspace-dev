@@ -58,6 +58,7 @@ function dropdown(input, { items, onPick, emptyText = "No match" }) {
   let active = -1;
   // The list floats above the page (top layer), so it never adds a second scroll bar to a dialog or card.
   list.setAttribute("popover", "manual");
+  list.tabIndex = -1;
   const place = () => {
     const box = input.getBoundingClientRect();
     const below = window.innerHeight - box.bottom - 12;
@@ -363,7 +364,7 @@ function actionButtons(host, notify) {
   for (const button of host.querySelectorAll(".ux6-section-actions .action-row button")) {
     if (button.dataset.enhanced === "true") continue;
     button.dataset.enhanced = "true";
-    const name = { btnVerifyPortalDiseases: "Approve portal text" }[button.id] || button.textContent.trim();
+    const name = { btnVerifyPortalDiseases: "Approve" }[button.id] || button.textContent.trim();
     // the reason is on the button itself; no second line is added under it
     button.dataset.reasonElsewhere = "true";
     for (const line of button.parentElement.querySelectorAll(".why-disabled")) line.remove();
