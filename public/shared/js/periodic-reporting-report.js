@@ -262,7 +262,7 @@ export function buildReportPdf({ doc, annexures = [], onStep, exportedAt = null 
   if (p.active) { f.h2(`Active batches by stage${p.active.read ? ` — ${p.active.read}` : ""}`, { keep: 60 }); f.stack(p.active.stages.map((x) => ({ label: x.label, n: x.n, color: M.STAGE_HEX[x.state] }))); }
   if (full && m.short.total) { f.h2("Are shortages covered by approved indents?", { keep: 60 }); f.stack(m.coverage.map((c) => ({ label: c.label, n: c.n, color: covColor[c.code] }))); }
   if (fin.available) { f.h2("Outstanding balances", { keep: 50 }); f.table({ cols: [{ h: "Balance" }, { h: "Total", n: 1 }, { h: "Older than 90 days", n: 1 }], rows: fin.groups.map((x) => [x.kind, x.total, x.over !== null ? `${x.over}${x.share ? ` (${x.share})` : ""}` : "not available"]), widths: [220, 130, 150], size: 8 }); }
-  if (m.stockValue) f.note(`Materials stock value at known rates: ${m.stockValue.total}${m.stockValue.split ? ` (${m.stockValue.split})` : ""}.`);
+  if (m.stockValue) f.note(`Materials stock value at known rates: ${m.stockValue.total}${m.stockValue.split ? ` (${m.stockValue.split})` : ""}. ${m.stockValue.note}`);
   if (m.interimText) f.note(m.interimText);
 
   // ---- sales ------------------------------------------------------------------------------------------------------------------------------
@@ -328,6 +328,9 @@ function salesBars(f, doc) {
   const s = managementView(doc).sales, t = M.salesTriple(doc, "sales");
   const amounts = [t.current?.amount, t.previous?.amount, t.prior?.amount];
   f.bars(s.bars.map((b, i) => ({ label: b.label, value: amounts[i] ?? null, text: b.value, color: i ? "#b7cac8" : ACC })), { labelW: 150 });
+  // a comparison without a figure has no bar, so it is said in words rather than left out
+  const said = s.bars.filter((b, i) => amounts[i] == null).map((b) => `${b.label}: ${b.value.charAt(0).toLowerCase()}${b.value.slice(1)}`);
+  if (said.length) f.note(`${said.join(". ")}.`);
 }
 
 function salesSection(f, doc, v, n) {

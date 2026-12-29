@@ -27,7 +27,7 @@ const none = (x, extra = {}) => Object.assign(x, { observed_mapped_amount: null,
 test("a day the completed import confirms as empty reads 'No sales recorded' on every surface, with no percentage against it", () => {
   const doc = get("daily", (S) => { none(S.sales.data.previous); S.sales_coverage.data.days = [day("2026-12-13", null, "done", "2026-12-14T03:40:00Z"), day("2026-12-14", 90, "done", "2026-12-15T03:40:00Z")]; });
   const s = managementView(doc).sales;
-  assert.equal(s.bars[1].value, "No sales recorded"); assert.equal(s.previous, null);
+  assert.equal(s.bars[1].value, "No sales recorded"); assert.match(surfaces(doc).pdf, /Previous day: no sales recorded\./, "page 1 of the PDF says it beside the chart"); assert.equal(s.previous, null);
   each(doc, (t, k) => { assert.match(t, /No sales recorded/, k); assert.match(t, /the import is complete/, k); });
 });
 
@@ -123,7 +123,7 @@ test("materials value: RM, PM and IND parts add up to the total before rounding;
   for (const kind of KINDS) {
     const v = managementView(set(get(kind))).materials.stockValue;
     assert.equal(v.reconciled, true); assert.deepEqual(v.classes.slice(0, 3).map((c) => c.label), ["RM", "PM", "IND"]);
-    each(set(get(kind)), (t, k) => { assert.match(t, /Materials stock value at known rates/, k); assert.match(t, /RM\s+\S{0,2}\s*10(\.00)? lakh/, `${kind} ${k}`); assert.match(t, /IND\s+\S{0,2}\s*3,000/, `${kind} ${k}`); });
+    each(set(get(kind)), (t, k) => { assert.match(t, /Materials stock value at known rates/, k); assert.match(t, /the parts add up to the total before rounding/, `${kind} ${k}`); assert.match(t, /RM\s+\S{0,2}\s*10(\.00)? lakh/, `${kind} ${k}`); assert.match(t, /IND\s+\S{0,2}\s*3,000/, `${kind} ${k}`); });
   }
   const gap = managementView(set(get("daily"), (d) => { d.by_category.find((c) => c.code === "IND").known_value = null; })).materials.stockValue;
   assert.match(gap.split, /IND not available/); assert.equal(gap.reconciled, false); assert.match(gap.note, /split is incomplete/);
