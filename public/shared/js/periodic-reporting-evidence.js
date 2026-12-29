@@ -3,9 +3,9 @@
 // the CURRENT active batches: it never states a physical shortage, a work stoppage, a ready batch or a readiness percentage. physical_shortage_count,
 // work_stoppage_count and ready_batch_count are deliberately null on the server and are never shown as zero. A missing, withheld, old or conflicting
 // contract fails closed: the report says the evidence is not available and prints no readiness reading from legacy flags.
-import { hasPayload, num, fmtInt, fmtQty, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261226-pr36";
-import { sec, pipelineVm, PIPELINE_ORDER, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261226-pr36";
-import { readinessOf, readinessNote } from "./periodic-reporting-readiness.js?v=20261226-pr36";
+import { hasPayload, num, fmtInt, fmtQty, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261229-pr38";
+import { sec, pipelineVm, PIPELINE_ORDER, STAGE_NAME, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261229-pr38";
+import { readinessOf, readinessNote } from "./periodic-reporting-readiness.js?v=20261229-pr38";
 
 const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -15,8 +15,7 @@ const int = (v) => { const n = num(v); return n !== null && Number.isInteger(n) 
 export const EVIDENCE_CONTRACT = "INDEPENDENT_STAGE_MATERIAL_EVIDENCE_V1";
 export const QUEUE_CONTRACT = "PIPELINE_QUEUE_READINESS_V1";
 export const STAGES = Object.freeze(PIPELINE_ORDER.filter((s) => s !== "TRANSFERRED_ONLY"));
-export const STAGE_LABEL = Object.freeze({ NOT_INITIATED: "Not initiated", WIP: "Work in process", FG_BULK: "Finished bulk", BOTTLED: "Bottled stock", MIXED: "Mixed stages" });
-const STAGE_ADJ = Object.freeze({ NOT_INITIATED: "not-initiated", WIP: "work-in-process", FG_BULK: "finished-bulk", BOTTLED: "bottled", MIXED: "mixed-stage" });
+export const STAGE_LABEL = STAGE_NAME;
 export const stageLabel = (s) => STAGE_LABEL[s] || String(s || "Unknown stage").replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());
 
 // ---- exhaustive status wording -----------------------------------------------------------------------------------------------------------
@@ -120,9 +119,9 @@ export function independentEvidence(doc) {
     const state = String(st.primary_state ?? ""), n = int(st.batches), mr = int(st.missing_rm_basis), mp = int(st.missing_pm_basis), mb = int(st.missing_both_basis), me = int(st.missing_either_basis);
     const rm = rmBy.get(state) || [], pm = pmBy.get(state) || [];
     if (!STAGES.includes(state)) return conflict(`The server returned a stage this report does not recognise (${state || "blank"}).`);
-    if (seenStages.has(state)) return conflict(`The ${stageLabel(state).toLowerCase()} stage was counted twice.`);
+    if (seenStages.has(state)) return conflict(`The ${stageLabel(state)} stage was counted twice.`);
     seenStages.add(state);
-    if (!state || [n, mr, mp, mb, me].includes(null) || rm.reduce((a, x) => a + x.n, 0) !== n || pm.reduce((a, x) => a + x.n, 0) !== n || me !== mr + mp - mb) return conflict(`The ${stageLabel(state).toLowerCase()} stage counts do not agree.`);
+    if (!state || [n, mr, mp, mb, me].includes(null) || rm.reduce((a, x) => a + x.n, 0) !== n || pm.reduce((a, x) => a + x.n, 0) !== n || me !== mr + mp - mb) return conflict(`The ${stageLabel(state)} stage counts do not agree.`);
     stages.push({ state, label: stageLabel(state), batches: n, missingRm: mr, missingPm: mp, missingBoth: mb, missingEither: me, rm: rm.slice().sort((a, b) => a.code < b.code ? -1 : 1), pm: pm.slice().sort((a, b) => a.code < b.code ? -1 : 1) });
   }
   if (stages.reduce((a, x) => a + x.batches, 0) !== active || [...rmBy.keys(), ...pmBy.keys()].some((k) => !stages.some((x) => x.state === k))) return conflict("The stage counts do not add up to the active batches.");
@@ -202,7 +201,7 @@ export function evidenceStatements(ev, doc = null) {
   if (!ev || (ev.status !== "OK" && ev.status !== "EMPTY")) return [];
   if (ev.status === "EMPTY") return [{ tone: "note", text: evidenceUnavailable(ev) }];
   const out = [];
-  out.push({ tone: "note", text: `Independent planning evidence covers ${batches(ev.active)} in the active pipeline (${ev.stages.map((s) => `${fmtInt(s.batches)} ${STAGE_ADJ[s.state] || s.label.toLowerCase()}`).join(", ")}). ${evidenceDates(ev)}` });
+  out.push({ tone: "note", text: `Independent planning evidence covers ${batches(ev.active)} in the active pipeline (${ev.stages.map((s) => `${fmtInt(s.batches)} ${s.label}`).join(", ")}). ${evidenceDates(ev)}` });
   for (const [key, label, meta] of [["rm", "Raw material", rmMeta], ["pm", "Packing material", pmMeta]]) {
     for (const st of ev.stages) {
       const parts = stageParts(st, key, meta).sort((a, b) => ({ deficit: 0, contend: 1, basis: 2, review: 3, context: 4, neutral: 5 }[a.m.group] - { deficit: 0, contend: 1, basis: 2, review: 3, context: 4, neutral: 5 }[b.m.group]) || b.n - a.n || (a.code < b.code ? -1 : 1));

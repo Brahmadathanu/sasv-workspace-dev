@@ -415,9 +415,6 @@
 }
 
 /* ---- two prominent exports, indeterminate progress, the single WhatsApp infographic ---- */
-.pr-overlay .pr-btn-export { background: var(--mis-surface, #fff); border-color: var(--mis-accent, var(--green)); color: var(--mis-accent, var(--green)); font-weight: 600; }
-.pr-overlay .pr-btn-export:hover:not(:disabled) { background: var(--mis-accent-soft, #e7f3f1); }
-.pr-overlay .pr-btn-export:disabled { border-color: var(--mis-border, var(--line)); color: var(--mis-muted, var(--muted)); background: transparent; }
 .pr-gen-indet i { width: 36%; animation: pr-ind 1.3s ease-in-out infinite; position: relative; }
 @media (prefers-reduced-motion: reduce) { .pr-gen-indet i { animation: none; width: 100%; opacity: .5; } }
 .pr-imgone figure { flex: 1 1 auto; max-width: 420px; margin: 0 auto; } .pr-imgone img { width: 100%; }
@@ -666,14 +663,14 @@
  
 @media (max-width: 1200px) { .ps-cards .ps-card, .ps-cards .ps-c-sales, .ps-cards .ps-c-production, .ps-cards .ps-c-finance, .ps-cards .ps-c-alerts { grid-column: span 1; } }
 @media (max-width: 700px) { .ps-cards .ps-card, .ps-cards .ps-c-alerts { grid-column: auto; } }
-/* Export buttons with a little life: a tinted icon tile, a soft gradient, a lift on hover */
-.pr-btn.pr-btn-export { gap: 9px; padding-left: 7px; font-weight: 500; transition: transform .12s, box-shadow .12s, filter .12s; }
-.pr-btn.pr-btn-export svg { width: 26px; height: 26px; padding: 5px; border-radius: 8px; box-sizing: border-box; color: #fff; }
-.pr-btn[data-act="share-image"] { background: linear-gradient(135deg, #e9f7f2, #d3eee5); border-color: #9fd3c4; color: #0e5f53; } .pr-btn[data-act="share-image"] svg { background: linear-gradient(135deg, #1f9e8a, #147a6c); }
-.pr-btn[data-act="pdf"] { background: linear-gradient(135deg, #eaf3fc, #d5e6f6); border-color: #9cc3e3; color: #0a5784; } .pr-btn[data-act="pdf"] svg { background: linear-gradient(135deg, #2a8bc4, #0369a1); }
-.pr-btn.pr-btn-export:not(:disabled):hover { transform: translateY(-1px); box-shadow: 0 3px 8px rgba(20, 60, 70, .16); filter: saturate(1.08); }
-.pr-btn.pr-btn-export:disabled { filter: grayscale(.85); opacity: .55; }
-@media (max-width: 700px) { .pr-btn.pr-btn-export { padding: 0; } .pr-btn.pr-btn-export svg { width: 30px; height: 30px; padding: 6px; } }
+/* Export buttons (Share infographic, Download PDF, Download CSV): one shared style, on the same info tokens as Export elsewhere in Executive Intelligence, with the icon on a subtle tile. */
+.pr-lens .pr-toolbar > .pr-actions { flex: none; flex-wrap: nowrap; gap: 8px; }
+@media (min-width: 1000px) { .pr-lens .pr-toolbar:not(:has(.pr-stage-inline)) { flex-wrap: nowrap; } .pr-lens .pr-toolbar:not(:has(.pr-stage-inline)) > .pr-tl { flex: 1 1 0; min-width: 0; } }
+.pr-lens .pr-btn.pr-btn-export { gap: 8px; padding: 0 12px 0 6px; white-space: nowrap; background: var(--mis-info-bg, var(--bluesoft)); border-color: var(--mis-info-border, var(--line)); color: var(--mis-info, var(--blue)); }
+.pr-lens .pr-btn.pr-btn-export svg { width: 24px; height: 24px; padding: 4px; box-sizing: border-box; border-radius: 6px; background: color-mix(in srgb, var(--mis-info, var(--blue)) 12%, transparent); }
+.pr-lens .pr-btn.pr-btn-export:not(:disabled):is(:hover, :focus-visible) { background: color-mix(in srgb, var(--mis-info, var(--blue)) 6%, var(--mis-info-bg, var(--bluesoft))); border-color: var(--mis-info, var(--blue)); color: var(--mis-info, var(--blue)); }
+.pr-lens .pr-btn.pr-btn-export:disabled { opacity: .55; }
+@media (max-width: 700px) { .pr-lens .pr-btn.pr-btn-export { padding: 0; } }
 /* Loading */
 .pr-load { margin: 8vh auto 0; max-width: 420px; padding: 26px 24px 22px; text-align: center; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--leafsoft) 55%, #fff); box-shadow: 0 1px 2px rgba(20, 40, 44, .06); display: grid; gap: 6px; justify-items: center; }
 .pr-load h2 { margin: 6px 0 0; font-size: 16px; font-weight: 500; } .pr-load-p { margin: 0; font-size: 13px; color: var(--ink2); } .pr-load-s { margin: 0 0 6px; font-size: 12.5px; color: var(--muted); }
@@ -734,11 +731,6 @@
 .pr-lens .pr-btn[data-act="run"] { background: #e6f4f0; color: #0e6a5c; border: 1px solid #b4dcd2; box-shadow: none; }
 .pr-lens .pr-btn[data-act="run"]:not(:disabled):hover { background: #d8eee8; }
 .pr-lens .pr-btn[data-act="run"]:disabled { background: #f1f6f5; color: #8aa5a0; border-color: #dbe7e4; }
-.pr-lens .pr-btn[data-act="share-image"] { background: #fff; border: 1px solid #cfe6df; color: #17695c; }
-.pr-lens .pr-btn[data-act="pdf"] { background: #fff; border: 1px solid #d3e3f0; color: #1f6590; }
-.pr-lens .pr-btn[data-act="share-image"] svg { background: #dff1ec; color: #147a6c; }
-.pr-lens .pr-btn[data-act="pdf"] svg { background: #e1eef8; color: #1c6fa3; }
-.pr-lens .pr-btn.pr-btn-export:not(:disabled):hover { box-shadow: 0 2px 6px rgba(20, 60, 70, .10); }
 
 /* Round 11 */
 .ps-narrow { display: none; }
@@ -746,8 +738,6 @@
 .ps-src .ps-card:last-child, .ps-src .ps-tbl-card { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .ps-ax-sel .sx-sel-btn, .ps-ax-sel .sx-sel-btn:hover { background: #ece6f9; border-color: #c9bdea; } .ps-ax-sel .sx-sel-btn small { color: #6a4fb0; }
 .pr-lens .pr-btn[data-act="run"]:not(:disabled):hover, .pr-lens .pr-btn[data-act="run"]:not(:disabled):hover svg { color: #0e6a5c; }
-.pr-lens .pr-btn[data-act="share-image"]:not(:disabled):hover { color: #17695c; background: #f4fbf9; } .pr-lens .pr-btn[data-act="pdf"]:not(:disabled):hover { color: #1f6590; background: #f5faff; }
-.pr-lens .pr-btn[data-act="share-image"]:not(:disabled):hover svg { color: #147a6c; } .pr-lens .pr-btn[data-act="pdf"]:not(:disabled):hover svg { color: #1c6fa3; }
 .ps-drawer { border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--leafsoft) 40%, #fff); overflow: hidden; }
 .ps-drawer summary { list-style: none; cursor: pointer; padding: 8px 12px; font-size: 13px; color: var(--green); display: flex; align-items: center; justify-content: space-between; } .ps-drawer summary::-webkit-details-marker { display: none; }
 .ps-drawer summary::after { content: ""; width: 7px; height: 7px; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(45deg); transition: transform .15s; margin-right: 3px; } .ps-drawer[open] summary::after { transform: rotate(-135deg); }
@@ -960,8 +950,6 @@
 .pr-stage-inline .pr-stage-opt { min-height: 36px; }
 .pw-why { color: #8a5a00; font-size: .85em; }
 .pw-stmt td.n, .pw-stmt th.n { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.pr-lens .pr-btn[data-act="csv"] { background: #fff; border: 1px solid #cfe6df; color: #17695c; } .pr-lens .pr-btn[data-act="csv"] svg { background: #dff1ec; color: #147a6c; }
-.pr-lens .pr-btn[data-act="csv"]:not(:disabled):hover { color: #17695c; background: #f4fbf9; } .pr-lens .pr-btn[data-act="csv"]:not(:disabled):hover svg { color: #147a6c; }
 .pr-lens .pr-actions [data-act="csv"] { order: 5; }
 @media (max-width: 700px) { .pr-stage-inline { padding: 2px 8px; } .pr-stage-inline legend { width: 100%; float: none; } }
 
@@ -979,9 +967,8 @@
   .pr-lens .pr-toolbar:has(.pr-stage-inline) .pr-stage-opt { min-height: 44px; }
   .pr-lens .pr-toolbar:has(.pr-stage-inline) .pr-stage-opt input { width: 22px; height: 22px; }
   .pr-lens .pr-toolbar:has(.pr-stage-inline) input[type="month"], .pr-lens .pr-toolbar:has(.pr-stage-inline) select { min-height: 44px; }
-  .pr-lens .pr-toolbar:has(.pr-stage-inline) .pr-btn { min-height: 44px; width: 100%; padding: 0 12px; justify-content: center; gap: 8px; }
+  .pr-lens .pr-toolbar:has(.pr-stage-inline) .pr-btn { min-height: 44px; width: 100%; padding: 0 12px; white-space: normal; justify-content: center; gap: 8px; }
   .pr-lens .pr-toolbar:has(.pr-stage-inline) .pr-btn .pr-bl { display: inline; }
-  .pr-lens .pr-toolbar:has(.pr-stage-inline) .pr-btn.pr-btn-export svg { width: 26px; height: 26px; padding: 5px; }
 }
 /* 44px touch targets for the statement toolbar at every width (tablets included). */
 .pr-lens .pr-toolbar:has(.pr-stage-inline) :is(input[type="month"], select, .pr-btn, .pr-stage-opt) { min-height: 44px; }
@@ -997,8 +984,8 @@
 @media (max-width: 400px) { .pr-plan-counts li { flex-basis: 30%; padding: 6px 6px; } .pr-excpair li { flex-basis: 100%; } }
 
 /* final client package: material priorities, actions and stale-source notes */
-.pr-prio h5 { margin: 0 0 6px; font-size: var(--fs-sm, .82rem); } .pr-prio-items, .pr-actions { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 5px; font-size: var(--fs-sm, .82rem); }
-.pr-prio-items small, .pr-actions small { display: block; color: var(--muted, #5b6b6e); font-size: var(--fs-xs, .72rem); } .pr-actions { list-style: none; padding-left: 0; } .pr-actions li { overflow-wrap: anywhere; }
+.pr-prio h5 { margin: 0 0 6px; font-size: var(--fs-sm, .82rem); } .pr-prio-items, ul.pr-actions { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 5px; font-size: var(--fs-sm, .82rem); }
+.pr-prio-items small, ul.pr-actions small { display: block; color: var(--muted, #5b6b6e); font-size: var(--fs-xs, .72rem); } ul.pr-actions { list-style: none; padding-left: 0; } ul.pr-actions li { overflow-wrap: anywhere; }
 .pr-stale { border-left: 3px solid #d97706; padding-left: 8px; } .pw-annex-h { font-size: .9rem; margin: 14px 0 6px; } .pw-annex td.n, .pw-annex th.n { text-align: right; }
 
 /* Manufacturing inventory statement — final presentation (ten columns, no merged stage cells, no annexure) */
@@ -1126,18 +1113,27 @@ body.pr-modal-open { overflow: hidden; }
 
 /* ---- issue #641: the infographic. 540 css px canvas (exported at 2x): report text 13px or more, footer 12.5px. ---- */
 .pr-brief.pb-ig.ig641 { display: grid; gap: 8px; padding: 0 10px 10px; background: #eef4f3; font-size: 13.5px; }
-.ig641 .ig-head { margin: 0 -10px; padding: 14px 18px; background: #0f5a50; color: #fff; display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 0 10px; }
-.ig641 .ig-head span { grid-column: 1 / -1; font-size: 13.5px; color: #c4e3db; } .ig641 .ig-head h1 { margin: 0; font-size: 23px; color: #fff; } .ig641 .ig-head p { margin: 0; font-size: 18px; font-weight: 600; }
-.ig641 .ig-head-weekly h1, .ig641 .ig-head-weekly p { grid-column: 1 / -1; } /* the week range is too long to sit beside the title */
-.ig641 .ig-box { background: #fff; border-radius: 9px; padding: 10px 13px; display: grid; gap: 4px; align-content: start; min-width: 0; }
+.ig641 .ig-head { margin: 0 -10px; padding: 11px 18px; background: #0f5a50; color: #fff; display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 0 10px; }
+.ig641 .ig-head span { grid-column: 1 / -1; font-size: 13.5px; color: #c4e3db; } .ig641 .ig-head h1 { margin: 0; font-size: 22px; color: #fff; white-space: nowrap; } .ig641 .ig-head p { margin: 0; font-size: 15px; font-weight: 600; } .ig641 .ig-head-weekly p, .ig641 .ig-head-monthly p { font-size: 17px; }
+.ig641 .ig-head-weekly h1, .ig641 .ig-head-weekly p, .ig641 .ig-head-monthly h1, .ig641 .ig-head-monthly p { grid-column: 1 / -1; } /* too long to sit beside the title */
+.ig641 .ig-box { background: #fff; border-radius: 9px; padding: 8px 13px; display: grid; gap: 3px; align-content: start; min-width: 0; }
 .ig641 .ig-box header { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; } .ig641 .ig-box h2 { margin: 0; font-size: 15px; color: #157a6e; } .ig641 .ig-box header span { font-size: 13px; color: var(--muted); }
 .ig641 .ig-big { margin: 0; font-size: 27px; font-weight: 700; line-height: 1.15; } .ig641 .ig-t { margin: 0; font-size: 13.5px; color: var(--ink2); } .ig641 .ig-h { margin: 0; font-size: 17px; font-weight: 700; }
 .ig641 .ig-down { color: #b3261e; } .ig641 .ig-up { color: var(--ink); }
-.ig641 .ig-split { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; align-items: center; } .ig641 .mg-bars { font-size: 13px; margin: 0; } .ig641 .mg-bars li { grid-template-columns: minmax(0, 6.5em) minmax(0, 1fr) auto; gap: 6px; }
+.ig641 .ig-split { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; align-items: center; } .ig641 .mg-bars { font-size: 13px; margin: 0; } .ig641 .mg-bars { grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 6px; align-items: center; } .ig641 .mg-bars li { display: contents; } .ig641 .mg-bars span, .ig641 .mg-bars b { white-space: nowrap; } .ig641 .mg-bars b { text-align: right; }
+.ig641 .ig-nobar i { display: none; } .ig641 .mg-bars .ig-nobar b { grid-column: 2 / -1; white-space: normal; text-wrap: balance; line-height: 1.2; } .ig641 .ig-figs { grid-template-columns: max-content 1fr; gap: 0 28px; align-items: start; }
 .ig641 .ig-r { margin: 0; display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; } .ig641 .ig-r b { text-align: right; } .ig641 .ig-warn b { color: var(--amber, #b45309); }
 .ig641 .ig-stages { margin: 0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; font-size: 13.5px; }
 .ig641 .ig-count { display: flex; gap: 10px; align-items: center; } .ig641 .ig-count b { font-size: 33px; line-height: 1; } .ig641 .ig-count p { margin: 0; font-size: 14px; }
 .ig641 .mg-seg { height: 15px; } .ig641 .ig-legend { font-size: 13.5px; justify-content: space-between; margin: 2px 0; }
 .ig641 .ig-tbl { font-size: 14px; } .ig641 .ig-tbl thead th { font-size: 13px; } .ig641 .ig-tbl td, .ig641 .ig-tbl .mg-sub { display: table-cell; } .ig641 .ig-tbl .mg-sub { display: none; } .ig641 .ig-tbl thead { display: table-header-group; }
 .ig641 .ig-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .ig641 .ig-fin + .ig-fin { border-top: 1px solid var(--line); padding-top: 4px; }
+.ig641 .ig-end { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; } .ig641 .ig-tbl th, .ig641 .ig-tbl td { padding-top: 3px; padding-bottom: 3px; }
 .ig641 .ig-note, .ig641 .pb-foot { margin: 0; padding: 0 8px; font-size: 12.5px; color: var(--muted); border: 0; }
+/* Export readiness, beside the export buttons */
+.pr-lens .pr-xstate { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; margin: 0 0 8px; font-size: 12.5px; color: var(--muted); } .pr-lens .pr-xstate-warn { color: #8a5a00; }
+@media (max-width: 700px) { .pr-lens .pr-xstate { justify-content: flex-start; } .pr-lens .pr-xstate .pr-linkbtn { min-height: 32px; } }
+@media print { .pr-xstate { display: none !important; } }
+/* Materials stock value by RM, PM and IND */
+.mg-heads { list-style: none; margin: 2px 0 4px; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 20px; } .mg-heads li { display: grid; font-size: 13px; } .mg-heads span { font-size: 12px; color: var(--muted); } .mg-heads b { font-variant-numeric: tabular-nums; }
+.ig641 .ig-stagelist { font-size: 13px; margin: 2px 0 0; gap: 1px 12px; }

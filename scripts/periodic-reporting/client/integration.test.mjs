@@ -7,7 +7,7 @@ import path from "node:path";
 import os from "node:os";
 import { execFileSync } from "node:child_process";
 import { startServer, launch, openApp } from "./harness.mjs";
-import { IND_EI_INTEGRATION_BRANCH, IND_EI_INTEGRATION_SERVER_BLOBS } from "../../wp10-g2-safeguards/ei-approved-delta.mjs";
+import { IND_EI_INTEGRATION_BRANCH, IND_EI_INTEGRATION_SERVER_BLOBS, EI_RELIABILITY_BRANCH, EI_RELIABILITY_SERVER_BLOBS } from "../../wp10-g2-safeguards/ei-approved-delta.mjs";
 
 const root = new URL("../../../", import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, root), "utf8");
@@ -45,7 +45,9 @@ test("existing wiring is untouched: service worker and module registry unchanged
   const entries = git("diff", "--name-status", "--no-renames", "origin/main", "--", "supabase/migrations").split("\n").filter(Boolean).map((l) => { const [status, p] = l.split("\t"); return { status, path: p, blob: status === "D" ? null : git("hash-object", p) }; });
   // The integration branch (issue #641) additionally carries the already-deployed IND and evidence migrations, each admitted by exact path AND exact blob, on that head branch only.
   const headBranch = process.env.GITHUB_HEAD_REF || git("branch", "--show-current");
-  assert.deepEqual(migrationViolations(entries, headBranch === IND_EI_INTEGRATION_BRANCH ? { ...APPROVED_MIGRATION_ADDITIONS, ...IND_EI_INTEGRATION_SERVER_BLOBS } : APPROVED_MIGRATION_ADDITIONS), []);
+  // The reliability branch (PR #726) carries one more owner-approved migration, on the same terms.
+  const extra = headBranch === IND_EI_INTEGRATION_BRANCH ? IND_EI_INTEGRATION_SERVER_BLOBS : headBranch === EI_RELIABILITY_BRANCH ? EI_RELIABILITY_SERVER_BLOBS : {};
+  assert.deepEqual(migrationViolations(entries, { ...APPROVED_MIGRATION_ADDITIONS, ...extra }), []);
 });
 
 test("migration guard negative regression: any other addition, modification, deletion, rename or wrong blob is a violation", () => {
@@ -126,7 +128,7 @@ test("no saved copies, archive, frozen or publication surface; no browser storag
   const img = await p.evaluate(() => { const i = document.querySelector(".pr-dlg img"); return [i.naturalWidth, i.naturalHeight]; });
   assert.equal(img[0], 1080, "one portrait image, 1080 px wide");
   assert.ok(img[1] > 1080 && img[1] < 4200, `a single concise infographic (${img[1]} px high)`);
-  assert.equal(await p.locator(".pr-dlg a[download]").count(), 1, "image download fallback");
+  assert.equal(await p.locator('.pr-dlg [data-act2="save"]').count(), 1, "image download fallback");
   await p.click('.pr-dlg [data-act="dlg-close"]');
   const [dl] = await Promise.all([p.waitForEvent("download", { timeout: 120000 }), p.click('.pr-lens [data-act="pdf"]')]);
   assert.match(dl.suggestedFilename(), /^SASV-weekly-\d{4}-\d{2}-\d{2}\.pdf$/);
@@ -393,7 +395,7 @@ for (const [label, viewport, touch] of [["desktop", { width: 1280, height: 900 }
       const open = async () => { await p.focus('.pr-lens [data-act="share-image"]'); await p.click('.pr-lens [data-act="share-image"]'); await p.waitForSelector(".pr-dlg img", { timeout: 60000 }); };
       await open();
       assert.equal(await overlays(), 1); assert.equal(await locked(), true, "page scroll locked while open");
-      assert.equal(await p.locator('.pr-dlg a[download], .pr-dlg [data-act2="share"]').count() >= 1, true, "share/save preserved");
+      assert.equal(await p.locator('.pr-dlg [data-act2="save"], .pr-dlg [data-act2="share"]').count() >= 1, true, "share/save preserved");
       // inside click (the image itself) does not dismiss; Escape still works with focus on the image
       await p.locator(".pr-dlg img").click(); assert.equal(await overlays(), 1, "a click inside never dismisses");
       await p.keyboard.press("Escape"); await p.waitForSelector(".pr-dlg-wrap", { state: "detached" });
