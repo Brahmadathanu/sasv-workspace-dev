@@ -536,7 +536,7 @@ test("workflow pin matches the reviewed server change: two candidate steps and t
 });
 test("Periodic Reporting reliability (PR #726): exact blobs on its own branch only; one exact migration, no service worker, registry or wildcard", () => {
   const { EI_RELIABILITY_BRANCH: B, EI_RELIABILITY_BLOBS: P, EI_RELIABILITY_SERVER_BLOBS: S, EI_RELIABILITY_CI_BLOBS: C } = FC;
-  assert.equal(Object.keys(P).length, 39); assert.deepEqual(Object.keys(C), [".github/workflows/periodic-reporting.yml"]);
+  assert.equal(Object.keys(P).length, 38); assert.deepEqual(Object.keys(C), [".github/workflows/periodic-reporting.yml"]);
   for (const [f, b] of Object.entries(P)) {
     assert.match(f, /^(public\/shared\/|scripts\/periodic-reporting\/)[A-Za-z0-9_./-]+$/); assert.match(b, /^[0-9a-f]{40}$/);
     assert.equal(fcClientApproved(f, B, b, b), true); assert.equal(fcClientApproved(f, B, WRONG, WRONG), false); assert.equal(fcClientApproved(f, B, b, WRONG), false); assert.equal(fcClientApproved(f, "other", WRONG, WRONG), false);

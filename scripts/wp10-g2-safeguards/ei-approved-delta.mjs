@@ -878,7 +878,7 @@ export const IND_EI_INTEGRATION_CI_BLOBS = Object.freeze({
 // IND_EI_INTEGRATION_PINS_END
 // EI_RELIABILITY_PINS_BEGIN
 // Periodic Reporting reliability correction (PR #726), owner-approved 29 Dec 2026 after independent review: exact committed blobs, this head branch only.
-// No wildcard, no migration (the prepared SQL stays outside supabase/migrations), no service worker or module registry. Any later change to a listed file fails the guards until it is reviewed again.
+// No wildcard, no service worker or module registry; one migration, the owner-approved sales import evidence, by exact path and blob. Any later change to a listed file fails the guards until it is reviewed again.
 export const EI_RELIABILITY_BRANCH = "claude/ei-periodic-reliability";
 export const EI_RELIABILITY_BLOBS = Object.freeze({
   "public/shared/executive-mis-dashboard.html": "8c4c4cbce8534e42760fcf2a55bc527c53ef0246",
@@ -908,20 +908,22 @@ export const EI_RELIABILITY_BLOBS = Object.freeze({
   "scripts/periodic-reporting/client/harness.mjs": "4c169059c749715e4958cdb13f1bbe57e621e180",
   "scripts/periodic-reporting/client/ind-client-641.test.mjs": "5e7cf364210e6299e004a773b0633f612c2fdfa1",
   "scripts/periodic-reporting/client/ind-management-641-shots.mjs": "5c975bb0412eea5c5abebb988dc0c10751ea7238",
-  "scripts/periodic-reporting/client/integration.test.mjs": "8dbe31475fa464da485a6e3dfdfaf0fc7c974535",
+  "scripts/periodic-reporting/client/integration.test.mjs": "04b290b47d0c0e6e2b28c81f38178543a803f3d6",
   "scripts/periodic-reporting/client/mock-server.mjs": "982b6f994355cfa5bcbc75b96137726fde588ce5",
   "scripts/periodic-reporting/client/peq-pwa.test.mjs": "b237982ba12fccb733528abb1b29f72b2cfe7a86",
   "scripts/periodic-reporting/client/refinement.test.mjs": "42891b30cd16f0b08ac6aa39288b6bc967f1422f",
   "scripts/periodic-reporting/client/reliability-browser.test.mjs": "8139d7231dc0a5605a436524d62d8e9c1aeb1369",
   "scripts/periodic-reporting/client/reliability.test.mjs": "720e55ca67009d4318084271907450901f2447b5",
-  "scripts/periodic-reporting/prepared/20261229150000_periodic_sales_import_evidence.sql": "2bb42f69a0d151cc109307d20a3a5950080d5dcf",
-  "scripts/periodic-reporting/sales-import-evidence-acceptance.sql": "cc2a62fff9bb1ef8e9148ce44dff68c8f6efc2fe",
-  "scripts/periodic-reporting/sales-import-evidence-fixture.sql": "a34251b3f10bd9981103a87b49642d9c1471f23e",
+  "scripts/periodic-reporting/sales-import-evidence-acceptance.sql": "a3610781e785589e088928e9fa67d369da2a89e9",
+  "scripts/periodic-reporting/sales-import-evidence-fixture.sql": "187dd1c42ec659baaf25e807a0e98df72745eb4a",
   "scripts/periodic-reporting/sales-import-evidence-preimage.sql": "7472771828ebd8adbc0c088faebb6abb213e0a25",
-  "scripts/periodic-reporting/sales-import-evidence-rollback.sql": "9ce138de7d19ada4ce0827ea8964e4e320b3d82b",
-  "scripts/periodic-reporting/sales-import-evidence-run.sh": "5eceb0b587299da69b0f21d9cde775cd178858c4"
+  "scripts/periodic-reporting/sales-import-evidence-rollback.sql": "bc1a9f233ada3548998c9da242503cf60b7dedea",
+  "scripts/periodic-reporting/sales-import-evidence-run.sh": "c00f5b127dd058af1e8c578ec882c0377e8fd9c7"
+});
+export const EI_RELIABILITY_SERVER_BLOBS = Object.freeze({
+  "supabase/migrations/20261229150000_periodic_sales_import_evidence.sql": "1297147120a6b7f320274a8b035b76a13ab38d55"
 });
 export const EI_RELIABILITY_CI_BLOBS = Object.freeze({
-  ".github/workflows/periodic-reporting.yml": "8a8716a75a35e263b507e52a357b611e7ba508d1"
+  ".github/workflows/periodic-reporting.yml": "2cf576d726cf98fd174f9e6237daa342d3a81169"
 });
 // EI_RELIABILITY_PINS_END
