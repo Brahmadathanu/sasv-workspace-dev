@@ -534,3 +534,15 @@ test("workflow pin matches the reviewed server change: two candidate steps and t
   assert.ok(fs.existsSync(path.join(root, "scripts/periodic-reporting/ei-final-closure-641-run.sh")) && fs.existsSync(path.join(root, "scripts/periodic-reporting/ei-final-closure-641-origin-run.sh")));
   assert.doesNotMatch(wf, /permissions:\s*\n\s*(contents|id-token|pull-requests): write/);
 });
+test("Periodic Reporting reliability (PR #726): exact blobs on its own branch only; no migration, service worker, registry or wildcard", () => {
+  const { EI_RELIABILITY_BRANCH: B, EI_RELIABILITY_BLOBS: P, EI_RELIABILITY_CI_BLOBS: C } = FC;
+  assert.equal(Object.keys(P).length, 39); assert.deepEqual(Object.keys(C), [".github/workflows/periodic-reporting.yml"]);
+  for (const [f, b] of Object.entries(P)) {
+    assert.match(f, /^(public\/shared\/|scripts\/periodic-reporting\/)[A-Za-z0-9_./-]+$/); assert.match(b, /^[0-9a-f]{40}$/);
+    assert.equal(fcClientApproved(f, B, b, b), true); assert.equal(fcClientApproved(f, B, WRONG, WRONG), false); assert.equal(fcClientApproved(f, B, b, WRONG), false); assert.equal(fcClientApproved(f, "other", WRONG, WRONG), false);
+  }
+  for (const f of ["public/sw.js", "public/shared/js/module-registry.js", "public/shared/js/not-approved.js"]) assert.equal(fcClientApproved(f, B, WRONG, WRONG), false);
+  assert.equal([...Object.keys(P), ...Object.keys(C)].some((f) => f.startsWith("supabase/")), false);
+  const sql = "supabase/migrations/20261229150000_periodic_sales_import_evidence.sql"; assert.equal(eiFinalClosureMigrationApproved(sql, B, "A", WRONG), false); assert.equal(fcServerApproved(sql, B, WRONG, WRONG), false);
+  assert.equal(fs.existsSync(path.join(root, sql)), false, "the optional SQL is not a registered migration");
+});
