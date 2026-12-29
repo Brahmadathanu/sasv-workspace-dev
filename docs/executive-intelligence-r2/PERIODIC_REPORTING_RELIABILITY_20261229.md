@@ -34,8 +34,9 @@ The quantities calculation stays a separate request. Its production duration is 
 
 ## Optional server addition (not applied)
 
-`supabase/migrations/20261229150000_periodic_sales_import_evidence.sql` adds one key, `import_evidence`, to `periodic_private.sales`. It states which days of a period of up to 32 days have a completed import, so that empty comparison days outside the report month can also be confirmed. Every existing key, grant and caller is unchanged. The client works with or without it.
+`scripts/periodic-reporting/prepared/20261229150000_periodic_sales_import_evidence.sql` adds one key, `import_evidence`, to `periodic_private.sales`. It states which days of a period of up to 32 days have a completed import, so that empty comparison days outside the report month can also be confirmed. Every existing key, grant and caller is unchanged. The client works with or without it.
 
+- It is prepared only. It is not registered in `supabase/migrations`; that needs the owner's approval first.
 - Precondition: the live function must match the reviewed preimage; otherwise the migration refuses.
 - Acceptance: apply, verify, roll back to the exact preimage and re-apply, on PostgreSQL 16 and 17 (`scripts/periodic-reporting/sales-import-evidence-run.sh`).
 - Deployment, only with the owner's authorisation: run that one file, record it in the ledger, generate one daily report. No `db push`.
