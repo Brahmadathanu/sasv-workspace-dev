@@ -260,6 +260,19 @@ function createInPageFillScript() {
       var permissionField = fields.find(function(f) { return f && f.fill && f.key === 'permissionPurpose'; });
       var shelfField = fields.find(function(f) { return f && f.fill && f.key === 'shelfmonth'; });
       var needsUpload = fields.some(function(f) { return f && f.fill && f.key === 'uploadAttachment'; });
+      var actionsField = fields.find(function(f) { return f && f.fill && f.key === 'indications'; });
+
+      // The portal can still be loading its list of actions; give it time before judging what is in it.
+      if (actionsField) {
+        var wantedActions = (actionsField.expected || []).map(function(v) { return String(v).trim(); }).filter(Boolean);
+        var actionsDeadline = Date.now() + timeoutMs;
+        while (Date.now() < actionsDeadline) {
+          var list = q('select#indications');
+          var offered = list ? Array.from(list.options).map(function(o) { return String(o.value).trim(); }) : [];
+          if (wantedActions.every(function(v) { return offered.indexOf(v) >= 0; })) break;
+          await new Promise(function(r) { setTimeout(r, 100); });
+        }
+      }
 
       if (permissionField) {
         try {

@@ -61,7 +61,7 @@ try {
   await win.click('[data-open-product="10"]');
   await win.waitForSelector("#eapHeaderStatus .eap-badge");
   const statusText = await win.innerText("#eapWsStatus");
-  check(/Being ready is not permission to enter/.test(statusText), "stage matrix separates ready from authorised");
+  check(/Ready does not mean entered/.test(statusText), "stage matrix separates ready from authorised");
   const bridgeNow = await win.evaluate(() => ({ getStatus: typeof window.eaushadhiWorkerAPI?.getStatus, ua: navigator.userAgent.includes("Electron"), status: document.getElementById("workerBrowserStatus")?.textContent }));
   console.log("worker bridge:", JSON.stringify(bridgeNow));
   check(!/This web version shows status only/.test(statusText), "inside Electron the page no longer says portal entry is unavailable in this version");

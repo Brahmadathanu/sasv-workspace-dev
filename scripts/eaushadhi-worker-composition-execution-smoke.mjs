@@ -1376,7 +1376,7 @@ assert.match(files.control, /renderReadiness\(\)/);
 assert.doesNotMatch(files.control, /Enter line 930 - Karpūra/);
 assert.match(files.html, /id="compositionConfirmTarget"/);
 assert.match(files.html, /Confirm &amp; enter line/);
-assert.doesNotMatch(files.control.match(/function compositionPortalExecutionHtml\(\)[\s\S]*?function dictionaryStatusLabel/)?.[0] || "", /blockers\.join\(/);
+assert.doesNotMatch(files.control.match(/function compositionPortalExecutionHtml\(\{[\s\S]*?function qcPortalOverviewCardHtml/)?.[0] || "", /blockers\.join\(/);
 assert.match(files.html, /id="compositionConfirmBackdrop"/);
 assert.match(files.html, /ambiguous Save is recorded and is never retried automatically/);
 assert.match(files.html, /id="compositionStageVerifyConfirmBackdrop"/);
@@ -1401,7 +1401,7 @@ assert.match(verifyStageSrc, /assessFinalStageVerifyEligibility\(collected\.auth
 assert.match(verifyStageSrc, /requireSaveCapability: false/);
 assert.doesNotMatch(verifyStageSrc, /liveArmed/);
 assert.match(
-  files.control.match(/function compositionPortalExecutionHtml\(\)[\s\S]*?function dictionaryStatusLabel/)?.[0] || "",
+  files.control.match(/function compositionPortalExecutionHtml\(\{[\s\S]*?function qcPortalOverviewCardHtml/)?.[0] || "",
   /stageVerifyEnabled === true[\s\S]*finalStageVerifyEligible === true/,
 );
 const verifySubmitSrc =

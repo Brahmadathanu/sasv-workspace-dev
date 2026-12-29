@@ -56,6 +56,7 @@ const { validateProductId, validateAccessToken, publicStatus } = require("./vali
 const { captureOpenPages } = require("./capture");
 const { capturesRoot, isPathInsideRoot } = require("./capture/persist");
 const { probeAuthenticatedSession } = require("./auth-probe");
+const { openAddProductPage } = require("./open-add-product");
 
 const CONNECT_PHASES = Object.freeze({
   CONTRACT: "connect:contract",
@@ -925,11 +926,12 @@ function createEaushadhiWorker({
         if (!isProductDetailsLiveArmedFor(productId)) {
           throw workerError(
             ERROR_KINDS.CRASH,
-            "Trusted Product Details adapters are not armed in this build.",
+            "Product Details entry is not switched on in this app.",
           );
         }
         return buildProductDetailsLiveAdapters({
           page: activePage,
+          log: (entry) => log({ ...entry, error: sanitizeText(entry?.error || entry?.detail || "") }),
           callRpc: (name, args) => rpcCall(accessToken, name, args),
           authority,
           mode: mode === "resume" ? "resume" : "start",
@@ -1028,6 +1030,11 @@ function createEaushadhiWorker({
     sanitizeRendererCommand(rawOptions);
     // Renderer evidence is discarded. Authority comes from server + connected page only.
     try {
+      // "Check portal" opens the Add Product page itself (page moves only; nothing is filled or saved).
+      if (machine.get() === STATES.READY && controlledPage) {
+        const opened = await openAddProductPage(controlledPage);
+        if (!opened.ok) log({ phase: "open-add-product", productId: id, error: sanitizeText(opened.reason) });
+      }
       return await runTrustedProductDetailsPreview(
         buildProductDetailsTrustedDeps(accessToken, id),
       );

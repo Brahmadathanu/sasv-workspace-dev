@@ -14,7 +14,7 @@ import {
 } from "./eaushadhi-portal-status.js";
 import { createDocumentApi, describeApprovedCopy, reportStoragePath, validateDocumentFile, TONE_CLASS } from "./eaushadhi-documents.js";
 import { createStabilityReportUi, docButton, docInfo } from "./eaushadhi-documents-ui.js";
-import { pill } from "./eaushadhi-programme-dom.js";
+import { confirmDialog, pill } from "./eaushadhi-programme-dom.js";
 import { itemRow } from "./eaushadhi-programme-workspace.js";
 import { createSharedCopyActions, confirmUploadText } from "./eaushadhi-shared-copy.js";
 import { enhancePharmActions, enhanceProductDetails, refreshQuickButtons, PORTAL_DISEASES_MAX, STANDARD_WORDING, toPortalText, installHoverHints, searchableSelect, suggestInput } from "./eaushadhi-details-enhance.js";
@@ -22,6 +22,8 @@ import { openLineReferenceWindow, lineReferenceDetail } from "./eaushadhi-line-r
 import { createQcRegisterApi, newStudyDraft, payloadFromDraft, sourceKeyFor } from "./eaushadhi-qc-register.js";
 import { createQcRegisterUi } from "./eaushadhi-qc-register-ui.js";
 import { createQcPortalPanel } from "./eaushadhi-qc-portal-panel.js";
+import { enterCompositionLines, explainBlockers, lockedCard, note, noteList, plainCode, portalButton, portalCard, portalRow } from "./eaushadhi-portal-cards.js";
+import { stageList } from "./eaushadhi-programme-model.js";
 import {
   AUTOSAVE_DEBOUNCE_MS,
   CLASS_LENSES,
@@ -42,7 +44,6 @@ import {
   CANONICAL_PROMOTE_NOTES,
   CANONICAL_VERIFY_NOTES,
   FIRST_CONTROLLED_PRODUCT_ID,
-  isFirstControlledEntryProduct,
   canPromoteFormulation,
   canVerifyProductWorkflow,
   canCorrectWorkingSourceLine,
@@ -129,7 +130,6 @@ import {
   optionId,
   parseOptionalNumericQuantity,
   portalFieldSpecs,
-  PORTAL_PRODUCT_CLOSED_COPY,
   PORTAL_ENTRY_ON_NO_AUTOSAVE_COPY,
   classificationSelectedOptionDisplay,
   productDetailsVerifyPendingCopy,
@@ -257,8 +257,6 @@ import {
   recheckWorkerLogin,
   readQcFillPreflight,
   executeQcPrepRun,
-  runWorkerFoundationCheck,
-  runWorkerEntryDryRun,
   previewWorkerProductDetails,
   previewWorkerComposition,
   rebasePortalProjectionProductDetails,
@@ -385,14 +383,13 @@ const state = {
   verifyNotes: "",
   verifyNotesOrigin: "unset",
   workerStatus: null,
-  workerFoundationResult: null,
-  workerDryRunResult: null,
   workerProductDetailsPreview: null,
   workerProductDetailsResult: null,
   workerReconcileResult: null,
   workerRebaseResult: null,
   workerExactOneRecoveryResult: null,
   workerCompositionPreview: null,
+  compositionBulk: null,
   workerCompositionResult: null,
   workerCaptureResult: null,
   loadGen: 0,
@@ -2734,51 +2731,6 @@ function appendCompositionChunk() {
   return true;
 }
 
-function compositionPortalExecutionHtml() {
-  if (!workerApiAvailable() || !state.selectedProductId) return ""; // portal entry runs only in the desktop app
-  if (!["open", "started"].includes(currentPortalStage())) return ""; // already on the portal: nothing left to enter or compare here
-  const preview = state.workerCompositionPreview;
-  const missing = Array.isArray(preview?.missingSourceLineIds) ? preview.missingSourceLineIds : [];
-  const matches = Array.isArray(preview?.matchedSourceLineIds) ? preview.matchedSourceLineIds : [];
-  const blockers = Array.isArray(preview?.blockers) ? preview.blockers : [];
-  const active = preview?.activeRun;
-  const eligible = new Set(Array.isArray(preview?.executionEligibleSourceLineIds) ? preview.executionEligibleSourceLineIds.map(Number) : []);
-  const lineNames = new Map((preview?.missingLines || []).map((line) => [Number(line.sourceCompositionLineId), line.ingredientName]));
-  const blockerText = blockers.map((item) => typeof item === "string" ? item : item?.code || item?.reason || (item?.sourceCompositionLineId ? `Line ${item.sourceCompositionLineId}` : "Blocked"));
-  return `<section class="section-card composition-portal-execution" aria-labelledby="compositionPortalExecutionTitle">
-    <h3 id="compositionPortalExecutionTitle">Composition portal execution</h3>
-    <p class="muted-note">Read-only portal comparison. Governed Composition editing remains separate.</p>
-    <div class="action-row">
-      <button type="button" class="icon-btn with-label" id="btnWorkerCompositionPreview" data-edit-action="true"${state.busy ? ' data-force-disabled="true"' : ""}>Preview portal state</button>
-      ${missing.map((id) => {
-        const enabled = eligible.has(Number(id)) && preview?.entryEligible === true && canWrite() && !state.busy;
-        const label = lineNames.get(Number(id)) ? `Enter ${lineNames.get(Number(id))}` : `Enter line ${id}`;
-        return `<button type="button" class="icon-btn with-label primary"${enabled ? "" : ' disabled aria-disabled="true"'} data-composition-start-line="${escapeHtml(id)}">${escapeHtml(label)}</button>`;
-      }).join("")}
-      ${active ? '<button type="button" class="icon-btn with-label" disabled aria-disabled="true">Recover active run</button>' : ""}
-      ${(() => {
-        const stageVerifyEnabled =
-          preview?.stageVerifyEnabled === true &&
-          preview?.finalStageVerifyEligible === true &&
-          canWrite() &&
-          !state.busy;
-        return `<button type="button" class="icon-btn with-label" id="btnWorkerCompositionVerifyStage" data-edit-action="true"${stageVerifyEnabled ? "" : ' disabled aria-disabled="true"'}>Verify Composition stage</button>`;
-      })()}
-    </div>
-    <p class="muted-note"><strong>${preview?.liveArmed === true ? "Composition entry is switched on in this app." : "Composition entry is switched off in this app."}</strong></p>
-    <p class="muted-note">${preview ? escapeHtml([
-      `Status ${preview.code || "unknown"}`,
-      `Stage ${preview.stage?.stage_status || "NOT_STARTED"}`,
-      `Governed ${preview.governedCount ?? 0}`,
-      `Portal ${preview.portalCount ?? 0}`,
-      `Matches ${matches.length}`,
-      `Missing ${missing.length ? missing.join(", ") : "none"}`,
-      blockerText.length ? `Blockers ${blockerText.join(", ")}` : "",
-      active ? `Active run ${active.runStatus || "unknown"}` : "No active run",
-    ].filter(Boolean).join(". ")) : "Run Preview portal state to collect fresh trusted evidence."}</p>
-  </section>`;
-}
-
 function dictionaryStatusLabel(status) {
   const value = String(status || "").toUpperCase();
   if (value === "VERIFIED") return "Approved";
@@ -4330,7 +4282,10 @@ function syncWorkerToolbarUi() {
 }
 
 function refreshReadinessIfActive() {
-  if (state.tab === "overview" && state.selectedProductId) renderReadiness();
+  if (!state.selectedProductId) return;
+  if (state.tab === "overview") renderReadiness();
+  else if (state.tab === "composition") renderComposition();
+  else if (state.tab === "qc") qcRegisterUi.paintPortal();
 }
 
 // TEMPORARY placeholder for a server that has not been migrated yet; on the migrated server the name is bound from the registered report (removed in the post-cutover cleanup).
@@ -4348,61 +4303,6 @@ function qcIstStamp(value) {
     hourCycle: "h23",
   }).format(date);
   return `${formatted} IST`;
-}
-
-function workerFoundationSummary(result) {
-  if (!result) return "No foundation check has been run for this product.";
-  const reasons = Array.isArray(result.preflight?.reasons)
-    ? result.preflight.reasons
-    : [];
-  const reasonText = reasons.length ? reasons.join("; ") : "None";
-  return [
-    `Result: ${result.errorKind || "OK"}`,
-    `Preflight eligible: ${result.preflight?.eligible === true ? "yes" : "no"}`,
-    `Reasons: ${reasonText}`,
-    `Payload hash: ${result.payloadHash || "n/a"}`,
-    `Entry status unchanged: ${result.entryStatus || "n/a"}`,
-    "This check does not fill the portal, Save, or change ENTERED / PORTAL_VERIFIED / SUBMITTED.",
-  ].join(" ");
-}
-
-function renderWorkerFoundationCard() {
-  const available = workerApiAvailable();
-  const busy = state.busy;
-  const checkDisabled = !available || busy || !state.selectedProductId;
-  const browserLine = available
-    ? `Browser session: ${workerStatusLabel(state.workerStatus)}. Connect, capture, and folder controls are in the page header.`
-    : "Browser session: Unavailable. The dedicated e-Aushadhi browser worker is available only in the SASV Electron app. PWA cannot launch Edge.";
-  return `
-    <div class="section-card worker-foundation-card">
-      <h3>Product execution check</h3>
-      <p class="muted-note">Internal verification is not portal entry and is not portal verification.</p>
-      <p class="muted-note" id="workerReadinessBrowserContext">${escapeHtml(browserLine)}</p>
-      <div class="action-row">
-        <button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnWorkerFoundation" data-edit-action="true" ${
-          checkDisabled ? `data-force-disabled="true"` : ""
-        }>Foundation Check</button>
-      </div>
-      <p class="muted-note" id="workerFoundationResult">${escapeHtml(workerFoundationSummary(state.workerFoundationResult))}</p>
-    </div>`;
-}
-
-function workerDryRunSummary(result) {
-  if (!result) return "No entry-readiness dry-run has been run for Karpooradi.";
-  const phases = Array.isArray(result.phases)
-    ? result.phases.map((item) => `${item.id}: ${item.status}`).join("; ")
-    : "";
-  return [
-    `Result: ${result.errorKind || "OK"}`,
-    `Worker: ${result.workerState || "n/a"}`,
-    `Content hash: ${result.contentHash || "n/a"}`,
-    `Payload hash: ${result.payloadHash || "n/a"}`,
-    result.stoppedPhase ? `Stopped at: ${result.stoppedPhase}` : "",
-    result.message || "",
-    phases,
-  ]
-    .filter(Boolean)
-    .join(" ");
 }
 
 function productDetailsConfirmBodyHtml(mode) {
@@ -4528,155 +4428,13 @@ function openCompositionStageVerifyConfirmModal(trigger) {
   });
 }
 
-function workerProductDetailsPreviewSummary(preview) {
-  if (!preview) return "No Product Details preview yet.";
+function workerProductDetailsPreviewHtml(preview) {
+  const attrs = 'id="workerProductDetailsPreviewResult" role="status"';
   const blockers = preview.preview?.blockers || preview.blockers || [];
-  const start = preview.preview?.startEnabled === true;
-  const resume = preview.preview?.resumeEnabled === true;
-  const code = preview.code || "";
-  const bits = [
-    code ? `Status ${code}` : null,
-    resume
-      ? `Resume enabled${preview.preview?.resumeMessage ? `: ${preview.preview.resumeMessage}` : ""}`
-      : null,
-    start ? "Start enabled" : "Start disabled",
-    blockers.length ? `Blockers: ${blockers.join(", ")}` : null,
-    preview.liveArmed === false ? "Live execution disarmed" : null,
-  ].filter(Boolean);
-  return bits.join(". ") || "Preview complete.";
-}
-
-function renderEntryDryRunCard() {
-  const showDryRun = isFirstControlledEntryProduct(state.selectedProductId);
-  const showDetails = isProductDetailsEntryProduct(state.selectedProductId);
-  if (!showDryRun && !showDetails) return "";
-  const available = workerApiAvailable();
-  const busy = state.busy;
-  const workerState = state.workerStatus?.state || "IDLE";
-  const readyChip = state.queueRow?.is_ready_for_entry === true ? "READY" : "Not ready";
-  const checkDisabled = !available || busy;
-  const completeness = state.workerDryRunResult?.contractCompleteness;
-  const contractLine = completeness
-    ? `Lookup ${completeness.productLookup ? "complete" : "incomplete"}; Details ${
-        completeness.productDetails ? "complete" : "incomplete"
-      }; Composition ${completeness.composition ? "complete" : "incomplete"}`
-    : "Contract readiness: incomplete until capture proves deterministic execution.";
-  const pdPreview = state.workerProductDetailsPreview;
-  const startEnabled = pdPreview?.preview?.startEnabled === true;
-  const resumeEnabled = pdPreview?.preview?.resumeEnabled === true;
-  const resumePath = resumeEnabled;
-  const startDisabled = !available || busy || !startEnabled || resumePath;
-  const resumeDisabled = !available || busy || !resumeEnabled;
-  const resumeMessage =
-    pdPreview?.preview?.resumeMessage ||
-    "Interrupted Product Details run detected. Resume/reconcile the existing run.";
-  const warning =
-    pdPreview?.preview?.warning ||
-    "This action will write Product Details to the Government e-Aushadhi portal. It will NOT add Composition and will NOT final-submit the product.";
-  const portalTextVerified = isPortalDiseasesVerified(state.portalTextRow);
-  const trustedAmbiguousRecovery =
-    pdPreview?.preview?.ambiguousSaveRecoverable === true ||
-    pdPreview?.ambiguousSaveRecoverable === true;
-  const trustedExactOneRecovery =
-    pdPreview?.preview?.ambiguousSaveExactOneRecoverable === true ||
-    pdPreview?.ambiguousSaveExactOneRecoverable === true;
-  const sameSessionAmbiguous = lastWorkerResultIsSaveAmbiguous();
-  const showReconcile =
-    portalTextVerified && (trustedAmbiguousRecovery || sameSessionAmbiguous);
-  const showExactOneRecovery = portalTextVerified && trustedExactOneRecovery;
-  const showRebase = showReconcile && reconcileIsNoneReady(state.workerReconcileResult);
-  const rebaseDone = state.workerRebaseResult?.ok === true;
-  const reconcileDisabled = !available || busy;
-  const exactOneRecoveryDisabled = !available || busy;
-  const dryRunCard = !showDryRun ? "" : `
-    <div class="section-card worker-entry-dryrun-card">
-      <h3>First controlled entry readiness</h3>
-      <p class="muted-note">Product ${FIRST_CONTROLLED_PRODUCT_ID} only. This check does not enter the portal, Save, or Submit.</p>
-      <p class="muted-note">Internal ${escapeHtml(readyChip)}. Worker ${escapeHtml(workerStatusLabel(state.workerStatus))} (${escapeHtml(workerState)}).</p>
-      <p class="muted-note">${escapeHtml(contractLine)}</p>
-      <div class="action-row">
-        <button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnWorkerEntryDryRun" data-edit-action="true" ${
-          checkDisabled ? `data-force-disabled="true"` : ""
-        }>Check Entry Readiness</button>
-      </div>
-      <p class="muted-note" id="workerDryRunResult">${escapeHtml(workerDryRunSummary(state.workerDryRunResult))}</p>
-    </div>`;
-  if (!showDetails) return dryRunCard;
-  return `${dryRunCard}
-    <div class="section-card worker-product-details-card">
-      <h3>Product Details entry</h3>
-      <p class="muted-note">Product ${Number(state.selectedProductId)} - ${escapeHtml(selectedEntryProductName())} - Create Product Details only.</p>
-      <p class="muted-note">${escapeHtml(warning)}</p>
-      ${
-        resumePath
-          ? `<p class="muted-note" id="workerProductDetailsResumeNotice">${escapeHtml(resumeMessage)}</p>`
-          : ""
-      }
-      <p class="muted-note">Lifecycle: NOT_STARTED -> IN_PROGRESS -> ENTERED -> PORTAL_VERIFIED (stop). No Composition. No submit.</p>
-      <div class="action-row">
-        <button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnWorkerProductDetailsPreview" data-edit-action="true" ${
-          checkDisabled ? `data-force-disabled="true"` : ""
-        }>Preview Product Details</button>
-        <button type="button" class="icon-btn with-label primary ea-btn ea-btn--primary" id="btnWorkerProductDetailsStart" data-edit-action="true" ${
-          startDisabled ? `data-force-disabled="true"` : ""
-        }>Start Product Details</button>
-        <button type="button" class="icon-btn with-label primary ea-btn ea-btn--primary" id="btnWorkerProductDetailsResume" data-edit-action="true" ${
-          resumeDisabled ? `data-force-disabled="true"` : ""
-        }>Resume Product Details</button>
-      </div>
-      <p class="muted-note" id="workerProductDetailsPreviewResult">${escapeHtml(
-        workerProductDetailsPreviewSummary(pdPreview),
-      )}</p>
-      <p class="muted-note" id="workerProductDetailsStartResult">${escapeHtml(
-        state.workerProductDetailsResult
-          ? `${state.workerProductDetailsResult.code || ""} ${state.workerProductDetailsResult.message || ""}`.trim()
-          : "Start remains blocked until preview clears every gate and live execution is armed.",
-      )}</p>
-      ${
-        portalTextVerified
-          ? ""
-          : `<p class="muted-note" id="workerPortalTextGate">Portal projection must be VERIFIED in Product Details before ambiguous-save reconciliation is offered.</p>`
-      }
-      ${
-        showExactOneRecovery
-          ? `<div class="action-row">
-        <button type="button" class="icon-btn with-label primary ea-btn ea-btn--primary" id="btnWorkerRecoverExactOneIdentity" data-edit-action="true" ${
-          exactOneRecoveryDisabled ? `data-force-disabled="true"` : ""
-        }>Recover Saved Portal Identity</button>
-      </div>
-      <p class="muted-note">No Save will occur; existing portal product will be reread and adopted only if exact governed comparison matches.</p>
-      <p class="muted-note" id="workerExactOneRecoveryResult">${escapeHtml(
-        workerExactOneRecoverySummary(state.workerExactOneRecoveryResult),
-      )}</p>
-      ${workerExactOneRecoveryMismatchHtml(state.workerExactOneRecoveryResult)}`
-          : ""
-      }
-      ${
-        showReconcile
-          ? `<div class="action-row">
-        <button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnWorkerReconcileAmbiguous" data-edit-action="true" ${
-          reconcileDisabled ? `data-force-disabled="true"` : ""
-        }>Reconcile Ambiguous Save</button>
-        ${
-          showRebase
-            ? `<button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnWorkerRebasePortalProjection" data-edit-action="true" ${
-                reconcileDisabled ? `data-force-disabled="true"` : ""
-              }>Rebase existing run authority</button>`
-            : ""
-        }
-      </div>
-      <p class="muted-note" id="workerReconcileResult">${escapeHtml(workerReconcileSummary(state.workerReconcileResult))}</p>
-      ${
-        rebaseDone
-          ? `<p class="muted-note" id="workerRebaseResult">${escapeHtml(
-              state.workerRebaseResult?.message ||
-                "Run authority rebased onto the verified portal projection.",
-            )} Resume Product Details is now available - start it manually when you are ready.</p>`
-          : ""
-      }`
-          : ""
-      }
-    </div>`;
+  if (preview.preview?.resumeEnabled === true) return note("An earlier entry can be resumed.", attrs);
+  if (preview.liveArmed === false) return note("Product Details entry is switched off in this app.", attrs);
+  if (preview.preview?.startEnabled === true) return note("Portal page checked. You can enter the product.", attrs);
+  return noteList("Before you can enter:", explainBlockers(blockers.length ? blockers : [preview.code]), attrs) || note("The portal check did not pass.", attrs);
 }
 
 function lastWorkerResultIsSaveAmbiguous() {
@@ -4789,53 +4547,6 @@ async function submitWorkerStop() {
   }
 }
 
-async function submitWorkerFoundationCheck() {
-  if (!canWrite() || state.busy || !state.selectedProductId) return;
-  state.busy = true;
-  syncWorkerToolbarUi();
-  try {
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    const token = session?.access_token;
-    const result = await runWorkerFoundationCheck(state.selectedProductId, token);
-    state.workerFoundationResult = result;
-    if (result?.errorKind === "CONTRACT_INCOMPLETE" || result?.errorKind === "PREFLIGHT_DENIED") {
-      showToast(result.message || "Foundation check stopped as designed.", "info");
-    } else if (result?.ok === false) {
-      showToast(result.message || "Foundation check failed", "error");
-    }
-  } catch (error) {
-    showToast(userMessageForError(error), "error");
-  } finally {
-    state.busy = false;
-    syncWorkerToolbarUi();
-    renderReadiness();
-  }
-}
-
-async function submitWorkerEntryDryRun() {
-  if (!canWrite() || state.busy || !isFirstControlledEntryProduct(state.selectedProductId)) return;
-  state.busy = true;
-  syncWorkerToolbarUi();
-  try {
-    const token = await sessionAccessToken();
-    const result = await runWorkerEntryDryRun(state.selectedProductId, token);
-    state.workerDryRunResult = result;
-    if (result?.errorKind === "CONTRACT_INCOMPLETE") {
-      showToast(result.message || "Entry dry-run stopped as designed.", "info");
-    } else if (result?.ok === false) {
-      showToast(result.message || "Entry dry-run failed", "error");
-    }
-  } catch (error) {
-    showToast(userMessageForError(error), "error");
-  } finally {
-    state.busy = false;
-    syncWorkerToolbarUi();
-    renderReadiness();
-  }
-}
-
 async function submitWorkerProductDetailsPreview() {
   if (!canWrite() || state.busy || !isProductDetailsEntryProduct(state.selectedProductId)) return;
   state.busy = true;
@@ -4851,9 +4562,9 @@ async function submitWorkerProductDetailsPreview() {
     if (recoveryReady) {
       showToast("Recovery preview ready.", "success");
     } else if (result?.ok === false || result?.preview?.startEnabled !== true) {
-      showToast(result?.message || "Product Details Start remains blocked.", "info");
+      showToast("Not ready to enter yet. See what is needed on the Product Details entry card.", "info");
     } else {
-      showToast("Product Details preview ready.", "success");
+      showToast("Portal page checked.", "success");
     }
   } catch (error) {
     showToast(userMessageForError(error), "error");
@@ -4890,6 +4601,8 @@ async function submitWorkerProductDetailsStart() {
     if (result?.code === "LIVE_EXECUTION_NOT_ARMED") {
       showToast(result.message || "Live execution is disarmed.", "info");
     } else if (result?.ok === false) {
+      // the attempt is now "in progress": the old check no longer holds, and the next check offers Resume entry
+      state.workerProductDetailsPreview = null;
       showToast(result.message || "Product Details start blocked.", "error");
     } else if (result?.ok === true) {
       showToast(result.message || "Product Details completed.", "success");
@@ -5044,6 +4757,10 @@ async function submitWorkerRecoverExactOneIdentity() {
   }
 }
 
+function refreshOverviewCards() {
+  if (state.tab === "overview") paintPortalCards();
+}
+
 async function sessionAccessToken() {
   const {
     data: { session },
@@ -5052,20 +4769,22 @@ async function sessionAccessToken() {
 }
 
 async function submitWorkerCompositionPreview() {
-  if (!canWrite() || state.busy || !isFirstControlledEntryProduct(state.selectedProductId)) return;
+  if (!canWrite() || state.busy || !state.selectedProductId) return;
   state.busy = true;
   renderComposition();
+  refreshOverviewCards();
   try {
     const token = await sessionAccessToken();
     const result = await previewWorkerComposition(state.selectedProductId, token);
     state.workerCompositionPreview = result;
     showToast(
-      result?.ok === true ? "Composition portal preview complete." : result?.message || "Composition preview is blocked.",
+      result?.ok === true ? "Compared with the portal." : result?.message || "The portal could not be compared.",
       result?.ok === true ? "info" : "error",
     );
   } finally {
     state.busy = false;
     renderComposition();
+    refreshOverviewCards();
   }
 }
 
@@ -5088,6 +4807,66 @@ async function submitWorkerCompositionStart(trigger) {
   } finally {
     state.busy = false;
     renderComposition();
+  }
+}
+
+function compositionLineName(preview, lineId) {
+  return (preview?.missingLines || []).find((line) => Number(line.sourceCompositionLineId) === Number(lineId))?.ingredientName || `line ${lineId}`;
+}
+
+async function submitWorkerCompositionEnterAll() {
+  const first = state.workerCompositionPreview;
+  const productId = state.selectedProductId;
+  if (!canWrite() || state.busy || !productId || first?.entryEligible !== true) return;
+  const names = (first.missingSourceLineIds || []).map((id) => compositionLineName(first, id));
+  const product = $("workspaceTitle")?.textContent || "Product";
+  const accepted = await confirmDialog({
+    title: `Enter ${names.length} lines on the government portal?`,
+    bodyHtml: `<p>${escapeHtml(product)}</p><ol>${names.map((name) => `<li>${escapeHtml(name)}</li>`).join("")}</ol><p>Each line is saved on the portal and read back before the next one. Entry stops at the first line that does not check out. You can stop it after any line.</p>`,
+    confirmLabel: `Enter ${names.length} lines`,
+    returnFocus: $("btnWorkerCompositionEnterAll"),
+  });
+  if (!accepted || state.busy || state.selectedProductId !== productId || state.workerCompositionPreview !== first) return;
+  const bulk = { productId, running: true, stopAsked: false, text: "" };
+  state.compositionBulk = bulk;
+  state.busy = true;
+  renderComposition();
+  try {
+    const outcome = await enterCompositionLines({
+      first,
+      startLine: async (lineId) => startWorkerCompositionLine(productId, lineId, await sessionAccessToken(), { userConfirmed: true }),
+      compare: async () => previewWorkerComposition(productId, await sessionAccessToken()),
+      stillHere: () => state.selectedProductId === productId,
+      stopAsked: () => bulk.stopAsked,
+      onStep: (lineId, progress) => {
+        bulk.text = `Entering ${compositionLineName(first, lineId)}: ${progress.entered.length} of ${progress.total} done.`;
+        if (state.selectedProductId !== productId) return;
+        state.workerCompositionPreview = progress.preview;
+        renderComposition();
+      },
+    });
+    const done = `${outcome.entered.length} of ${outcome.total} lines entered and checked.`;
+    const at = outcome.failedId === null ? "" : compositionLineName(first, outcome.failedId);
+    const why = {
+      "": "",
+      asked: `Stopped as you asked, before ${at}.`,
+      changed: `Stopped before ${at} because another product was opened.`,
+      blocked: `Stopped before ${at}: the portal comparison no longer allows it.`,
+      save: `Stopped at ${at}. ${outcome.message || "The save was not verified."} Check this line on the portal.`,
+      check: `Stopped at ${at}: it did not show on the portal when read back. Check this line on the portal.`,
+      error: `Stopped at ${at}: the result is unclear. Check this line on the portal before trying again.`,
+    }[outcome.reason];
+    bulk.text = why ? `${done} ${why}` : done;
+    if (state.selectedProductId === productId) {
+      state.workerCompositionPreview = outcome.preview;
+      state.workerCompositionResult = outcome.result || null;
+    }
+    showToast(bulk.text, outcome.reason === "" ? "success" : outcome.reason === "asked" ? "info" : "error");
+  } finally {
+    bulk.running = false;
+    state.busy = false;
+    renderComposition();
+    refreshOverviewCards();
   }
 }
 
@@ -5197,10 +4976,150 @@ function approvalCard({ id, title, info, step, rows, fields, actions }) {
 
 const approvalField = (id, label, value) => `<div class="form-field"><label for="${id}">${escapeHtml(label)}</label><textarea id="${id}" class="sasv-control" rows="2" data-edit-action="true">${escapeHtml(value)}</textarea></div>`;
 
-function renderFillOnPortalSection() {
-  if (Number(state.selectedProductId) !== FIRST_CONTROLLED_PRODUCT_ID) return "";
-  return approvalCard({ id: "fillOnPortalSection", title: "Portal entry", info: "", step: "Last step, after verification", fields: "", actions: "",
-    rows: `<li class="eap-chk" data-state="ok"><span class="eap-chk-main" id="fillOnPortalClosedNote">${escapeHtml(PORTAL_PRODUCT_CLOSED_COPY)}</span></li>` });
+/* ---- Portal entry cards: one look on the Overview and on the tabs (desktop app; locked in the web app) ---- */
+
+const QC_NOT_NEEDED_TEXT = "Nothing to enter in the portal's QC Register for this product.";
+const QC_ACCESS_NEEDS_STUDY_TEXT = "'Apply for access of shelf life' is chosen, so the portal needs a real stability study. 'Not applicable' is not enough.";
+const LOCKED_TEXT = { details: "Enter the product details on the portal.", composition: "Compare and enter the ingredient lines on the portal.", qc: "Save the stability study on the portal." };
+
+const portalConnected = () => state.workerStatus?.state === "READY";
+
+const isClassicalProduct = () => String(programme?.workspaceItem?.()?.classification || "").toLowerCase() === "classical";
+const shelfLifeAccessSought = () => state.dossierPortalFields?.portal_shelfmonth_route === "Applyforaccessofshelflife";
+/** Portal manual (legacy licence, Q.C. Register): mandatory for proprietary, and for classical only when shelf-life access is sought. */
+const qcEntryNotNeeded = () => isClassicalProduct() && !shelfLifeAccessSought();
+
+/** Where the three parts stand, from the server's stage read and the product's portal status. */
+function portalFacts() {
+  const stages = stageList(programme?.workspaceItem?.() || null);
+  const of = (tab) => stages.find((s) => s.tab === tab) || null;
+  const stage = currentPortalStage();
+  const productApproved = isVerifiedStatus(state.review?.review_status ?? state.queueRow?.review_status);
+  const detailsOnPortal = of("details")?.portalVerified === true || ["entered", "verified", "update"].includes(stage);
+  return {
+    stage,
+    productApproved,
+    detailsOnPortal,
+    detailsDone: of("details")?.portalVerified === true || ["verified", "update", "submitted"].includes(stage),
+    compositionDone: of("composition")?.portalVerified === true || state.workerCompositionPreview?.stage?.stage_status === "PORTAL_VERIFIED" || stage === "submitted",
+    studyApproved: of("qc")?.approval?.tone === "success",
+    qcDone: of("qc")?.portalVerified === true || stage === "submitted",
+  };
+}
+
+function productDetailsPortalCardHtml() {
+  const title = "Product Details entry";
+  const id = "portalCardDetails";
+  if (!workerApiAvailable()) return lockedCard({ id, title, text: LOCKED_TEXT.details, cls: "worker-product-details-card" });
+  const facts = portalFacts();
+  const busy = state.busy;
+  const connected = portalConnected();
+  const preview = state.workerProductDetailsPreview;
+  const startEnabled = preview?.preview?.startEnabled === true;
+  const resume = preview?.preview?.resumeEnabled === true;
+  const ready = !facts.detailsDone && facts.productApproved && connected && !busy;
+  const textVerified = isPortalDiseasesVerified(state.portalTextRow);
+  const ambiguous = preview?.preview?.ambiguousSaveRecoverable === true || preview?.ambiguousSaveRecoverable === true;
+  const exactOne = preview?.preview?.ambiguousSaveExactOneRecoverable === true || preview?.ambiguousSaveExactOneRecoverable === true;
+  const showReconcile = textVerified && (ambiguous || lastWorkerResultIsSaveAmbiguous());
+  const showExactOne = textVerified && exactOne;
+  const showRebase = showReconcile && reconcileIsNoneReady(state.workerReconcileResult);
+  const recovery = !busy && connected;
+
+  const rows = facts.detailsDone
+    ? portalRow(true, "Product Details are on the portal")
+    : portalRow(facts.productApproved, "Product approved") + portalRow(connected, "Portal browser connected") + portalRow(startEnabled || resume, "Portal page checked");
+  const actions = [
+    portalButton({ id: "btnWorkerProductDetailsPreview", icon: "search", label: "Check portal", enabled: ready }),
+    resume
+      ? portalButton({ id: "btnWorkerProductDetailsResume", icon: "resume", label: "Resume entry", enabled: ready, primary: true })
+      : portalButton({ id: "btnWorkerProductDetailsStart", icon: "upload", label: "Enter on portal", enabled: ready && startEnabled, primary: true }),
+    showExactOne ? portalButton({ id: "btnWorkerRecoverExactOneIdentity", icon: "search", label: "Recover Saved Portal Identity", enabled: recovery }) : "",
+    showReconcile ? portalButton({ id: "btnWorkerReconcileAmbiguous", icon: "search", label: "Check what was saved", enabled: recovery }) : "",
+    showRebase ? portalButton({ id: "btnWorkerRebasePortalProjection", icon: "resume", label: "Continue the earlier entry", enabled: recovery }) : "",
+  ].join("");
+  const result = state.workerProductDetailsResult;
+  const body = [
+    facts.detailsDone ? "" : note("This saves Product Details only. Composition is entered separately, and nothing is submitted."),
+    preview ? workerProductDetailsPreviewHtml(preview) : "",
+    resume ? note(preview?.preview?.resumeMessage || "An earlier entry was interrupted. Resume it to finish.", 'id="workerProductDetailsResumeNotice"') : "",
+    result ? note(result.message || plainCode(result.code), 'id="workerProductDetailsStartResult" role="status"') : "",
+    showExactOne ? note("Nothing is saved: the product already on the portal is read again and taken over only if every field matches.") : "",
+    showExactOne && state.workerExactOneRecoveryResult ? note(workerExactOneRecoverySummary(state.workerExactOneRecoveryResult), 'id="workerExactOneRecoveryResult" role="status"') + workerExactOneRecoveryMismatchHtml(state.workerExactOneRecoveryResult) : "",
+    showReconcile && state.workerReconcileResult ? note(workerReconcileSummary(state.workerReconcileResult), 'id="workerReconcileResult" role="status"') : "",
+    showReconcile && state.workerRebaseResult?.ok === true ? note(`${state.workerRebaseResult.message || "The earlier entry is ready to continue."} Press Resume entry when you are ready.`, 'id="workerRebaseResult"') : "",
+  ].join("");
+  return portalCard({ id, title, cls: "worker-product-details-card", state: facts.detailsDone ? "done" : facts.productApproved ? "next" : "waiting", rows, body, actions, openTab: "details" });
+}
+
+/** The Composition card. On its own tab it carries the line buttons; on the Overview it sends you there for them. */
+function compositionPortalExecutionHtml({ overview = false } = {}) {
+  if (!state.selectedProductId) return "";
+  const title = "Composition entry";
+  const id = overview ? "portalCardComposition" : "";
+  const cls = overview ? "" : "composition-portal-execution";
+  if (!workerApiAvailable()) return lockedCard({ id, title, text: LOCKED_TEXT.composition, cls, button: "Compare with portal" });
+  const facts = portalFacts();
+  const preview = state.workerCompositionPreview;
+  const connected = portalConnected();
+  const done = facts.compositionDone;
+  const ready = !done && facts.productApproved && facts.detailsOnPortal && connected && !state.busy;
+  const rows = done
+    ? portalRow(true, "Composition is on the portal")
+    : portalRow(facts.productApproved, "Product approved") + portalRow(facts.detailsOnPortal, "Product Details on the portal") + portalRow(connected, "Portal browser connected");
+  const missing = Array.isArray(preview?.missingSourceLineIds) ? preview.missingSourceLineIds : [];
+  const eligible = new Set(Array.isArray(preview?.executionEligibleSourceLineIds) ? preview.executionEligibleSourceLineIds.map(Number) : []);
+  const lineNames = new Map((preview?.missingLines || []).map((line) => [Number(line.sourceCompositionLineId), line.ingredientName]));
+  const lineButtons = overview ? "" : missing.map((id) => portalButton({ icon: "upload", label: lineNames.get(Number(id)) ? `Enter ${lineNames.get(Number(id))}` : `Enter line ${id}`, primary: true, editAction: true,
+    data: `data-composition-start-line="${escapeHtml(id)}"`, enabled: ready && eligible.has(Number(id)) && preview?.entryEligible === true })).join("");
+  const verify = preview?.stageVerifyEnabled === true && preview?.finalStageVerifyEligible === true;
+  const bulk = state.compositionBulk?.productId === state.selectedProductId ? state.compositionBulk : null;
+  const enterAll = overview ? "" : bulk?.running
+    ? portalButton({ id: "btnWorkerCompositionStopAll", icon: "lock", label: bulk.stopAsked ? "Stopping after this line" : "Stop after this line", enabled: !bulk.stopAsked, editAction: false })
+    : missing.length > 1 ? portalButton({ id: "btnWorkerCompositionEnterAll", icon: "upload", label: "Enter all remaining lines", primary: true,
+      enabled: ready && preview?.entryEligible === true }) : "";
+  const actions = [
+    portalButton({ id: overview ? "btnWorkerCompositionCompare" : "btnWorkerCompositionPreview", icon: "search", label: "Compare with portal", enabled: facts.productApproved && facts.detailsOnPortal && connected && !state.busy }),
+    overview
+      ? ""
+      : enterAll + lineButtons + (preview ? portalButton({ id: "btnWorkerCompositionVerifyStage", icon: "check", label: "Confirm all lines", enabled: ready && verify }) : ""),
+  ].join("");
+  const matched = Array.isArray(preview?.matchedSourceLineIds) ? preview.matchedSourceLineIds.length : 0;
+  const blockerText = explainBlockers(preview?.blockers);
+  const body = preview
+    ? [
+      bulk?.text ? note(bulk.text, 'role="status"') : "",
+      note(`${matched} of ${preview.governedCount ?? 0} approved lines are on the portal.${preview.activeRun ? " An entry is still in progress." : ""}`, 'role="status"'),
+      noteList("Needs attention:", blockerText),
+      preview.liveArmed === false ? note("Composition entry is switched off in this app.") : "",
+    ].join("")
+    : "";
+  return portalCard({ id, title, cls, state: done ? "done" : ready ? "next" : "waiting", rows, body, actions, openTab: overview ? "composition" : "" });
+}
+
+function qcPortalOverviewCardHtml() {
+  const title = "QC Register entry";
+  const id = "portalCardQc";
+  if (qcEntryNotNeeded()) return portalCard({ id, title, state: "notneeded", openTab: "qc",
+    rows: portalRow(true, "Classical product, regular shelf life", "Not needed"), body: note(QC_NOT_NEEDED_TEXT) });
+  if (!workerApiAvailable()) return lockedCard({ id, title, text: LOCKED_TEXT.qc, button: "Check page" });
+  const facts = portalFacts();
+  const ready = !facts.qcDone && facts.studyApproved && facts.compositionDone;
+  const rows = facts.qcDone
+    ? portalRow(true, "The study is on the portal")
+    : portalRow(facts.studyApproved, "Study approved") + portalRow(facts.compositionDone, "Composition on the portal");
+  const naStudy = qcRegisterUi.cardStates(Number(state.selectedProductId))?.some((c) => c.label === "N/A");
+  return portalCard({ id, title, state: facts.qcDone ? "done" : ready ? "next" : "waiting", rows, openTab: "qc",
+    body: naStudy && shelfLifeAccessSought() ? note(QC_ACCESS_NEEDS_STUDY_TEXT) : "" });
+}
+
+function paintPortalCards() {
+  const host = $("eaPortalCards");
+  if (!host || !state.selectedProductId) return;
+  const focused = host.contains(document.activeElement) ? document.activeElement.id : "";
+  host.innerHTML = productDetailsPortalCardHtml() + compositionPortalExecutionHtml({ overview: true }) + qcPortalOverviewCardHtml();
+  applyPermissionUi();
+  if (focused) $(focused)?.focus({ preventScroll: true });
 }
 
 function renderReadiness() {
@@ -5236,8 +5155,9 @@ function renderReadiness() {
   const focused = host.contains(document.activeElement) ? document.activeElement.id : "";
   host.innerHTML = `
     ${approvalCard({ id: "finalApprovalSection", title: "Final approval", info, step: "Done by the system when the cards above are complete", rows, fields: stuck, actions: "" })}
-    ${renderFillOnPortalSection()}
-    ${workerApiAvailable() ? `${renderWorkerFoundationCard()}${renderEntryDryRunCard()}` : ""}`;
+    <h3 class="ea-pcards-title">Portal entry</h3>
+    <div class="ea-pcards" id="eaPortalCards"></div>`;
+  paintPortalCards();
   applyPermissionUi();
   if (focused) $(focused)?.focus({ preventScroll: true });
 }
@@ -6348,9 +6268,7 @@ async function openProduct(productId, returnFocus = null) {
     ]);
     if (gen !== state.loadGen) return;
     if (!idsEqual(state.selectedProductId, productId)) {
-      state.workerFoundationResult = null;
       qcPortalPanel.reset();
-      state.workerDryRunResult = null;
       state.workerCompositionPreview = null;
       state.workerProductDetailsPreview = null;
       state.workerProductDetailsResult = null;
@@ -6463,9 +6381,7 @@ async function leaveProduct(returnFocus = "backToQueueBtn") {
   state.stageReviewFailed = false;
   state.approvalNotice = null;
   state.pendingApproval = null;
-  state.workerFoundationResult = null;
   qcPortalPanel.reset();
-  state.workerDryRunResult = null;
   state.workerCompositionPreview = null;
   state.workerProductDetailsPreview = null;
   state.workerProductDetailsResult = null;
@@ -8155,12 +8071,14 @@ const qcPortalPanel = createQcPortalPanel({
   reportFile: qcPortalReportFile,
   confirm: (options) => openQcConfirm(options),
   canWrite: () => canWrite(),
+  connected: () => portalConnected(),
   errorText: (error) => userMessageForError(error),
   repaint: () => qcRegisterUi.paintPortal(),
 });
 const qcRegisterUi = createQcRegisterUi({
   api: qcRegisterApi,
   portal: qcPortalPanel,
+  portalRule: () => ({ notNeeded: qcEntryNotNeeded(), accessSought: shelfLifeAccessSought() }),
   onOpenReport: openEvidenceFile,
   host: () => $("tab-qc"),
   canWrite: () => canWrite(),
@@ -9104,12 +9022,21 @@ function wireEvents() {
       openCompositionLineModal(tableRow.dataset.lineId, tableRow);
       return;
     }
-    if (event.target.id === "btnWorkerCompositionPreview") {
+    if (event.target.closest("#btnWorkerCompositionPreview")) {
       void submitWorkerCompositionPreview();
       return;
     }
-    if (event.target.id === "btnWorkerCompositionVerifyStage" && !event.target.disabled) {
+    if (event.target.closest("#btnWorkerCompositionVerifyStage:not(:disabled)")) {
       void submitWorkerCompositionVerifyStage();
+      return;
+    }
+    if (event.target.closest("#btnWorkerCompositionEnterAll:not(:disabled)")) {
+      void submitWorkerCompositionEnterAll();
+      return;
+    }
+    if (event.target.closest("#btnWorkerCompositionStopAll:not(:disabled)") && state.compositionBulk) {
+      state.compositionBulk.stopAsked = true;
+      renderComposition();
       return;
     }
     const compositionStart = event.target.closest("[data-composition-start-line]");
@@ -9259,18 +9186,20 @@ function wireEvents() {
   });
 
   $("tab-readiness")?.addEventListener("click", (event) => {
-    if (event.target.id === "btnWorkerFoundation") submitWorkerFoundationCheck();
-    if (event.target.id === "btnWorkerEntryDryRun") submitWorkerEntryDryRun();
-    if (event.target.id === "btnWorkerProductDetailsPreview") submitWorkerProductDetailsPreview();
-    if (event.target.id === "btnWorkerProductDetailsStart") submitWorkerProductDetailsStart();
-    if (event.target.id === "btnWorkerProductDetailsResume") submitWorkerProductDetailsResume();
-    if (event.target.id === "btnWorkerReconcileAmbiguous") {
+    const button = event.target.closest("button");
+    const id = button?.id || "";
+    if (button?.dataset.openTab && !button.disabled) selectWorkflowTab(button.dataset.openTab, { focusTab: true });
+    if (id === "btnWorkerCompositionCompare") submitWorkerCompositionPreview();
+    if (id === "btnWorkerProductDetailsPreview") submitWorkerProductDetailsPreview();
+    if (id === "btnWorkerProductDetailsStart") submitWorkerProductDetailsStart();
+    if (id === "btnWorkerProductDetailsResume") submitWorkerProductDetailsResume();
+    if (id === "btnWorkerReconcileAmbiguous") {
       void submitWorkerReconcileAmbiguousSave();
     }
-    if (event.target.id === "btnWorkerRebasePortalProjection") {
+    if (id === "btnWorkerRebasePortalProjection") {
       void submitWorkerRebasePortalProjection();
     }
-    if (event.target.id === "btnWorkerRecoverExactOneIdentity") {
+    if (id === "btnWorkerRecoverExactOneIdentity") {
       void submitWorkerRecoverExactOneIdentity();
     }
   });
@@ -9548,6 +9477,7 @@ function programmeHost() {
     getDetailsCards: () => detailsCardStates(),
     getCompositionCards: () => compositionCardStates(),
     getQcCards: () => qcRegisterUi.cardStates(Number(state.selectedProductId)),
+    isQcEntryNotNeeded: () => qcEntryNotNeeded(),
     getChanges: () => (productReopened() ? { ...state.portalStatus.reopen.changed, qc_was_approved: state.portalStatus.reopen.approved_before?.qc === true } : null),
     getCopyState: () => {
       queueDocumentStateLoad(); // the Overview shows the copy's standing too, so it needs the same reading as the Documents tab
@@ -9558,6 +9488,7 @@ function programmeHost() {
       return { ...copy, label: copy.code === "MISSING" ? "Heading copy not yet added" : "Newer heading copy waiting" };
     },
     getLicensedClassification: () => licensedClassificationText(),
+    onWorkspacePainted: () => { if (state.tab === "overview") paintPortalCards(); },
     toast: (message, tone) => showToast(message, tone || "info", 4200),
   };
 }

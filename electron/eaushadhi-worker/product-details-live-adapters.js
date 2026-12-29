@@ -454,6 +454,11 @@ function buildProductDetailsLiveAdapters(deps = {}) {
 
   const shared = {
     async fillForm({ fillPlan, classificationSteps, permissionResolution } = {}) {
+      // without this line a fill that stops half way leaves no trace of which field stopped it
+      const noteFailure = (error) => {
+        log({ phase: "product-details-fill", productId, detail: "fill_failed", error: String(error?.message || error || "").split("\n")[0].slice(0, 300) });
+        throw error;
+      };
       const result = await page.evaluate(
         async ({ source, plan }) => {
           // Trusted in-page factory string only — never renderer-supplied.
@@ -469,7 +474,7 @@ function buildProductDetailsLiveAdapters(deps = {}) {
             permissionResolution: permissionResolution || null,
           },
         },
-      );
+      ).catch(noteFailure);
       const uploadField = (fillPlan?.fields || []).find((f) => f.key === "uploadAttachment" && f.fill);
       const localPath = authority.approvedLocalPath || null;
       let approvedCopyProof = null;

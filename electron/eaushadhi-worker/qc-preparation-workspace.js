@@ -1142,7 +1142,7 @@ function mapQcFillPreflightError(error) {
   if (code === "P0002" || message.includes("QC draft")) {
     return workerError(ERROR_KINDS.CONTRACT_INCOMPLETE, "The QC draft was not found.");
   }
-  return workerError(ERROR_KINDS.CRASH, "QC filling preflight failed.");
+  return workerError(ERROR_KINDS.CRASH, "The portal page check failed.");
 }
 
 async function correctQcFactAcceptance({
@@ -1256,7 +1256,7 @@ async function readQcFillPreflight({ productId, accessToken, preparationId, call
   const id = assertWorkspaceProduct(productId);
   const token = validateAccessToken(accessToken);
   assertRpc(callRpc);
-  const preparation = assertQcUuid(preparationId, "QC filling preflight was not accepted.");
+  const preparation = assertQcUuid(preparationId, "The portal page check was not accepted.");
   let data;
   try {
     data = await callRpc(token, QC_FILL_PREFLIGHT_RPC, {
@@ -1267,7 +1267,7 @@ async function readQcFillPreflight({ productId, accessToken, preparationId, call
     throw mapQcFillPreflightError(error);
   }
   if (!data || typeof data !== "object" || Array.isArray(data)) {
-    throw workerError(ERROR_KINDS.CONTRACT_INCOMPLETE, "QC filling preflight was not accepted.");
+    throw workerError(ERROR_KINDS.CONTRACT_INCOMPLETE, "The portal page check was not accepted.");
   }
   const mapping = data.protocol_mapping;
   return {
@@ -1295,7 +1295,7 @@ function mapQcPrepRunError(error) {
   const code = String(error?.code || error?.errcode || "");
   const message = String(error?.message || "");
   const known = [
-    ["READINESS_CHANGED", ERROR_KINDS.STALE, "Readiness changed. Reload preflight. Nothing was armed."],
+    ["READINESS_CHANGED", ERROR_KINDS.STALE, "Readiness changed. Check the portal page again. Nothing was saved."],
     ["PROVISIONAL_LAB_ACK_REQUIRED", ERROR_KINDS.CONTRACT_INCOMPLETE, "Tick the provisional laboratory acknowledgement and write at least 10 characters."],
     ["DERIVED_FACT_ACK_REQUIRED", ERROR_KINDS.CONTRACT_INCOMPLETE, "Tick the derived-date acknowledgement and write at least 10 characters."],
     ["PAGE_IDENTITY_INVALID", ERROR_KINDS.CONTRACT_INCOMPLETE, "The portal page is not Add QC Register for this product. Nothing was armed."],
@@ -1305,16 +1305,15 @@ function mapQcPrepRunError(error) {
     ["ALREADY_ROW_VERIFIED", ERROR_KINDS.PREFLIGHT_DENIED, "A QC row is already verified for this product. Filling will not start."],
     ["ARM_BLOCKED", ERROR_KINDS.PREFLIGHT_DENIED, "Filling was not started."],
     ["SAVE_ONLY_SUBMIT_REFUSED", ERROR_KINDS.CONTRACT_INCOMPLETE, "Submit is not allowed. The outcome was not recorded as a successful Save."],
-    ["restricted to Product 262", ERROR_KINDS.AUTHORIZATION, "QC filling is only for product 262."],
     ["RUN_NOT_FOUND", ERROR_KINDS.CONTRACT_INCOMPLETE, "The QC filling run was not found."],
   ];
   for (const [needle, kind, text] of known) {
     if (message.includes(needle)) return workerError(kind, text);
   }
   if (code === "42501" || code === "PGRST301") {
-    return workerError(ERROR_KINDS.AUTHORIZATION, "QC filling is only for product 262.");
+    return workerError(ERROR_KINDS.AUTHORIZATION, "Your account is not allowed to fill this on the portal.");
   }
-  if (code === "40001") return workerError(ERROR_KINDS.STALE, "Readiness changed. Reload preflight. Nothing was armed.");
+  if (code === "40001") return workerError(ERROR_KINDS.STALE, "Readiness changed. Check the portal page again. Nothing was saved.");
   if (code === "PGRST202") return workerError(ERROR_KINDS.PREFLIGHT_DENIED, "Not available on the server yet.");
   return workerError(ERROR_KINDS.CRASH, "QC filling failed.");
 }

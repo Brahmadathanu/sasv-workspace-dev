@@ -212,7 +212,7 @@ function pick(map, key, fallbackLabel) {
 /**
  * Stage matrix row for one independent portal stage. Preparation, validation, approval, portal status and execution
  * authorisation are shown separately; `ready` is the server's stage flag, never recomputed. Preparation readiness is
- * explicitly NOT permission to execute (execution_authorized is the gate row, and trusted preflight still applies).
+ * explicitly NOT permission to execute (execution_authorized means the product is verified, and the portal page check still applies).
  */
 export function describeStage(stage) {
   if (!stage) return null;
@@ -234,8 +234,8 @@ export function describeStage(stage) {
     portalVerifiedAt: stage.portal_verified_at ?? null,
     entryNote: stage.portal_ready === true
       ? stage.execution_authorized === true
-        ? "Data is ready and entry is authorised. A trusted preflight in the desktop app is still required."
-        : "Data is ready. Portal entry is not authorised for this product, so it cannot run."
+        ? "Data is ready. The desktop app checks the portal page before entering."
+        : "Data is ready. The product is not yet verified in the product master, so it cannot be entered."
       : "Not ready for portal entry.",
     blockers: (stage.blockers || []).map(describeBlocker),
     provisionalLaboratory: stage.provisional_laboratory === true,

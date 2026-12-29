@@ -4,6 +4,8 @@
  * the steps and asks for confirmation. Save presses the portal's Submit once, and only after that confirmation.
  */
 
+import { portalButton, portalCard } from "./eaushadhi-portal-cards.js";
+
 const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 export const LAB_ACK_NOTE = "Accepted in QC Register: the laboratory on the portal is a provisional selection and is not stated to be the report issuer.";
@@ -35,7 +37,7 @@ export function blockerText(code, readiness) {
 const AWAITING = ["SAVE_AMBIGUOUS", "SAVE_UNAUTHORIZED"];
 const ROW_DONE = ["ROW_VERIFIED_DOCUMENT_NOT_VERIFIED", "FULLY_VERIFIED"];
 
-export function createQcPortalPanel({ available, preflight, execute, token, reportFile, confirm, canWrite, errorText, repaint }) {
+export function createQcPortalPanel({ available, preflight, execute, token, reportFile, confirm, canWrite, errorText, repaint, connected = () => true }) {
   const fresh = (key = "") => ({ key, loading: false, data: null, error: "", notice: "", busy: false, checked: false, dry: null, file: null,
     labAck: false, dateAck: false, listAck: false, saveOn: false });
   let S = fresh();
@@ -136,20 +138,22 @@ export function createQcPortalPanel({ available, preflight, execute, token, repo
     return send({ action: "resolve", runId: run()?.run_id, resolution, attest: true, note: `Portal QC list checked by hand: this study was ${words}.` });
   }
 
-  const button = (action, label, enabled, primary) => `<button type="button" class="icon-btn with-label ea-btn ${primary ? "primary ea-btn--primary" : "ea-btn--secondary"}" data-qcp="${action}" data-edit-action="true"${enabled ? "" : " disabled"}>${esc(label)}</button>`;
+  const ICON_OF = { check: "search", trial: "clear", save: "save", verify: "check", unknown: "search", found: "check", missing: "search" };
+  const button = (action, label, enabled, primary) => portalButton({ icon: ICON_OF[action], label, enabled, primary, data: `data-qcp="${action}"` });
   const step = (n, title, done, body) => `<li class="qcp-step${done ? " is-done" : ""}"><span class="qcp-mark" aria-hidden="true">${done ? "\u2713" : n}</span><div class="qcp-text">${esc(title)}${body.note ? `<p class="muted-note">${esc(body.note)}</p>` : ""}${body.extra || ""}</div><div class="qcp-actions">${body.buttons || ""}</div></li>`;
   const tick = (name, on, label) => `<label class="qcr-attest"><input type="checkbox" data-qcp-tick="${name}"${on ? " checked" : ""}> ${esc(label)}</label>`;
 
   function steps() {
     const status = String(run()?.run_status || "");
     const free = canWrite() === true && !S.busy && !S.loading;
+    const online = free && connected(); // the steps that work on the portal page need its browser
     if (ROW_DONE.includes(status)) return `<p class="muted-note">This study is saved on the portal and the row has been read back.</p>`;
     if (AWAITING.includes(status)) {
       return `<p class="muted-note">The app cannot tell whether the row was saved. Open the QC list on the portal, look for this study, then record what you see.</p>
         ${tick("listAck", S.listAck, "I checked the portal list for this product.")}
         <div class="qcp-actions">${button("found", "It is on the list", free && S.listAck)}${button("missing", "It is not on the list", free && S.listAck)}</div>`;
     }
-    if (status === "SAVE_CONFIRMED") return `<ol class="qcp-steps">${step(4, "Read the saved row back", false, { buttons: button("verify", "Confirm row", free, true) })}</ol>`;
+    if (status === "SAVE_CONFIRMED") return `<ol class="qcp-steps">${step(4, "Read the saved row back", false, { buttons: button("verify", "Confirm row", online, true) })}</ol>`;
     if (status === "SAVE_FOUND_UNAUTHORIZED" || status === "ROW_MISMATCH" || status === "DOCUMENT_MISMATCH") {
       return `<p class="muted-note">The row on the portal does not match what was approved. Check it on the portal before doing anything else.</p>`;
     }
@@ -159,11 +163,11 @@ export function createQcPortalPanel({ available, preflight, execute, token, repo
     const ticks = `${needsLab() ? tick("labAck", S.labAck, "I accept the laboratory on the portal as a provisional selection.") : ""}${needsDate() ? tick("dateAck", S.dateAck, "I accept the date taken from other records.") : ""}`;
     const saveNote = !S.saveOn ? "Saving to the portal is switched off in this app." : trialPassed ? "" : "Available after a trial fill passes.";
     return `<ol class="qcp-steps">
-      ${step(1, "Check the portal page", S.checked, { note: "Open Add QC Register for this product on the portal first.", buttons: button("check", S.checked ? "Check again" : "Check page", free, !S.checked) })}
-      ${step(2, "Trial fill, then clear (nothing saved)", trialPassed, { note: S.file ? `Report: ${S.file.name}` : "", extra: ticks, buttons: button("trial", "Trial fill", free && S.checked && acked(), S.checked && !trialPassed) })}
-      ${step(3, "Save to portal", false, { note: saveNote, buttons: button("save", "Save to portal", free && trialPassed && acked() && S.saveOn, trialPassed) })}
+      ${step(1, "Check the portal page", S.checked, { note: connected() ? "Open Add QC Register for this product on the portal first." : "Connect the portal browser first (top of the page).", buttons: button("check", S.checked ? "Check again" : "Check page", online, !S.checked) })}
+      ${step(2, "Trial fill, then clear (nothing saved)", trialPassed, { note: S.file ? `Report: ${S.file.name}` : "", extra: ticks, buttons: button("trial", "Trial fill", online && S.checked && acked(), S.checked && !trialPassed) })}
+      ${step(3, "Save to portal", false, { note: saveNote, buttons: button("save", "Save to portal", online && trialPassed && acked() && S.saveOn, trialPassed) })}
       ${step(4, "Read the saved row back", false, { note: "After saving." })}
-    </ol>${status === "SAVE_ARMED" && !trialPassed ? `<div class="qcp-actions">${button("unknown", "A save was interrupted", free)}</div>` : ""}`;
+    </ol>${status === "SAVE_ARMED" && !trialPassed ? `<div class="qcp-actions">${button("unknown", "A save was interrupted", online)}</div>` : ""}`;
   }
 
   return {
@@ -172,7 +176,8 @@ export function createQcPortalPanel({ available, preflight, execute, token, repo
     html() {
       if (!available() || !S.key) return "";
       const body = S.error ? `<p class="muted-note" role="alert">${esc(S.error)}</p>` : !S.data ? `<p class="muted-note">Loading\u2026</p>` : steps();
-      return `<section class="section-card qcp-card"><h3 class="section-title">Portal entry</h3>${body}${S.notice ? `<p class="muted-note" role="status">${esc(S.notice)}</p>` : ""}</section>`;
+      const done = ROW_DONE.includes(String(run()?.run_status || ""));
+      return portalCard({ title: "QC Register entry", cls: "qcp-card", state: done ? "done" : "next", body: `${body}${S.notice ? `<p class="muted-note" role="status">${esc(S.notice)}</p>` : ""}` });
     },
     click(name) { const fn = actions[name]; if (fn && !S.busy) void fn(); },
     tick(name, on) { if (["labAck", "dateAck", "listAck"].includes(name) && S[name] !== on) { S[name] = on; repaint(); } },

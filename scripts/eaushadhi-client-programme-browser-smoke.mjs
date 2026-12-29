@@ -237,7 +237,7 @@ async function workspaceAndDocuments() {
       }
     }
     check(/Product Details/.test(await h.page.innerText("#eapWsStatus")) && (await h.page.locator("#eapWsStatus .eap-board .eap-lane").count()) >= 4, "overview shows the server stage board: one lane per stage plus Documents");
-    check(/Being ready is not permission to enter/.test(await h.page.innerText("#eapWsStatus")), "stage matrix separates ready from authorised");
+    check(/Ready does not mean entered/.test(await h.page.innerText("#eapWsStatus")), "stage matrix separates ready from authorised");
     check(/This web version shows status only/.test(await h.page.innerText("#eapWsStatus")), "web version explains that portal entry needs the desktop app");
     await shot(h.page, "workspace-overview-1440x900", { w: 1440, h: 900 });
     // Documents tab
