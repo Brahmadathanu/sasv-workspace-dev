@@ -115,6 +115,30 @@
         <button id="homeBtn" class="button" type="button">HOME</button>
       </div>
 
+      <section class="mon-card" aria-live="polite">
+        <h3>Needs attention</h3>
+        <div style="overflow: auto">
+          <table>
+            <thead>
+              <tr><th>Severity</th><th>Item</th><th>Problem</th><th>Effect</th><th>Since</th></tr>
+            </thead>
+            <tbody id="ops-body"><tr><td colspan="5">Loading…</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="mon-card" aria-live="polite">
+        <h3>Forecast readiness</h3>
+        <div style="overflow: auto">
+          <table>
+            <thead>
+              <tr><th>Forecast</th><th>State</th><th>Detail</th><th>As of</th><th>Months</th></tr>
+            </thead>
+            <tbody id="ready-body"><tr><td colspan="5">Loading…</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
       <!-- Top summary cards -->
       <header class="mon-row" aria-live="polite">
         <!-- Agent heartbeat -->

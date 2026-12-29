@@ -2,7 +2,7 @@
 import { labSupabase, supabase } from "./supabaseClient.js";
 import { Platform } from "./platform.js";
 
-const MODULE_ID = "lab-test-method-master";
+const MODULE_ID = "test-method-master-manager";
 
 // Define utility functions for UOM display
 function getUomPrimary(row) {
