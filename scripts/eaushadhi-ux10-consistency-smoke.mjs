@@ -50,7 +50,6 @@ const tabButtonFns = {
   "Product Details": ["renderDetails"],
   "Pharmacological Action": ["renderActions"],
   Evidence: ["renderEvidence", "copyCardActions"],
-  Readiness: ["renderReadiness", "renderFillOnPortalSection", "renderWorkerFoundationCard", "renderEntryDryRunCard"],
 };
 for (const [tab, fns] of Object.entries(tabButtonFns)) {
   const buttons = fns.flatMap((fn) => fnBody(fn).match(/<button[^>]*class="[^"]*icon-btn[^"]*"/g) || []);
@@ -58,6 +57,8 @@ for (const [tab, fns] of Object.entries(tabButtonFns)) {
   const primaries = buttons.filter((b) => /\bprimary\b/.test(b.replace(/ea-btn--primary/g, "")));
   check(primaries.every((b) => b.includes("ea-btn--primary")), `(b) ${tab}: legacy primary buttons map to .ea-btn--primary`);
 }
+const portalCards = readFileSync(new URL("../public/shared/js/eaushadhi-portal-cards.js", import.meta.url), "utf8");
+check(/class="icon-btn with-label ea-btn \$\{primary \? "primary ea-btn--primary" : "ea-btn--secondary"\}/.test(portalCards), "(b) portal entry card buttons carry .ea-btn and a variant");
 check(fnBody("renderOverview").includes("section-card") && !/<button/.test(fnBody("renderOverview")), "(b) Overview has no buttons to restyle (unchanged)");
 check(fnBody("renderComposition").includes("renderCompositionLegacy();") && js.includes("state.compositionLineHtml.get(id)"), "(c) legacy line-card renderer still feeds the line modal, so it is kept");
 check(html.includes('id="worklistFallback"') && html.includes('id="legacyQueueControls"') && html.includes('id="queueTableWrap"'), "(c) worklist error fallback to the old queue is untouched");

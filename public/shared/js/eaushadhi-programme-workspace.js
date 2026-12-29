@@ -177,8 +177,8 @@ function stageItemRows(tab, prepared, reqs) {
 }
 
 /** Narrow pipeline: one segment per step, in the order the work happens. */
-function stepsHtml(s, entryRule = "") {
-  // "Enter" means the data is on the government portal; before that, it lights once entry is authorised
+function stepsHtml(s, entryRule = "", notNeeded = false) {
+  // "Enter" means the data is on the government portal; before that, it lights once the product is verified and ready
   const entered = s.portalVerified || s.portal.code === "SAVE_CONFIRMED_PENDING_VERIFICATION";
   const entryOk = entered || (s.dataReady && s.authorized);
   const kind = (info, done) => (done ? "done" : info.tone === "danger" ? "bad" : info.tone === "warning" ? "warn" : "todo");
@@ -186,9 +186,10 @@ function stepsHtml(s, entryRule = "") {
     ["Prepare", "Preparation", kind(s.preparation, s.preparation.tone === "success"), `${s.preparation.label} (${s.counts.complete ?? 0}/${s.counts.required ?? 0} items)`],
     ["Validate", "Validation", kind(s.validation, s.validation.tone === "success"), s.validation.label],
     ["Approve", "Approval", kind(s.approval, s.approval.tone === "success"), s.approval.label],
-    ["Enter", "Portal entry", kind({ tone: s.dataReady && !s.authorized ? "warning" : "neutral" }, entryOk), entered ? "Entered on the government portal." : `${s.dataReady ? "Data ready" : "Not ready"}, ${s.authorized ? "authorised" : "not authorised"}. ${s.entryNote}${entryRule}`],
+    ["Enter", "Portal entry", kind({ tone: s.dataReady && !s.authorized ? "warning" : "neutral" }, entryOk), entered ? "Entered on the government portal." : `${s.dataReady ? "Data ready" : "Not ready"}, ${s.authorized ? "product verified" : "product not yet verified"}. ${s.entryNote}${entryRule}`],
     ["Verify", "Verified on portal", kind(s.portal, s.portalVerified), s.portal.label],
   ];
+  if (notNeeded) for (const step of steps.slice(3)) [step[2], step[3]] = [s.approval.tone === "success" ? "done" : "todo", "Not needed on the portal for this classical product."];
   return `<ol class="eap-steps">${steps.map(([short, full, st, text]) => `<li class="eap-step" data-state="${st}" title="${esc(`${full}: ${text}`)}"><span class="eap-step-bar" aria-hidden="true"></span><span class="eap-step-name" aria-hidden="true">${esc(short)}</span><span class="eap-visually-hidden">${esc(`${full}: ${text}`)}</span></li>`).join("")}</ol>`;
 }
 
@@ -253,7 +254,7 @@ function stabilityFile(item, qcCards) {
 }
 
 /** The two files as rows and the same step bar as the data lanes. A file has no approval of its own, so that step follows entry. */
-function documentsLane(item, qcCards, reqs, stages, changes = null, copyState = null) {
+function documentsLane(item, qcCards, reqs, stages, changes = null, copyState = null, qcEntryNotNeeded = false) {
   // the Documents tab's own reading of the file, when the page has it, so the two never disagree
   const approved = copyState || documentsStateOf(item).approved;
   const uploaded = approved.tone === "success" || approved.code === "REGISTERED";
@@ -261,8 +262,10 @@ function documentsLane(item, qcCards, reqs, stages, changes = null, copyState = 
   const files = [{ title: "Approved product copy", state: uploaded ? "done" : "todo", label: approved.label, checked: approved.tone === "success" }, report];
   const prepared = uploaded && report.state === "done";
   const checked = prepared && files.every((f) => f.checked);
-  const onPortal = stages.length > 0 && stages.every((s) => s.portalVerified);
-  const entered = stages.length > 0 && stages.every((s) => s.portalVerified || s.portal.code === "SAVE_CONFIRMED_PENDING_VERIFICATION");
+  // a QC Register the portal does not ask for cannot hold back the files' own portal steps
+  const onPortalStages = qcEntryNotNeeded ? stages.filter((s) => s.tab !== "qc") : stages;
+  const onPortal = onPortalStages.length > 0 && onPortalStages.every((s) => s.portalVerified);
+  const entered = onPortalStages.length > 0 && onPortalStages.every((s) => s.portalVerified || s.portal.code === "SAVE_CONFIRMED_PENDING_VERIFICATION");
   const steps = [
     ["Prepare", "Files uploaded", prepared],
     ["Validate", "Files checked", checked],
@@ -277,8 +280,8 @@ function documentsLane(item, qcCards, reqs, stages, changes = null, copyState = 
   };
 }
 
-export function boardHtml(item, { portalAvailable = false, detailsCards = null, compositionCards = null, qcCards = null, changes = null, copyState = null } = {}) {
-  const entryRule = ` Being ready is not permission to enter: entry also needs authorisation for this product, a trusted preflight and the SASV desktop app.${portalAvailable ? "" : " This web version shows status only."}`;
+export function boardHtml(item, { portalAvailable = false, detailsCards = null, compositionCards = null, qcCards = null, changes = null, copyState = null, qcEntryNotNeeded = false } = {}) {
+  const entryRule = ` Ready does not mean entered: the SASV desktop app checks the portal page before it enters anything.${portalAvailable ? "" : " This web version shows status only."}`;
   const buckets = { details: [], composition: [], qc: [], documents: [], other: [] };
   for (const b of allBlockers(item)) (buckets[LANE_OF_TAB[b.tab]] || buckets.other).push(b);
   // an untouched card of a reopened product is not waiting for an approval or a revision
@@ -295,7 +298,7 @@ export function boardHtml(item, { portalAvailable = false, detailsCards = null, 
     name: s.label,
     tab: s.tab,
     summary: "",
-    steps: stepsHtml(s, entryRule),
+    steps: stepsHtml(s, entryRule, s.tab === "qc" && qcEntryNotNeeded),
     rows: [],
     reqs: buckets[s.tab] || [],
     stageRows: s.tab === "details" && detailsCards
@@ -308,7 +311,7 @@ export function boardHtml(item, { portalAvailable = false, detailsCards = null, 
         : stageItemRows(s.tab, s.preparation.tone === "success", buckets[s.tab] || []),
     grid: !((s.tab === "details" && detailsCards) || (s.tab === "composition" && compositionCards) || (s.tab === "qc" && qcCards)),
   }));
-  lanes.push(documentsLane(item, qcCards, buckets.documents, stages, changes, copyState));
+  lanes.push(documentsLane(item, qcCards, buckets.documents, stages, changes, copyState, qcEntryNotNeeded));
   // Licence and portal: the things that sit around the three data stages. Each row ticks when nothing is reported against it.
   const o = buckets.other;
   const licenceDefs = [
@@ -341,12 +344,12 @@ export function stageMatrixHtml(item, { portalAvailable = false } = {}) {
       <td data-label="Validation">${stageCell(s.validation)}</td>
       <td data-label="Approval">${stageCell(s.approval)}${s.counts.inReview ? `<span class="eap-sub">${esc(s.counts.inReview)} in review</span>` : ""}</td>
       <td data-label="Portal">${stageCell(s.portal)}${s.portalVerifiedAt ? `<span class="eap-sub">${esc(formatIst(s.portalVerifiedAt))}</span>` : ""}${s.activeRunId ? `<span class="eap-sub">Run in progress</span>` : ""}</td>
-      <td data-label="Portal entry">${s.dataReady ? pill("Data ready", "info") : pill("Not ready", "neutral")} ${s.authorized ? pill("Authorised", "success") : pill("Not authorised", "warning")}<span class="eap-sub">${esc(s.entryNote)}</span>${s.provisionalLaboratory ? `<span class="eap-sub">Laboratory selection is provisional: ready for filling only.</span>` : ""}</td>
+      <td data-label="Portal entry">${s.dataReady ? pill("Data ready", "info") : pill("Not ready", "neutral")} ${s.authorized ? pill("Product verified", "success") : pill("Product not verified", "warning")}<span class="eap-sub">${esc(s.entryNote)}</span>${s.provisionalLaboratory ? `<span class="eap-sub">Laboratory selection is provisional: ready for filling only.</span>` : ""}</td>
     </tr>`,
     )
     .join("");
   return `<div class="eap-table-scroll"><table class="eap-table eap-table--stack" aria-label="Portal stages"><thead><tr><th scope="col">Stage</th><th scope="col">Preparation</th><th scope="col">Validation</th><th scope="col">Approval</th><th scope="col">Portal</th><th scope="col">Portal entry</th></tr></thead><tbody>${rows}</tbody></table></div>
-  <p class="eap-muted eap-note">Being ready is not permission to enter. Entry also needs authorisation for this product, a trusted preflight, and the SASV desktop app.${portalAvailable ? "" : " This web version shows status only: open the product in the SASV desktop app (Windows) to enter data on the portal."}</p>`;
+  <p class="eap-muted eap-note">Ready does not mean entered: the SASV desktop app checks the portal page before it enters anything.${portalAvailable ? "" : " This web version shows status only: open the product in the SASV desktop app (Windows) to enter data on the portal."}</p>`;
 }
 
 /* ---------------------------------- documents ---------------------------------- */

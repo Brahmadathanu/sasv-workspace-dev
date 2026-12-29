@@ -108,7 +108,14 @@ function collectAuthProbeSignals(spec) {
 
   const credentialEntries = [];
   const fields = doc ? doc.querySelectorAll("input, textarea") : [];
+  // Every signed-in portal page carries a closed "Extend Session" box with its own password and captcha.
+  // While it is closed it is not a sign-in screen; once it opens, its fields count again.
+  function inClosedExtendSessionBox(field) {
+    const box = typeof field.closest === "function" ? field.closest("#extendModal") : null;
+    return Boolean(box) && typeof globalThis.getComputedStyle === "function" && globalThis.getComputedStyle(box).display === "none";
+  }
   for (const field of fields) {
+    if (inClosedExtendSessionBox(field)) continue;
     const kind = classifyCredentialEntryLocal(field, doc);
     if (!kind) continue;
     credentialEntries.push({

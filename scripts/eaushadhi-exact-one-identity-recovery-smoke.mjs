@@ -1070,7 +1070,7 @@ ok(
   ok(ui.includes("Recover Saved Portal Identity"), "UI action label");
   ok(
     ui.includes(
-      "No Save will occur; existing portal product will be reread and adopted only if exact governed comparison matches.",
+      "Nothing is saved: the product already on the portal is read again and taken over only if every field matches.",
     ),
     "UI copy exact",
   );

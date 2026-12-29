@@ -29,7 +29,7 @@ async function make({ saveOn = true, confirmed = true, runs = [], blockers = [],
   const go = async (name) => { panel.click(name); for (let i = 0; i < 6; i += 1) await settle(); };
   return { panel, sent, actions, go };
 }
-const enabled = (html, action) => new RegExp(`data-qcp="${action}"[^>]*data-edit-action="true">`).test(html);
+const enabled = (html, action) => new RegExp(`<button(?![^>]* disabled)[^>]*data-qcp="${action}"(?![^>]* disabled)[^>]*>`).test(html);
 
 {
   const t = await make();

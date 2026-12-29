@@ -486,7 +486,7 @@ function createQcPrepRunExecutor({ live, contract = QC_PORTAL_CONTRACT, dryRunDi
         const measured = await live.pageIdentity();
         const identity = assessPageIdentity(measured, portalRef, productOf(input, preflight));
         if (!identity.ok) {
-          throw workerError(ERROR_KINDS.CONTRACT_INCOMPLETE, `${withIdentityDetail("The portal page is not Add QC Register for product 262.", identity)} Nothing was armed.`);
+          throw workerError(ERROR_KINDS.CONTRACT_INCOMPLETE, `${withIdentityDetail("The portal page is not Add QC Register for this product.", identity)} Nothing was armed.`);
         }
         const list = await live.readList();
         const duplicate = assessQcListDuplicate(list, preflight.fill_fields);
@@ -787,7 +787,7 @@ function createQcPrepRunExecutor({ live, contract = QC_PORTAL_CONTRACT, dryRunDi
           scriptText: captured?.scriptText || "",
         });
         const message = [
-          identity.ok ? "The portal page is Add QC Register for this product." : withIdentityDetail("The portal page is not Add QC Register for product 262.", identity),
+          identity.ok ? "The portal page is Add QC Register for this product." : withIdentityDetail("The portal page is not Add QC Register for this product.", identity),
           list.coverageComplete === true ? "The QC list coverage is complete." : "The QC list coverage is not proven.",
           labMatch ? "The frozen laboratory name is an option value." : "The frozen laboratory name is not an option value on this page.",
           studyMatch ? "The study-type option value matches the server." : "The study-type option value does not match the server.",
@@ -946,7 +946,7 @@ function createQcPrepRunExecutor({ live, contract = QC_PORTAL_CONTRACT, dryRunDi
         const measured = await live.pageIdentity();
         const identity = assessPageIdentity(measured, portalRef, productOf(input, preflight));
         if (!identity.ok) {
-          return refused(["PAGE_IDENTITY_INVALID"], withIdentityDetail("The portal page is not Add QC Register for product 262.", identity));
+          return refused(["PAGE_IDENTITY_INVALID"], withIdentityDetail("The portal page is not Add QC Register for this product.", identity));
         }
         let list = null;
         let armed = null;
@@ -1579,7 +1579,7 @@ function createQcPrepRunExecutor({ live, contract = QC_PORTAL_CONTRACT, dryRunDi
     const measured = await live.pageIdentity();
     const identity = assessPageIdentity(measured, session?.portalProductRef, session?.product);
     if (!identity.ok) {
-      throw workerError(ERROR_KINDS.CONTRACT_INCOMPLETE, withIdentityDetail("The portal page is not Add QC Register for product 262.", identity));
+      throw workerError(ERROR_KINDS.CONTRACT_INCOMPLETE, withIdentityDetail("The portal page is not Add QC Register for this product.", identity));
     }
     return identity.evidence;
   }

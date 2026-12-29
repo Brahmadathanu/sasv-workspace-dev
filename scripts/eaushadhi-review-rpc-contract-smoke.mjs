@@ -596,7 +596,7 @@ assert(
   indexSrc.includes("hasStaffDirectory"),
   "Staff Directory fallback remains",
 );
-assert(controlSrc.includes("btnWorkerFoundation"), "Readiness has Foundation Check");
+assert(!controlSrc.includes("btnWorkerFoundation") && !controlSrc.includes("btnWorkerEntryDryRun"), "the two separate check cards are gone");
 assert(controlSrc.includes("syncWorkerToolbarUi"), "worker toolbar has a canonical sync function");
 assert(htmlSrc.includes('id="eaWorkerToolbar"'), "header contains the worker toolbar");
 assert((htmlSrc.match(/id="btnWorkerConnect"/g) || []).length === 1, "exactly one Connect button");
@@ -658,23 +658,19 @@ assert(
   htmlSrc.indexOf('id="btnWorkerRecheckLogin"') < htmlSrc.indexOf('id="btnWorkerStop"'),
   "Recheck Login sits before Stop",
 );
-const foundationCardSrc = controlSrc.slice(
-  controlSrc.indexOf("function renderWorkerFoundationCard"),
-  controlSrc.indexOf("async function submitWorkerConnect"),
+const portalCardsSrc = controlSrc.slice(
+  controlSrc.indexOf("function productDetailsPortalCardHtml"),
+  controlSrc.indexOf("function paintPortalCards"),
 );
-assert(foundationCardSrc.includes("btnWorkerFoundation"), "Readiness card still renders Foundation Check");
-assert(!foundationCardSrc.includes("btnWorkerConnect"), "Readiness card does not render Connect");
-assert(!foundationCardSrc.includes("btnWorkerRecheckLogin"), "Readiness card does not render Recheck Login");
-assert(!foundationCardSrc.includes("btnWorkerStop"), "Readiness card does not render Stop");
-assert(!foundationCardSrc.includes("btnWorkerCapture"), "Readiness card does not render Capture");
-assert(!foundationCardSrc.includes("btnWorkerOpenCapture"), "Readiness card does not render Open Folder");
-assert(!foundationCardSrc.includes("workerBrowserStatus"), "Readiness card does not own worker status id");
-assert(!foundationCardSrc.includes("workerCaptureResult"), "Readiness card does not show capture summary");
+assert(portalCardsSrc.includes("btnWorkerProductDetailsPreview"), "the Product Details card checks the portal");
+for (const id of ["btnWorkerConnect", "btnWorkerRecheckLogin", "btnWorkerStop", "btnWorkerCapture", "btnWorkerOpenCapture", "workerBrowserStatus", "workerCaptureResult"]) {
+  assert(!portalCardsSrc.includes(id), `the portal cards do not render ${id}`);
+}
 const readinessClickSrc = controlSrc.slice(
   controlSrc.indexOf('$("tab-readiness")?.addEventListener("click"'),
   controlSrc.indexOf('$("tab-readiness")?.addEventListener("input"'),
 );
-assert(readinessClickSrc.includes("btnWorkerFoundation"), "Readiness click handles Foundation Check");
+assert(readinessClickSrc.includes("btnWorkerProductDetailsPreview"), "Overview click handles the portal check");
 assert(!readinessClickSrc.includes("btnWorkerConnect"), "Readiness click does not handle Connect");
 assert(!readinessClickSrc.includes("btnWorkerStop"), "Readiness click does not handle Stop");
 assert(!readinessClickSrc.includes("btnWorkerCapture"), "Readiness click does not handle Capture");
@@ -699,12 +695,10 @@ const openSrc = controlSrc.slice(
   controlSrc.indexOf("async function openProduct"),
   controlSrc.indexOf("async function reloadSelected"),
 );
-assert(openSrc.includes("workerFoundationResult = null"), "Foundation result clears on product switch");
 assert(!openSrc.includes("workerStatus = null"), "worker status is not cleared on product switch");
 assert(!openSrc.includes("workerCaptureResult = null"), "capture result is not cleared on product switch");
-assert(controlSrc.includes("The dedicated e-Aushadhi browser worker is available only in the SASV Electron app"), "PWA Readiness note remains");
+assert(controlSrc.includes("lockedCard(") && readFileSync(new URL("../public/shared/js/eaushadhi-portal-cards.js", import.meta.url), "utf8").includes("Available only in the SASV desktop app"), "the web app shows the cards locked");
 assert(!/screenshot/i.test(controlSrc), "Review UI does not request screenshots");
-assert(controlSrc.includes("Internal verification is not portal entry"), "internal vs portal copy");
 assert(workerClientSrc.includes("runFoundationCheck"), "worker client exposes foundation check");
 assert(workerClientSrc.includes("recheckLogin"), "worker client exposes login recheck");
 assert(workerClientSrc.includes("capturePortalContract"), "worker client exposes portal contract capture");
@@ -720,13 +714,11 @@ assert(!controlSrc.includes("fetchWorkerRunResume"), "controller does not call r
 assert(!controlSrc.includes("fetchWorkerMarkEntered"), "controller does not call mark_entered");
 assert(!controlSrc.includes("fetchWorkerMarkPortalVerified"), "controller does not call mark_portal_verified");
 assert(!/Enter Product/.test(controlSrc), "UI does not expose Enter Product");
-assert(controlSrc.includes("Check Entry Readiness"), "UI exposes Check Entry Readiness");
-assert(controlSrc.includes("btnWorkerEntryDryRun"), "dry-run action exists");
-assert(controlSrc.includes("Preview Product Details"), "UI exposes Product Details preview");
-assert(controlSrc.includes("Start Product Details"), "UI exposes Start Product Details");
+assert(controlSrc.includes('label: "Check portal"'), "UI exposes the Product Details portal check");
+assert(controlSrc.includes('label: "Enter on portal"'), "UI exposes Product Details entry");
 assert(controlSrc.includes("btnWorkerProductDetailsPreview"), "Product Details preview action exists");
 assert(controlSrc.includes("btnWorkerProductDetailsStart"), "Product Details start action exists");
-assert(controlSrc.includes("isFirstControlledEntryProduct"), "dry-run card is locked to the first controlled product");
+assert(!controlSrc.includes("isFirstControlledEntryProduct"), "no portal action is limited to the first controlled product");
 assert(workerClientSrc.includes("runEntryDryRun"), "worker client exposes entry dry-run");
 assert(workerClientSrc.includes("previewProductDetails"), "worker client exposes product details preview");
 assert(workerClientSrc.includes("startProductDetails"), "worker client exposes product details start");

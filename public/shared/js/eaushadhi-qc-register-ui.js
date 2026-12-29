@@ -4,6 +4,7 @@
  * Nothing is written just by opening the tab. Every action is a button with data-qcr="<action>"; the server decides readiness,
  * permission, locking and reopening.
  */
+import { lockedCard, note, portalCard, portalRow } from "./eaushadhi-portal-cards.js";
 import { reportStoragePath, TONE_CLASS } from "./eaushadhi-documents.js";
 import {
   NA_CODE, DATE_BASIS, FACT_KEYS, FACT_LABELS, ACCELERATED_MONTHS, CROSS_SECTIONAL_TEXT, protocolCode, protocolChoices, draftFromPayload, payloadFromDraft,
@@ -31,7 +32,7 @@ const ICONS = {
 const qcrButton = (action, label, icon, { primary = false, attrs = "", hint = true } = {}) =>
   `<button type="button" class="icon-btn with-label ea-doc-btn ${primary ? "primary ea-btn ea-btn--primary" : "ea-btn ea-btn--secondary"}" data-qcr="${action}"${hint ? ` title="${esc(label)}"` : ""}${attrs}>${ICONS[icon]}<span class="ea-doc-btn-label">${esc(label)}</span></button>`;
 
-export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () => {}, confirmDiscard = async () => true, onOpenDocuments = () => {}, onOpenReport = null, onLoaded = () => {}, approvalBlock = () => "", portal = null }) {
+export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () => {}, confirmDiscard = async () => true, onOpenDocuments = () => {}, onOpenReport = null, onLoaded = () => {}, approvalBlock = () => "", portal = null, portalRule = null }) {
   const S = { notYet: false, productId: null, loading: false, error: "", data: null, selected: null, draft: {}, ack: false, verifyOpen: false, facts: emptyFactEvidence(),
     attest: false, reopenOpen: false, reopenReason: REOPEN_REASON, reopenWord: "", busy: false, notice: "", dirty: false, token: 0, labsFailed: false, labsBusy: false,
     saveState: "", edits: 0 };
@@ -326,9 +327,15 @@ export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () 
 
   /** The portal steps belong to one study only: the approved one chosen for portal entry. Desktop app only. */
   function portalHtml() {
-    if (!portal?.available() || S.selected === "new" || !verified() || S.dirty) return "";
-    if (S.data.state?.designation?.preparation_id !== S.selected) return "";
-    if (code() === NA_CODE) return card("Portal entry", `<p class="muted-note">The app cannot yet enter a 'Not applicable' study on the portal.</p>`);
+    if (!portal) return "";
+    const title = "QC Register entry";
+    const rule = portalRule?.() || {};
+    if (rule.notNeeded) return portalCard({ title, state: "notneeded", rows: portalRow(true, "Classical product, regular shelf life", "Not needed"), body: note("Nothing to enter in the portal's QC Register for this product.") });
+    if (!portal.available()) return lockedCard({ title, text: "Save the stability study on the portal.", button: "Check page" });
+    const approved = S.selected !== "new" && verified() && !S.dirty;
+    const chosen = S.data.state?.designation?.preparation_id === S.selected;
+    if (!approved || !chosen) return portalCard({ title, rows: portalRow(approved, "Study approved and saved") + portalRow(chosen, "This study chosen for portal entry") });
+    if (code() === NA_CODE) return portalCard({ title, body: note(rule.accessSought ? "'Apply for access of shelf life' is chosen, so the portal needs a real stability study." : "A 'Not applicable' study is not entered on the portal.") });
     portal.show(S.productId, S.selected, prep()?.row_version);
     return portal.html();
   }

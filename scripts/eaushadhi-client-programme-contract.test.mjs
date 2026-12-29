@@ -243,9 +243,9 @@ test("stage readiness is not execution authority", () => {
   const s = describeStage(ready.product_details);
   assert.equal(s.dataReady, true);
   assert.equal(s.authorized, false);
-  assert.match(s.entryNote, /not authorised/);
+  assert.match(s.entryNote, /not yet verified/);
   const auth = describeStage({ ...ready.product_details, execution_authorized: true });
-  assert.match(auth.entryNote, /trusted preflight/);
+  assert.match(auth.entryNote, /checks the portal page/);
 });
 
 /* ---------------------------------- drill-down parity ---------------------------------- */

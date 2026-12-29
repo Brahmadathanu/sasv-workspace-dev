@@ -1147,7 +1147,7 @@ export function createProgrammeUi(host) {
       stat.setAttribute("aria-busy", status === "loading" ? "true" : "false");
       if (status === "loading" && !data) stat.innerHTML = loadingHtml("Loading the server status\u2026");
       else if (!data) stat.innerHTML = error ? errorBlockHtml(error, "retry-workspace") : "";
-      else stat.innerHTML = `${error ? `<p class="eap-inline-msg eap-inline-msg--warning" role="status">The latest read failed. What is shown below is from ${esc(M.formatIst(data.asOf))} and may be out of date. Actions that depend on it are switched off until it is refreshed.</p>` : ""}${error ? errorBlockHtml(error, "retry-workspace") : ""}${W.statusSummaryHtml(data, { ...tools, changes: host.getChanges?.() || null })}${W.boardHtml(data, { ...tools, detailsCards: host.getDetailsCards?.() || null, compositionCards: host.getCompositionCards?.() || null, qcCards: host.getQcCards?.() || null, changes: host.getChanges?.() || null, copyState: host.getCopyState?.() || null })}`;
+      else stat.innerHTML = `${error ? `<p class="eap-inline-msg eap-inline-msg--warning" role="status">The latest read failed. What is shown below is from ${esc(M.formatIst(data.asOf))} and may be out of date. Actions that depend on it are switched off until it is refreshed.</p>` : ""}${error ? errorBlockHtml(error, "retry-workspace") : ""}${W.statusSummaryHtml(data, { ...tools, changes: host.getChanges?.() || null })}${W.boardHtml(data, { ...tools, detailsCards: host.getDetailsCards?.() || null, compositionCards: host.getCompositionCards?.() || null, qcCards: host.getQcCards?.() || null, changes: host.getChanges?.() || null, copyState: host.getCopyState?.() || null, qcEntryNotNeeded: host.isQcEntryNotNeeded?.() === true })}`;
     }
     if (id) {
       const set = (el, html) => { const e = $(el); if (e) e.innerHTML = html; };
@@ -1156,6 +1156,7 @@ export function createProgrammeUi(host) {
       set("eapStripId", v.id ? `ID ${esc(v.id)}` : "");
       set("eapStripClass", esc(host.getLicensedClassification?.() || ""));
       set("eapStripIdentity", v.identity ? pill(v.identity, v.identityTone) : "");
+      host.onWorkspacePainted?.();
       set("eapStripStatus", `<span id="eapHeaderStatus" class="eap-header-status">${o ? badge(o.label, o.tone, { title: o.help }) : status === "error" ? badge("Server status unavailable", "neutral") : badge("Checking server status\u2026", "neutral")}</span>`);
     }
   }
@@ -1570,6 +1571,7 @@ export function createProgrammeUi(host) {
     navigate,
     renderNav,
     paintWorkspace,
+    workspaceItem: () => (S.ws.data && Number(S.ws.productId) === Number(host.selectedProductId?.()) ? S.ws.data : null),
     onProductOpened,
     onProductClosed,
     refreshWorkspace: loadWorkspaceReadiness,

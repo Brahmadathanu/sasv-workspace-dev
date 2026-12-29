@@ -82,8 +82,8 @@ ok(
   /id="btnVerifyPortalDiseases"[\s\S]{0,400}>Approve<\/button>/.test(controlSrc),
   "UI has the Approve button for portal text",
 );
-ok(controlSrc.includes("Reconcile Ambiguous Save"), "UI has Reconcile Ambiguous Save");
-ok(controlSrc.includes("Rebase existing run authority"), "UI has Rebase action");
+ok(controlSrc.includes("Check what was saved"), "UI has Reconcile Ambiguous Save");
+ok(controlSrc.includes("Continue the earlier entry"), "UI has Rebase action");
 ok(controlSrc.includes("fldPortalDiseases"), "portal textarea present");
 ok(controlSrc.includes("fldDiseases"), "canonical field retained");
 ok(
@@ -196,15 +196,11 @@ ok(migrationSql.includes("is distinct from 'VERIFIED'"), "35. backfill skips VER
     "trusted active_run maps last_save_outcome and last_save_observed_at",
   );
   ok(
-    controlSrc.includes("trustedAmbiguousRecovery") &&
-      controlSrc.includes("ambiguousSaveRecoverable") &&
-      controlSrc.includes("sameSessionAmbiguous"),
+    /const ambiguous = [^;]*ambiguousSaveRecoverable/.test(controlSrc),
     "renderer showReconcile uses trusted Preview recovery + same-session OR",
   );
   ok(
-    /showReconcile\s*=\s*[\s\S]{0,120}portalTextVerified[\s\S]{0,120}trustedAmbiguousRecovery[\s\S]{0,80}sameSessionAmbiguous/.test(
-      controlSrc,
-    ),
+    /showReconcile = textVerified && \(ambiguous \|\| lastWorkerResultIsSaveAmbiguous\(\)\)/.test(controlSrc),
     "Reconcile visibility requires portal VERIFIED and trusted or same-session AMBIGUOUS",
   );
   ok(

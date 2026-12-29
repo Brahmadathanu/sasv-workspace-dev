@@ -1965,16 +1965,6 @@ body.sasv-eaushadhi-review .readiness-chip > span {
   min-width: 0;
 }
 
-body.sasv-eaushadhi-review .worker-foundation-card {
-  margin-top: var(--sasv-space-3);
-}
-
-body.sasv-eaushadhi-review .worker-foundation-card h3 {
-  margin: 0 0 var(--sasv-space-2);
-  font-size: var(--sasv-text-sm);
-  font-weight: var(--sasv-fw-semibold);
-}
-
 body.sasv-eaushadhi-review .empty-state {
   padding: 28px 12px;
   text-align: center;
@@ -6449,3 +6439,45 @@ body.sasv-eaushadhi-review .eap-table--activity .eap-col-when { width: 190px; wh
   body.sasv-eaushadhi-review .eap-table--activity.eap-table--products tbody tr.eap-row > td[data-label="By"]::before { display: none; }
   body.sasv-eaushadhi-review .eap-table--activity.eap-table--products tbody tr.eap-row > td[data-label="By"]:nth-child(4)::before { content: none; }
 }
+
+/* ---- Portal entry cards (desktop app; locked in the web app) ---- */
+body.sasv-eaushadhi-review .ea-approval > #finalApprovalSection,
+body.sasv-eaushadhi-review .ea-approval > .ea-pcards-title,
+body.sasv-eaushadhi-review .ea-approval > .ea-pcards { grid-column: 1 / -1; }
+body.sasv-eaushadhi-review .ea-pcards-title { margin: 4px 0 0; font-size: var(--sasv-text-md); font-weight: var(--sasv-fw-medium); color: var(--sasv-text); }
+body.sasv-eaushadhi-review .ea-pcards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: stretch; }
+body.sasv-eaushadhi-review .ea-pcard { display: flex; flex-direction: column; min-width: 0; margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--sasv-border); border-radius: var(--sasv-radius-lg); background: var(--sasv-surface); box-shadow: var(--sasv-shadow-sm); }
+body.sasv-eaushadhi-review .ea-pcard-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; min-height: 34px; padding: 6px 12px; border-bottom: 1px solid var(--sasv-border); background: var(--sasv-surface-soft); }
+body.sasv-eaushadhi-review .ea-pcard-title { margin: 0; font-size: var(--sasv-text-md); font-weight: var(--sasv-fw-medium); color: var(--sasv-text); }
+body.sasv-eaushadhi-review .ea-pcard-pill { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border-radius: var(--sasv-radius-pill); border: 1px solid var(--sasv-border); color: var(--sasv-text-muted); font-size: var(--sasv-text-xs); white-space: nowrap; }
+body.sasv-eaushadhi-review .ea-pcard-pill[data-tone="next"] { border-color: var(--sasv-info-border); background: var(--sasv-info-bg); color: var(--sasv-info); }
+body.sasv-eaushadhi-review .ea-pcard-pill[data-tone="done"] { border-color: var(--sasv-success-border); background: var(--sasv-success-bg); color: var(--sasv-success); }
+body.sasv-eaushadhi-review .ea-pcard-body { display: flex; flex: 1; flex-direction: column; gap: 4px; padding: 2px 12px 8px; }
+body.sasv-eaushadhi-review .ea-pcard-rows { margin: 0; padding: 0; list-style: none; }
+body.sasv-eaushadhi-review .ea-pcard-text { margin: 0; color: var(--sasv-text-muted); font-size: var(--sasv-text-sm); }
+body.sasv-eaushadhi-review .ea-pcard-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 4px; }
+body.sasv-eaushadhi-review .ea-pcard-btn { display: inline-flex; align-items: center; gap: 6px; }
+body.sasv-eaushadhi-review .ea-pcard-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+/* a fill of their own, so the portal cards stand apart from the preparation cards above them */
+body.sasv-eaushadhi-review section.ea-pcard.eap-group,
+body.sasv-eaushadhi-review #tab-overview section.ea-pcard.eap-group { background: var(--sasv-info-bg); border-color: var(--sasv-info-border); }
+body.sasv-eaushadhi-review section.ea-pcard > .ea-pcard-head,
+body.sasv-eaushadhi-review #tab-overview section.ea-pcard > .ea-pcard-head { background: transparent; border-bottom-color: var(--sasv-info-border); }
+body.sasv-eaushadhi-review .ea-pcard-head .ea-pcard-pill { margin-left: auto; }
+body.sasv-eaushadhi-review .ea-pcard .eap-box--ok rect { fill: var(--sasv-surface); }
+/* on the Composition tab the card is one slim strip above the table */
+body.sasv-eaushadhi-review .composition-portal-execution { flex: none; }
+body.sasv-eaushadhi-review .composition-portal-execution .ea-pcard-body { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 18px; padding: 2px 12px; }
+body.sasv-eaushadhi-review .composition-portal-execution .ea-pcard-rows { display: flex; flex-wrap: wrap; gap: 0 22px; }
+body.sasv-eaushadhi-review .composition-portal-execution .ea-pcard-rows .eap-chk { border: 0; }
+body.sasv-eaushadhi-review .composition-portal-execution .ea-pcard-actions { margin: 0 0 0 auto; padding: 0; }
+body.sasv-eaushadhi-review .ea-btn.ea-pcard-btn.ea-btn--primary:disabled { border-color: var(--sasv-border); background: var(--sasv-surface-soft); color: var(--sasv-text-muted); }
+body.sasv-eaushadhi-review .ea-pcard[data-state="locked"] .ea-pcard-title,
+body.sasv-eaushadhi-review .ea-pcard[data-state="locked"] .ea-pcard-body { opacity: 0.65; }
+body.sasv-eaushadhi-review #tab-qc .qcp-card { margin-top: 10px; }
+@media (max-width: 900px) { body.sasv-eaushadhi-review .ea-pcards { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) {
+  body.sasv-eaushadhi-review .ea-pcard-btn { justify-content: center; min-width: 36px; }
+  body.sasv-eaushadhi-review .ea-pcard-btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
+body.sasv-eaushadhi-review .ea-pcard-todo { margin: 2px 0 0; padding-left: 18px; }

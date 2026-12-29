@@ -137,6 +137,18 @@ assert(
   "associated label Enter CAPTCHA is captcha_entry",
 );
 
+// the portal's "Extend Session" box: ignored while closed, a sign-in screen once it opens
+for (const [display, expected] of [["none", 0], ["block", 1]]) {
+  const field = { tagName: "INPUT", type: "password", id: "exPass", closest: (s) => (s === "#extendModal" ? {} : null), getAttribute: () => null };
+  const saved = [global.document, global.location, global.getComputedStyle];
+  global.document = { querySelector: () => null, querySelectorAll: (s) => (s === "input, textarea" ? [field] : []) };
+  global.location = { href: "https://www.e-aushadhi.gov.in/admin/custom_dashboard1" };
+  global.getComputedStyle = () => ({ display });
+  const signals = collectAuthProbeSignals(spec);
+  [global.document, global.location, global.getComputedStyle] = saved;
+  assert(signals.credentialEntries.length === expected, `Extend Session box with display ${display} counts ${expected}`);
+}
+
 const trailingSlash = probeHtml(`<!DOCTYPE html><html><body>
   <form id="logoutForm" action="/logout/"></form>
 </body></html>`);

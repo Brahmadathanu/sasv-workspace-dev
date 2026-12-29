@@ -16,7 +16,7 @@ function css(file, seen = new Set()) {
   s = s.replace(/@import\s+(?:url\()?["']([^"']+)["']\)?[^;]*;/g, (_m, spec) => css(path.relative(path.join(root, "public/shared/css"), path.resolve(path.dirname(abs), spec)), seen));
   return s.replace(/url\(\s*["']?(?!data:|https?:|#)([^"')]+)["']?\s*\)/g, (m, u) => { const f = path.resolve(path.dirname(abs), u.split(/[?#]/)[0]); return fs.existsSync(f) ? `url("data:${MIME[path.extname(f)] || "application/octet-stream"};base64,${fs.readFileSync(f).toString("base64")}")` : m; });
 }
-const MODULES = [["eaushadhi-documents", js("eaushadhi-documents.js")], ["eaushadhi-qc-register", js("eaushadhi-qc-register.js")], ["eaushadhi-qc-register-ui", js("eaushadhi-qc-register-ui.js")], ["eaushadhi-documents-ui", js("eaushadhi-documents-ui.js")],
+const MODULES = [["eaushadhi-documents", js("eaushadhi-documents.js")], ["eaushadhi-qc-register", js("eaushadhi-qc-register.js")], ["eaushadhi-portal-cards", js("eaushadhi-portal-cards.js")], ["eaushadhi-qc-register-ui", js("eaushadhi-qc-register-ui.js")], ["eaushadhi-documents-ui", js("eaushadhi-documents-ui.js")],
   ["qc-register-fake-server", path.join(root, "scripts/fixtures/qc-register-fake-server.mjs")], ["qc-register-preview-page", path.join(root, "scripts/fixtures/qc-register-preview-page.js")]];
 const key = (spec) => path.basename(spec).replace(/\.(m?js)$/, "");
 function wrap([name, file]) {

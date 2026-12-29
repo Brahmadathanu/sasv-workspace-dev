@@ -3716,7 +3716,7 @@ assert(controlSrc.includes("resumeWorkerProductDetails"), "Review UI imports res
     "Start flow does not use window.confirm",
   );
 }
-assert(controlSrc.includes("will NOT add Composition"), "warning mentions no Composition");
+assert(controlSrc.includes("Composition is entered separately"), "warning mentions no Composition");
 assert(!controlSrc.includes("submitProduct"), "UI does not reference submitProduct");
 assert(!/Enter Product/.test(controlSrc), "UI does not expose Enter Product");
 assert(
@@ -5404,8 +5404,8 @@ assert(concurrentSecond?.code === "SAVE_MUTEX_BUSY", "save mutex blocks concurre
   assert(controlSrcPhaseA.includes("Will NOT add Composition"), "UI confirm mentions no Composition");
   assert(controlSrcPhaseA.includes("Will NOT final-submit"), "UI confirm mentions no final-submit");
   assert(
-    controlSrcPhaseA.includes("Product ${FIRST_CONTROLLED_PRODUCT_ID}"),
-    "UI confirm mentions Product 262 via FIRST_CONTROLLED_PRODUCT_ID",
+    controlSrcPhaseA.includes("Product ${Number(state.selectedProductId)}"),
+    "UI confirm names the selected product",
   );
   assert(
     controlSrcPhaseA.includes("Will attach the checked approved product copy held in the system") && !controlSrcPhaseA.includes("PRODUCT_DETAILS_APPROVED_COPY_V01"),

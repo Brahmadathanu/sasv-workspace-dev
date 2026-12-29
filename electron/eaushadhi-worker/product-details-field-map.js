@@ -214,9 +214,7 @@ function rejectKuzhambuSubtype(content, target = PILOT_ENTRY_TARGET) {
     return {
       ok: false,
       code: "SUBTYPE_NOT_VERIFIED_PORTAL",
-      message: target.pinned
-        ? 'Karpooradi subtype must be portal option value "31" with label "-".'
-        : `Subtype must be portal option value "${target.subtype.value}" with label "${target.subtype.label}".`,
+      message: `Subtype must be portal option value "${target.subtype.value}" with label "${target.subtype.label}".`,
     };
   }
   return { ok: true };
