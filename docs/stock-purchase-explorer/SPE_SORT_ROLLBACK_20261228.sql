@@ -1,0 +1,265 @@
+-- Rollback for 20261228175553_spe_server_sort_and_name_mode. Revert the client first.
+-- Function bodies are byte-identical (md5 of prosrc) to the live definitions captured before the change.
+BEGIN;
+DROP FUNCTION public.inv_explorer_stock_snapshot_alias(text,text,text,text,text,text,integer,integer,text,text,text) RESTRICT;
+DROP FUNCTION public.fn_purchase_summary_alias(date,date,text,text,text,integer,integer,text,text,text) RESTRICT;
+DROP FUNCTION public.fn_rm_rms_stock_alias(date,text,text,text,text,text,text,integer,integer,text,text,text) RESTRICT;
+DROP FUNCTION public.inv_explorer_overview_alias(text,text,text,text,text,text,integer,integer,text,text,text) RESTRICT;
+DROP FUNCTION public.inv_explorer_consumption_alias(date,date,text,text,text,text,text,text,integer,integer,bigint,text,text,text) RESTRICT;
+DROP FUNCTION app_private.spe_alias_labels() RESTRICT;
+DROP FUNCTION app_private.spe_displayed_stock() RESTRICT;
+
+CREATE FUNCTION public.inv_explorer_overview_alias(p_source_kind text, p_search text, p_category_code text, p_subcategory_code text, p_group_code text, p_subgroup_code text, p_limit integer, p_offset integer)
+ RETURNS SETOF jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+ SET jit TO 'off'
+ SET enable_nestloop TO 'on'
+AS $function$
+begin
+  if auth.uid() is null then
+    raise exception 'Authenticated session required' using errcode='42501';
+  end if;
+  perform public.require_permission('module:stock-purchase-explorer',false);
+  return query
+  with base as (
+    select coalesce(ps.source_kind,ss.source_kind) source_kind,
+           coalesce(ps.inv_stock_item_id,ss.inv_stock_item_id) inv_stock_item_id,
+           coalesce(ps.code,ss.code) code,coalesce(ps.name,ss.name) name,
+           coalesce(ps.category_code,ss.category_code) category_code,
+           coalesce(ps.subcategory_code,ss.subcategory_code) subcategory_code,
+           coalesce(ps.group_code,ss.group_code) group_code,
+           coalesce(ps.subgroup_code,ss.subgroup_code) subgroup_code,
+           ss.qty_value current_stock_qty,ss.avg_rate_value current_stock_rate,
+           ps.total_purchased_qty,ps.avg_purchase_rate,ps.last_purchase_date
+    from public.v_purchases_summary_by_item ps
+    full join public.v_stock_current_by_item ss
+      on ps.inv_stock_item_id=ss.inv_stock_item_id and ps.source_kind=ss.source_kind
+  ), page as materialized (
+    select b.* from base b
+    where (coalesce(p_source_kind,'all')='all' or b.source_kind=p_source_kind)
+      and (coalesce(p_category_code,'all')='all' or b.category_code=p_category_code)
+      and (coalesce(p_subcategory_code,'all')='all' or b.subcategory_code=p_subcategory_code)
+      and (coalesce(p_group_code,'all')='all' or b.group_code=p_group_code)
+      and (coalesce(p_subgroup_code,'all')='all' or b.subgroup_code=p_subgroup_code)
+      and (btrim(coalesce(p_search,''))='' or strpos(lower(coalesce(b.name,'')),lower(btrim(coalesce(p_search,''))))>0 or strpos(lower(coalesce(b.code,'')),lower(btrim(coalesce(p_search,''))))>0 or b.inv_stock_item_id=any(array(select jsonb_array_elements_text((select public.inv_search_stock_items('stock-purchase-explorer',p_search))->'stock_item_ids')::bigint)))
+    order by b.name,b.inv_stock_item_id,b.source_kind
+    limit greatest(1,least(coalesce(p_limit,30),100)) offset greatest(0,coalesce(p_offset,0))
+  ), usage as materialized (
+    select p.inv_stock_item_id,c.total_consumed_qty,c.months_with_usage
+    from (select distinct inv_stock_item_id from page) p
+    left join lateral (
+      select sum(coalesce(h.total_consumed_qty,0)) total_consumed_qty,
+             count(distinct h.month_start_date) months_with_usage
+      from public.v_item_consumption_monthly_by_item h
+      where h.inv_stock_item_id=p.inv_stock_item_id
+      group by h.inv_stock_item_id
+    ) c on true
+  )
+  select to_jsonb(p)||jsonb_build_object('total_consumed_qty',c.total_consumed_qty,
+      'months_with_usage',c.months_with_usage,'uom',u.code)
+  from page p
+  left join usage c on c.inv_stock_item_id=p.inv_stock_item_id
+  left join public.inv_stock_item i on i.id=p.inv_stock_item_id
+  left join public.inv_uom u on u.id=i.default_uom_id
+  order by p.name,p.inv_stock_item_id,p.source_kind;
+end;
+$function$;
+CREATE FUNCTION public.inv_explorer_stock_snapshot_alias(p_source_kind text,p_search text,p_category_code text,p_subcategory_code text,p_group_code text,p_subgroup_code text,p_limit integer,p_offset integer) returns setof public.v_stock_current_by_item
+language plpgsql stable security invoker set search_path to pg_catalog,public as $$
+begin
+perform public.require_permission('module:stock-purchase-explorer',false);
+return query select b.* from public.v_stock_current_by_item b
+where (coalesce(p_source_kind,'all')='all' or b.source_kind=p_source_kind)
+and (coalesce(p_category_code,'all')='all' or b.category_code=p_category_code)
+and (coalesce(p_subcategory_code,'all')='all' or b.subcategory_code=p_subcategory_code)
+and (coalesce(p_group_code,'all')='all' or b.group_code=p_group_code)
+and (coalesce(p_subgroup_code,'all')='all' or b.subgroup_code=p_subgroup_code)
+and (btrim(coalesce(p_search,''))='' or strpos(lower(coalesce(b.name,'')),lower(btrim(coalesce(p_search,''))))>0 or strpos(lower(coalesce(b.code,'')),lower(btrim(coalesce(p_search,''))))>0 or b.inv_stock_item_id=any(array(select jsonb_array_elements_text((select public.inv_search_stock_items('stock-purchase-explorer',p_search))->'stock_item_ids')::bigint)))
+order by b.name,b.inv_stock_item_id,b.source_kind
+limit greatest(1,least(coalesce(p_limit,30),100)) offset greatest(0,coalesce(p_offset,0));
+end $$;
+CREATE FUNCTION public.inv_explorer_consumption_alias(p_from_date date, p_to_date date, p_source_kind text, p_search text, p_category_code text, p_subcategory_code text, p_group_code text, p_subgroup_code text, p_limit integer, p_offset integer, p_item bigint DEFAULT NULL::bigint)
+ RETURNS SETOF jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+ SET jit TO 'off'
+ SET enable_nestloop TO 'on'
+ SET statement_timeout TO '45s'
+AS $function$
+begin
+  if auth.uid() is null then
+    raise exception 'Authenticated session required' using errcode='42501';
+  end if;
+  perform public.require_permission('module:stock-purchase-explorer',false);
+  return query
+  with bounds as (
+    select date_trunc('month',coalesce(p_from_date,current_month-interval '12 months'))::date first_month,
+           date_trunc('month',coalesce(p_to_date,current_month-interval '1 day'))::date last_month,
+           (p_from_date is not null and extract(day from p_from_date)<>1)
+             or (p_to_date is not null and p_to_date<>(date_trunc('month',p_to_date)+interval '1 month - 1 day')::date) partial,
+           current_month
+    from (select date_trunc('month',now() at time zone 'Asia/Kolkata')::date current_month) f
+  ), matching as materialized (
+    select i.*,u.code uom,
+           case i.category_code when 'RM' then 'rm' when 'PM' then 'plm'
+             else case when i.group_code='fuel' then 'fuel' else 'consumable' end end source_kind,
+           count(*) over () total_count
+    from public.v_inv_stock_item_with_class i
+    left join public.inv_uom u on u.id=i.default_uom_id
+    where i.active and i.category_code in ('RM','PM','IND')
+      and (p_item is null or i.stock_item_id=p_item)
+      and (coalesce(p_category_code,'all')='all' or p_category_code=i.category_code)
+      and (coalesce(p_subcategory_code,'all')='all' or p_subcategory_code=i.subcategory_code)
+      and (coalesce(p_group_code,'all')='all' or p_group_code=i.group_code)
+      and (coalesce(p_subgroup_code,'all')='all' or p_subgroup_code=i.subgroup_code)
+      and (coalesce(p_source_kind,'all')='all' or p_source_kind=
+          case i.category_code when 'RM' then 'rm' when 'PM' then 'plm'
+            else case when i.group_code='fuel' then 'fuel' else 'consumable' end end)
+      and (btrim(coalesce(p_search,''))='' or strpos(lower(coalesce(i.name,'')),lower(btrim(coalesce(p_search,''))))>0 or strpos(lower(coalesce(i.code,'')),lower(btrim(coalesce(p_search,''))))>0 or i.stock_item_id=any(array(select jsonb_array_elements_text((select public.inv_search_stock_items('stock-purchase-explorer',p_search))->'stock_item_ids')::bigint)))
+    order by i.name,i.stock_item_id
+    limit greatest(1,least(coalesce(p_limit,30),100)) offset greatest(0,coalesce(p_offset,0))
+  ), history as materialized (
+    select m.inv_stock_item_id,m.month_start,
+           case when m.month_valid then m.consumed_qty end qty,m.month_status,
+           m.month_valid
+    from app_private.inv_consumption_month_preview m
+    join matching i on i.stock_item_id=m.inv_stock_item_id
+    cross join bounds b
+    where m.month_start between b.first_month and b.last_month
+  ), summaries as (
+    select h.inv_stock_item_id,min(h.month_start) first_month,max(h.month_start) last_month,
+           sum(h.qty) qty,count(*) filter(where h.qty>0) months_with_usage,
+           count(*) months,bool_and(h.month_valid) valid,
+           min(h.month_status) filter(where not h.month_valid) held_status
+    from history h group by h.inv_stock_item_id
+  ), audited as (
+    select i.*,s.first_month,s.last_month,s.months_with_usage,s.qty,
+      case when b.partial then 'PARTIAL_MONTH_RANGE'
+           when b.last_month>=b.current_month then 'INCOMPLETE_MONTH'
+           when s.months is null or s.first_month<>b.first_month or s.last_month<>b.last_month
+                or s.months<>1+12*extract(year from age(b.last_month,b.first_month))+extract(month from age(b.last_month,b.first_month))
+             then 'INCOMPLETE_HISTORICAL_WINDOW'
+           when not s.valid then s.held_status
+           when s.qty=0 then 'VERIFIED_ZERO' else 'VALID' end consumption_status
+    from matching i left join summaries s on s.inv_stock_item_id=i.stock_item_id cross join bounds b
+  )
+  select out.obj from (
+    select i.name sort_name,i.stock_item_id item,null::date sort_month,
+      jsonb_build_object('inv_stock_item_id',i.stock_item_id,'code',i.code,'name',i.name,'uom',i.uom,
+        'category_code',i.category_code,'subcategory_code',i.subcategory_code,'group_code',i.group_code,
+        'subgroup_code',i.subgroup_code,'source_kind',i.source_kind,
+        'total_count',i.total_count,'consumption_status',i.consumption_status,
+        'total_consumed_qty',v.qty,
+        'rm_pm_issue_qty',case when i.category_code in ('RM','PM') then v.qty when v.qty is not null then 0 end,
+        'consumable_out_qty',case when i.category_code='IND' then v.qty when v.qty is not null then 0 end,
+        'months_with_usage',case when v.qty is not null then i.months_with_usage end,
+        'first_month',i.first_month,'last_month',i.last_month) obj
+    from audited i
+    cross join lateral (select case when i.consumption_status in ('VALID','VERIFIED_ZERO') then i.qty end qty) v
+    where p_item is null
+    union all
+    select i.name,i.stock_item_id,h.month_start,
+      jsonb_build_object('month_start_date',h.month_start,'month_label',to_char(h.month_start,'YYYY-MM'),
+        'month_status',case when b.partial then 'PARTIAL_MONTH_RANGE' else h.month_status end,
+        'total_consumed_qty',v.qty,
+        'rm_pm_issue_qty',case when i.category_code in ('RM','PM') then v.qty when v.qty is not null then 0 end,
+        'consumable_out_qty',case when i.category_code='IND' then v.qty when v.qty is not null then 0 end)
+    from matching i join history h on h.inv_stock_item_id=i.stock_item_id cross join bounds b
+    cross join lateral (select case when not b.partial then h.qty end qty) v
+    where p_item is not null
+  ) out order by out.sort_name,out.item,out.sort_month;
+end;
+$function$;
+CREATE FUNCTION public.fn_purchase_summary_alias(p_from_date date DEFAULT NULL::date, p_to_date date DEFAULT NULL::date, p_source_kind text DEFAULT NULL::text, p_search text DEFAULT NULL::text, p_category_code text DEFAULT NULL::text, p_limit integer DEFAULT 100, p_offset integer DEFAULT 0)
+ RETURNS SETOF v_purchases_summary_by_item
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO 'pg_catalog', 'public', 'public', 'pg_temp'
+AS $function$
+#variable_conflict use_column
+begin
+  perform public.require_permission('module:stock-purchase-explorer',false);
+  return query
+  select *
+  from public.v_purchases_summary_by_item v
+  where (p_from_date is null or v.last_purchase_date >= p_from_date)
+    and (p_to_date   is null or v.last_purchase_date <= p_to_date)
+    and (p_source_kind is null or p_source_kind = 'all' or v.source_kind = p_source_kind)
+    and (btrim(coalesce(p_search,''))='' or strpos(lower(coalesce(v.name,'')),lower(btrim(coalesce(p_search,''))))>0 or strpos(lower(coalesce(v.code,'')),lower(btrim(coalesce(p_search,''))))>0 or v.inv_stock_item_id=any(array(select jsonb_array_elements_text((select public.inv_search_stock_items('stock-purchase-explorer',p_search))->'stock_item_ids')::bigint)))
+    and (p_category_code is null or p_category_code = 'all' or v.category_code = p_category_code)
+  order by v.name
+  limit p_limit offset p_offset;
+end;
+$function$;
+CREATE FUNCTION public.fn_rm_rms_stock_alias(p_as_of_date date DEFAULT NULL::date, p_search text DEFAULT NULL::text, p_category_code text DEFAULT NULL::text, p_subcategory_code text DEFAULT NULL::text, p_group_code text DEFAULT NULL::text, p_subgroup_code text DEFAULT NULL::text, p_mapping_status text DEFAULT NULL::text, p_limit integer DEFAULT 30, p_offset integer DEFAULT 0)
+ RETURNS TABLE(as_of_date date, source_kind text, stock_stage text, godown_name text, tally_item_name text, inv_stock_item_id bigint, code text, name text, mapping_status text, category_code text, category_label text, subcategory_code text, subcategory_label text, group_code text, group_label text, subgroup_code text, subgroup_label text, qty_value numeric, rate_value numeric, stock_value numeric, source_key text, inserted_at timestamp with time zone)
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO 'pg_catalog', 'public', 'public', 'pg_temp'
+AS $function$
+#variable_conflict use_column
+begin
+  perform public.require_permission('module:stock-purchase-explorer',false);
+  return query
+  with base as (
+    select *
+    from public.v_rm_rms_stock_snapshot_enriched e
+    where e.as_of_date = coalesce(
+      p_as_of_date,
+      (select max(as_of_date) from public.tally_rm_rms_stock_snapshot)
+    )
+  )
+  select
+    b.as_of_date,
+    b.source_kind,
+    b.stock_stage,
+    b.godown_name,
+    b.tally_item_name,
+    b.inv_stock_item_id,
+    b.code,
+    b.name,
+    b.mapping_status,
+    b.category_code,
+    b.category_label,
+    b.subcategory_code,
+    b.subcategory_label,
+    b.group_code,
+    b.group_label,
+    b.subgroup_code,
+    b.subgroup_label,
+    b.qty_value,
+    b.rate_value,
+    b.stock_value,
+    b.source_key,
+    b.inserted_at
+  from base b
+  where
+    b.qty_value IS DISTINCT FROM 0::numeric and (btrim(coalesce(p_search,''))='' or strpos(lower(coalesce(b.tally_item_name,'')),lower(btrim(coalesce(p_search,''))))>0 or strpos(lower(coalesce(b.code,'')),lower(btrim(coalesce(p_search,''))))>0 or strpos(lower(coalesce(b.name,'')),lower(btrim(coalesce(p_search,''))))>0 or b.inv_stock_item_id=any(array(select jsonb_array_elements_text((select public.inv_search_stock_items('stock-purchase-explorer',p_search))->'stock_item_ids')::bigint)))
+    and (p_category_code is null or p_category_code = 'all' or b.category_code = p_category_code)
+    and (p_subcategory_code is null or p_subcategory_code = 'all' or b.subcategory_code = p_subcategory_code)
+    and (p_group_code is null or p_group_code = 'all' or b.group_code = p_group_code)
+    and (p_subgroup_code is null or p_subgroup_code = 'all' or b.subgroup_code = p_subgroup_code)
+    and (p_mapping_status is null or p_mapping_status = 'all' or b.mapping_status = p_mapping_status)
+  order by
+    case when b.mapping_status = 'mapped' then 0 else 1 end,
+    coalesce(b.name, b.tally_item_name), b.inv_stock_item_id, b.godown_name, b.source_key
+  limit greatest(coalesce(p_limit, 30), 1)
+  offset greatest(coalesce(p_offset, 0), 0);
+end;
+$function$;
+
+REVOKE ALL ON FUNCTION public.inv_explorer_stock_snapshot_alias(text,text,text,text,text,text,integer,integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.inv_explorer_stock_snapshot_alias(text,text,text,text,text,text,integer,integer) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_purchase_summary_alias(date,date,text,text,text,integer,integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_purchase_summary_alias(date,date,text,text,text,integer,integer) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_rm_rms_stock_alias(date,text,text,text,text,text,text,integer,integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_rm_rms_stock_alias(date,text,text,text,text,text,text,integer,integer) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.inv_explorer_overview_alias(text,text,text,text,text,text,integer,integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.inv_explorer_overview_alias(text,text,text,text,text,text,integer,integer) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.inv_explorer_consumption_alias(date,date,text,text,text,text,text,text,integer,integer,bigint) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.inv_explorer_consumption_alias(date,date,text,text,text,text,text,text,integer,integer,bigint) TO authenticated, service_role;
+NOTIFY pgrst, 'reload schema';
+COMMIT;

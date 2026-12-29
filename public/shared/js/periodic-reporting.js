@@ -5,18 +5,18 @@
 // (context and section reads) and no exports. Closing the lens, changing report or period, an access change or sign-out discards the document.
 import { supabase } from "./supabaseClient.js";
 import { normalizeCapabilities, capabilitiesFromResponse, capabilitySignature } from "./ei-capabilities.js?ei-r8=2";
-import * as C from "./periodic-reporting-contract.js?v=20261226-pr36";
-import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261226-pr36";
-import { detailHtml, unassessedHtml } from "./periodic-reporting-detail.js?v=20261226-pr36";
-import { materialsView } from "./periodic-reporting-management.js?v=20261226-pr36";
-import { independentEvidence, requirementExceptions, EXCEPTION_CATEGORY } from "./periodic-reporting-evidence.js?v=20261226-pr36";
-import { DIAGNOSTICS_SECTION, diagnosticsModel, diagnosticsDialogHtml } from "./periodic-reporting-diagnostics.js?v=20261226-pr36";
-import { readinessOf, requestOutcome } from "./periodic-reporting-readiness.js?v=20261226-pr36";
-import { screenHtml, infographicCard, sourceNotesHtml } from "./periodic-reporting-view.js?v=20261226-pr36";
-import { buildAnnexures, annexSectionHtml, annexTableHtml, annexRowsHtml, annexGroup, annexIndexHtml } from "./periodic-reporting-annex.js?v=20261226-pr36";
-import * as ST from "./periodic-reporting-statement.js?v=20261226-pr36";
-import { esc } from "./periodic-reporting-charts.js?v=20261226-pr36";
-import * as X from "./periodic-reporting-export.js?v=20261226-pr36";
+import * as C from "./periodic-reporting-contract.js?v=20261229-pr38";
+import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261229-pr38";
+import { detailHtml, unassessedHtml } from "./periodic-reporting-detail.js?v=20261229-pr38";
+import { materialsView } from "./periodic-reporting-management.js?v=20261229-pr38";
+import { independentEvidence, requirementExceptions, EXCEPTION_CATEGORY } from "./periodic-reporting-evidence.js?v=20261229-pr38";
+import { DIAGNOSTICS_SECTION, diagnosticsModel, diagnosticsDialogHtml } from "./periodic-reporting-diagnostics.js?v=20261229-pr38";
+import { readinessOf, requestOutcome } from "./periodic-reporting-readiness.js?v=20261229-pr38";
+import { screenHtml, infographicCard, sourceNotesHtml } from "./periodic-reporting-view.js?v=20261229-pr38";
+import { buildAnnexures, annexTableHtml, annexRowsHtml, annexGroup } from "./periodic-reporting-annex.js?v=20261229-pr38";
+import * as ST from "./periodic-reporting-statement.js?v=20261229-pr38";
+import { esc } from "./periodic-reporting-charts.js?v=20261229-pr38";
+import * as X from "./periodic-reporting-export.js?v=20261229-pr38";
 
 
 let host = null, root = null, maskEl = null; // the Periodic Reporting lens, mounted into the EI details card by mountPeriodicLens()
@@ -25,30 +25,53 @@ const api = liveApi(supabase);
 
 const S = {
   nav: null, detail: null, annex: null, // detail: the card whose overlay is open
-  access: { status: "loading", caps: null }, userId: null, sig: "",
+  access: { status: "loading", caps: null }, userId: null, owner: null, sig: "", // owner: the account whose session read the held report
   kind: "daily", end: C.defaultEnd("daily"), view: "report", // report | annex
+  qty: "idle", qtyAbort: null, // the supplementary quantities read: idle | loading | ready | failed. Exports wait only while it is loading.
   doc: null, abort: null, // the complete on-demand document, in memory only
   ctx: null, ctxError: null, live: {}, loading: new Set(), liveErrors: {}, full: new Set(), // the restricted preview (section reads)
   gen: { state: "idle", done: 0, total: 0, at: null }, // idle | loading | ready | partial
-  busy: null, notice: null, epoch: 0, annexLimit: 200, inflight: false, diag: null, diagOpen: false, ready: { checking: false, reading: null, until: 0, supported: true, canRequest: true }, // diag: the on-screen list of records to complete (never part of a document)
+  busy: null, notice: null, epoch: 0, inflight: false, diag: null, diagOpen: false, ready: { checking: false, reading: null, until: 0, supported: true, canRequest: true }, // diag: the on-screen list of records to complete (never part of a document)
   stages: [...ST.DEFAULT_STAGES], docStages: null, refusal: null, // the manufacturing statement: selected stages (all three by default), the stages of the held document, and a refusal (55000 / 42501)
 };
 const LOCK = () => (S.gen.state === "loading" ? " disabled" : ""); // period and stage controls rest while a report is being prepared
 const IDLE = () => ({ state: "idle", done: 0, total: 0, at: null });
+// A superseded quantities read is cancelled and its answer is never used.
+function stopQuantities(state = "idle") { const a = S.qtyAbort; S.qtyAbort = null; S.qty = state; try { a?.abort(); } catch { /* ignore */ } }
 function dropReport() {
   try { S.abort?.abort(); } catch { /* ignore */ }
-  S.abort = null; S.inflight = false; S.qtyLoading = false; S.doc = null; S.ctx = null; S.ctxError = null; S.live = {}; S.loading = new Set(); S.liveErrors = {}; S.full = new Set(); S.gen = IDLE(); S.detail = null; S.diag = null; setDiagOpen(false, false); S.ready = { checking: false, reading: null, until: 0, supported: true, canRequest: true }; annexCache = { key: "", list: [] }; S.docStages = null; S.refusal = null; S.diag = null;
+  stopQuantities();
+  S.abort = null; S.inflight = false; S.doc = null; S.owner = null; S.ctx = null; S.ctxError = null; S.live = {}; S.loading = new Set(); S.liveErrors = {}; S.full = new Set(); S.gen = IDLE(); S.detail = null; S.diag = null; setDiagOpen(false, false); S.ready = { checking: false, reading: null, until: 0, supported: true, canRequest: true }; annexCache = { key: "", list: [] }; S.docStages = null; S.refusal = null; S.diag = null;
 }
 function clearSensitive(reason) { S.epoch++; dropReport(); closeDialog({ restore: false }); S.notice = reason ? { tone: "warn", text: reason } : null; }
 
 // ---- access ----------------------------------------------------------------------------------------------------------------------------
+const SWITCHED = "A different account is now signed in. The report held for the previous account was cleared.";
+// Everything held belongs to the account that read it: it is dropped before the new account's access is read.
+function accountChanged(id) { clearSensitive(SWITCHED); S.userId = id; readSig = ""; S.access = { status: "loading", caps: null }; if (S.busy) setBusy(null); render(); }
+function signedOut() { accessSeq++; clearSensitive(); S.userId = null; readSig = ""; S.access = { status: "nosession", caps: null }; if (S.busy) setBusy(null); if (host) render(); }
+/** The account of the current session: { id } when a valid session names one, { none: true } without a session, { failed: true } when that could not be established. */
+async function sessionAccount() {
+  let timer;
+  try {
+    const { data, error } = await Promise.race([supabase.auth.getSession(), new Promise((_, no) => { timer = setTimeout(() => no(new Error("timeout")), 10000); })]);
+    if (error || !data) return { failed: true };
+    if (!data.session) return { none: true };
+    const { access_token: token, expires_at: until, user } = data.session;
+    return !token || !user?.id || (until && until * 1000 <= Date.now()) ? { failed: true } : { id: user.id };
+  } catch { return { failed: true }; } finally { clearTimeout(timer); }
+}
+let accessSeq = 0; // only the latest access read counts; an earlier one may belong to the previous account
+/** The current access, or null when a later read has replaced this one. */
 async function readAccess() {
+  const seq = ++accessSeq;
   const { data: { session } = {} } = await supabase.auth.getSession();
+  if (seq !== accessSeq) return null;
   if (!session) return { status: "nosession" };
-  S.userId = session.user?.id || null;
+  const id = session.user?.id || null;
+  if (S.userId && id !== S.userId) accountChanged(id); else S.userId = id;
   const { data, error } = await supabase.rpc("ei_capabilities");
-  const r = capabilitiesFromResponse(data, error);
-  return r;
+  return seq === accessSeq ? capabilitiesFromResponse(data, error) : null;
 }
 const hasEntry = (caps) => !!caps?.entry?.view;
 
@@ -86,7 +109,8 @@ async function run() {
   if (S.gen.state === "loading" || S.inflight) return;
   const keep = holdsCurrent(); // a report already held for exactly this selection stays on screen until a new one replaces it
   S.epoch++; const epoch = S.epoch;
-  if (keep) { S.ctxError = null; S.refusal = null; } else dropReport();
+  // Regenerating while the quantities are still being read cancels that read. If the new report then fails, the held one stays exportable and says what it lacks.
+  if (keep) { S.ctxError = null; S.refusal = null; if (S.qty === "loading") quantitiesUnread(); } else dropReport();
   S.view = "report"; S.notice = null;
   const problem = C.periodProblem(S.kind, S.end);
   if (problem) { S.ctxError = { kind: "invalid", title: "Check the period", message: problem }; render(); return; }
@@ -128,8 +152,13 @@ async function generateDocument(epoch, stages, keep = false) {
   const ctl = new AbortController(); S.abort = ctl; S.inflight = true;
   S.gen = { ...IDLE(), state: "loading" };
   render();
+  // The report belongs to the account whose session asks for it, and that session must still be the same one when the answer arrives.
+  const asked = await sessionAccount();
+  if (epoch !== S.epoch) return;
+  if (asked.none) return signedOut();
+  if (asked.id && asked.id !== S.userId) return onAccount(asked.id);
   let r;
-  try { r = await api.document(kind, end, kind === "wip" ? { signal: ctl.signal, stages } : { signal: ctl.signal }); }
+  try { if (!asked.id) throw new ReportError({ kind: "session", title: "Sign-in not confirmed", message: "Your sign-in could not be confirmed.", retryRead: true }); r = await api.document(kind, end, kind === "wip" ? { signal: ctl.signal, stages } : { signal: ctl.signal }); }
   catch (e) {
     if (epoch !== S.epoch) return; // a stale answer (the selection changed since) never touches the current report or the in-flight marker
     S.inflight = false;
@@ -141,38 +170,51 @@ async function generateDocument(epoch, stages, keep = false) {
     return handleError(info, "ctx");
   }
   if (epoch !== S.epoch) return;
+  const now = await sessionAccount();
+  if (epoch !== S.epoch) return;
+  if (now.none) return signedOut();
+  if (now.id && now.id !== asked.id) return onAccount(now.id);
   S.inflight = false;
   S.abort = null;
   try { assertDocument(r.doc, kind, end); } catch (e) { if (keep && S.doc) return failedWithHeld(e instanceof ReportError ? e : new ReportError(C.classifyError(e), e)); S.gen = IDLE(); return handleError(e, "ctx"); }
-  S.doc = { ...r.doc, generated_at: r.doc.generated_at || new Date().toISOString() }; S.docStages = kind === "wip" ? stages : null;
+  S.doc = { ...r.doc, generated_at: r.doc.generated_at || new Date().toISOString() }; S.docStages = kind === "wip" ? stages : null; S.owner = asked.id;
   S.gen = { ...IDLE(), state: "ready", at: S.doc.generated_at };
+  S.diag = { state: "idle" };
+  // The quantities request leaves before the report is drawn: drawing a long report holds the browser, and the request would otherwise wait behind it.
+  const reading = loadQuantities(kind, end);
+  await new Promise((done) => setTimeout(done));
+  if (epoch !== S.epoch) return;
   render();
-  S.diag = { state: "idle" }; schedule();
-  loadQuantities(epoch, kind, end);
+  return reading;
 }
 // The requirement quantities (R3): one read after the report, from the procurement planner (never part of the document, which keeps its time budget). Exports wait for it so the screen, the PDF and
 // the infographic all carry the same authoritative values. A failed read is stated as unavailable; it is never presented as zero.
-async function loadQuantities(epoch, kind, end) {
+const setQuantities = (sec) => { S.doc = { ...S.doc, sections: { ...S.doc.sections, material_quantities: sec } }; };
+function quantitiesUnread() { stopQuantities("failed"); setQuantities({ section: "material_quantities", status: "UNAVAILABLE", data: null, client_error: true }); }
+async function loadQuantities(kind, end) {
+  stopQuantities();
   const ms = S.doc?.sections?.material_shortages;
-  if (kind === "wip" || !C.hasPayload(ms)) { S.qtyLoading = false; return; }
-  S.qtyLoading = true; render();
+  if (kind === "wip" || !C.hasPayload(ms)) return; // nothing to add: withheld or absent material evidence never holds the exports back
+  const ctl = new AbortController(), current = () => S.qtyAbort === ctl && !!S.doc;
+  S.qtyAbort = ctl; S.qty = "loading";
   let sec;
   try {
-    sec = (await api.materialQuantities(kind, end)).data;
+    sec = (await api.materialQuantities(kind, end, { signal: ctl.signal })).data;
     // The quantities must come from the same material assessment as the report they accompany; a refresh between the two reads is identified, never combined.
     const docRun = ms?.data?.independent_material_evidence?.freshness?.run_id, qRun = sec?.data?.readiness_run_id;
     if (docRun != null && qRun != null && String(docRun) !== String(qRun)) sec = { section: "material_quantities", status: "UNAVAILABLE", data: null, source_changed: true, client_error: false };
   }
   catch (e) {
-    if (epoch !== S.epoch) return;
+    if (!current()) return;
     const info = e instanceof ReportError ? e : new ReportError(C.classifyError(e), e);
-    if (info.clearState) { S.qtyLoading = false; return handleError(info); }
+    if (info.clearState) return handleError(info);
     sec = { section: "material_quantities", status: info.kind === "denied" ? "WITHHELD" : "UNAVAILABLE", data: null, client_error: info.kind !== "denied" };
   }
-  if (epoch !== S.epoch || !S.doc) return;
-  S.doc = { ...S.doc, sections: { ...S.doc.sections, material_quantities: sec } };
-  S.qtyLoading = false; render();
+  if (!current()) return;
+  setQuantities(sec); S.qtyAbort = null; S.qty = sec?.client_error ? "failed" : "ready";
+  render();
 }
+function retryQuantities() { if (S.qty !== "failed" || !S.doc || S.gen.state !== "ready") return; loadQuantities(S.kind, S.end); render(); }
 // One read of the server's list of records to complete, only when the reader asks for it (the report itself stays a single document read). Not part of the document; a failure never affects the report.
 async function loadDiagnostics(epoch) {
   const kind = S.kind, end = S.end;
@@ -328,7 +370,7 @@ const genBar = () => {
 };
 function handleError(e, where) {
   const info = e instanceof ReportError ? e : new ReportError(C.classifyError(e), e);
-  if (info.clearState) { clearSensitive(info.kind === "denied" ? "Access was refused by the server. Locally held report data was cleared." : null); readAccess().then((r) => { S.access = r; render(); }); }
+  if (info.clearState) { clearSensitive(info.kind === "denied" ? "Access was refused by the server. Locally held report data was cleared." : null); readAccess().then((r) => { if (r) { S.access = r; render(); } }); }
   if (where === "ctx") S.ctxError = { kind: info.kind, title: info.title, message: info.message, retry: info.retryRead };
   render();
 }
@@ -338,7 +380,7 @@ function schedule() { if (raf) return; raf = requestAnimationFrame(() => { raf =
 // ---- errors / dialogs -----------------------------------------------------------------------------------------------------------------------
 function showError(e) {
   const info = e instanceof ReportError ? e : new ReportError(C.classifyError(e), e);
-  if (info.clearState) { clearSensitive(null); readAccess().then((r) => { S.access = r; render(); }); }
+  if (info.clearState) { clearSensitive(null); readAccess().then((r) => { if (r) { S.access = r; render(); } }); }
   openDialog(`<h2>${esc(info.title)}</h2><p>${esc(info.message)}</p>${info.code ? `<p class="pr-fine">Code ${esc(info.code)}</p>` : ""}<div class="pr-dlg-actions"><button class="pr-btn pr-btn-ghost" data-act="dlg-close">Close</button></div>`, { role: "alertdialog" });
   render();
 }
@@ -382,12 +424,12 @@ function closeDialog({ restore = true } = {}) {
 
 // ---- exports ------------------------------------------------------------------------------------------------------------------------------
 // Two formats from the one in-memory document: a WhatsApp infographic and a complete A4 PDF. They need the export right and the complete document,
-// and read nothing further from the server. The manufacturing statement exports a PDF and a CSV of the same displayed table; it has no infographic.
+// and read no report data again; the account and its access are confirmed first. The manufacturing statement exports a PDF and a CSV of the same displayed table; it has no infographic.
 const exportRight = (caps = S.access.caps) => caps?.specialized?.export?.view === true || caps?.specialized?.export?.edit === true;
 const stmtReady = () => ST.statementOf(S.doc, S.docStages).state === "OK";
 function exportWhy() {
   if (S.gen.state === "loading") return "Available when the report is ready";
-  if (S.qtyLoading) return "Available when the requirement quantities are ready";
+  if (S.qty === "loading") return "Available when indent coverage has been read";
   if (!S.doc) { const m = issuer().missing; return m.length ? `Needs ${m.join(", ")}` : S.gen.state === "ready" ? "Needs full reporting rights" : "Generate the report first"; }
   if (!exportRight()) return "Needs the Finance export right";
   if (S.kind === "wip" && !stmtReady()) return "The statement is not available";
@@ -399,6 +441,30 @@ function exportDoc() {
   if (why) { S.notice = { tone: "warn", text: why + "." }; render(); return null; }
   return S.doc;
 }
+const refuseExport = (text) => { S.notice = { tone: "warn", text }; render(); return false; };
+// An export needs a valid session of the account that read the held report. Anything else refuses: signed out, another account, or a session that could not be read.
+async function ownerPresent() {
+  const epoch = S.epoch, s = await sessionAccount();
+  if (epoch !== S.epoch || !host) return false;
+  if (s.none) { signedOut(); return false; }
+  if (s.failed) return refuseExport("Nothing was exported: your sign-in could not be confirmed. Try again, or sign in again.");
+  if (s.id !== S.userId) { onAccount(s.id); return false; }
+  if (!S.owner || s.id !== S.owner) { clearSensitive(SWITCHED); render(); return false; }
+  return true;
+}
+// Before an export starts, the account's current access is confirmed as well: a report read under other rights is cleared, not exported.
+async function mayExport() {
+  if (!(await ownerPresent())) return false;
+  const epoch = S.epoch;
+  let next = null; try { next = await readAccess(); } catch { /* not confirmed */ }
+  if (epoch !== S.epoch || !host) return false;
+  if (next?.status === "nosession") { signedOut(); return false; }
+  if (!next || next.status === "error" || next.status === "unavailable") return refuseExport("Nothing was exported: your access could not be confirmed. Try again.");
+  applyAccess(next);
+  return epoch === S.epoch && !exportWhy();
+}
+let checking = false; // one export check at a time
+async function cleared() { if (checking) return false; checking = true; try { return await mayExport(); } finally { checking = false; } }
 async function withExport(title, fn) {
   if (S.busy) return;
   exportTrigger = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
@@ -408,7 +474,8 @@ async function withExport(title, fn) {
 }
 // Share infographic: one portrait image. The share sheet needs a fresh tap on iPhone, so the finished image is shown with Share and Save buttons.
 async function shareInfographic() {
-  const d = exportDoc(); if (!d) return;
+  const d = exportDoc(); if (!d || !(await cleared())) return;
+  const epoch = S.epoch;
   const exportedAt = new Date();
   const card = infographicCard(d, { exportedAt });
   let fallback = null, shown = null;
@@ -418,6 +485,7 @@ async function shareInfographic() {
     try { const [im] = await X.cardImages([card], { onProgress: () => step("Drawing the infographic") }); shown = im; }
     catch (e) { if (e instanceof X.RasterUnavailable) { fallback = e.message; return; } throw e; }
   });
+  if (epoch !== S.epoch || !(await ownerPresent())) return; // signed out or switched account while the image was drawn
   if (shown) openInfographicDialog(shown, new File([shown.blob], `${X.fileStem(d)}-infographic.png`, { type: "image/png" }));
   else if (fallback) openCardViewer(card, fallback);
 }
@@ -430,11 +498,13 @@ function openCardViewer(card, why) {
 function openInfographicDialog(im, file) {
   const url = URL.createObjectURL(im.blob);
   const canShare = !!navigator.canShare?.({ files: [file] });
-  openDialog(`<h2>Infographic ready</h2><p>${esc(K().title)} · ${esc(C.periodLabel(S.kind, S.end))}. One portrait image (${im.width} × ${im.height} px) for WhatsApp.</p><div class="pr-imgstrip pr-imgone"><figure><img src="${url}" alt="${esc(K().title)} infographic for ${esc(C.periodLabel(S.kind, S.end))}"></figure></div><div class="pr-dlg-actions">${canShare ? `<button class="pr-btn pr-btn-primary" data-act2="share">Share…</button>` : ""}<a class="pr-btn${canShare ? "" : " pr-btn-primary"}" href="${url}" download="${esc(file.name)}">Save image</a><button class="pr-btn pr-btn-ghost" data-act="dlg-close">Close</button></div>`);
+  openDialog(`<h2>Infographic ready</h2><p>${esc(K().title)} · ${esc(C.periodLabel(S.kind, S.end))}. One portrait image (${im.width} × ${im.height} px) for WhatsApp.</p><div class="pr-imgstrip pr-imgone"><figure><img src="${url}" alt="${esc(K().title)} infographic for ${esc(C.periodLabel(S.kind, S.end))}"></figure></div><div class="pr-dlg-actions">${canShare ? `<button class="pr-btn pr-btn-primary" data-act2="share">Share…</button>` : ""}<button class="pr-btn${canShare ? "" : " pr-btn-primary"}" data-act2="save">Save image</button><button class="pr-btn pr-btn-ghost" data-act="dlg-close">Close</button></div>`);
   dlgEl.classList.add("pr-dlg-wide");
   const mine = dlgEl;
   mine.addEventListener("click", async (ev) => {
-    if (ev.target.closest("[data-act2]")?.dataset.act2 !== "share") return;
+    const act = ev.target.closest("[data-act2]")?.dataset.act2;
+    if (!act || !(await ownerPresent()) || dlgEl !== mine) return; // the finished image belongs to the same account as its report
+    if (act === "save") return X.download(file, file.name);
     const ok = await X.shareFiles([file], { title: `${K().title} · ${C.periodLabel(S.kind, S.end)}` });
     if (!ok) { S.notice = { tone: "warn", text: "This device could not open the share sheet. Use Save image." }; render(); }
   });
@@ -445,22 +515,24 @@ function openInfographicDialog(im, file) {
 async function downloadPdf() {
   const d = exportDoc(); if (!d) return;
   if (S.kind === "wip") return wipDownload();
-  const exportedAt = new Date();
+  if (!(await cleared())) return;
+  const exportedAt = new Date(), epoch = S.epoch;
   await withExport("Building the A4 PDF", async (step) => {
     const ann = buildAnnexures(d);
     const bytes = await X.managementPdf({ doc: d, annexures: ann, onStep: step, exportedAt });
+    if (epoch !== S.epoch || !(await ownerPresent())) return;
     X.download(bytes, `${X.fileStem(d)}.pdf`, "application/pdf");
     S.notice = { tone: "ok", text: "PDF created: the concise management report, with selected schedules." };
   });
   render();
 }
 async function wipDownload() {
-  const d = exportDoc(); if (!d) return;
+  const d = exportDoc(); if (!d || !(await cleared())) return;
   const exportedAt = new Date();
   try { X.download(ST.statementPdf(d, S.docStages, { exportedAt }), `${ST.fileStem(d, S.docStages)}.pdf`, "application/pdf"); S.notice = { tone: "ok", text: "PDF created: the manufacturing inventory statement." }; render(); } catch (e) { showError(e); }
 }
 async function wipCsv() {
-  const d = exportDoc(); if (!d) return;
+  const d = exportDoc(); if (!d || !(await cleared())) return;
   const exportedAt = new Date();
   try { X.download(ST.statementCsv(d, S.docStages, { exportedAt }), `${ST.fileStem(d, S.docStages)}.csv`, "text/csv;charset=utf-8"); S.notice = { tone: "ok", text: "CSV created: the same table, with the source figures unrounded." }; render(); } catch (e) { showError(e); }
 }
@@ -479,6 +551,13 @@ const SV = (p) => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" s
 const IC = { csv: SV('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M8 13h8M8 17h8"/>'), run: SV('<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/>'), share: SV('<path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/>'), pdf: SV('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 11v6"/><path d="m9.5 14.5 2.5 2.5 2.5-2.5"/>'), more: SV('<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>'), retry: SV('<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/>') };
 const ibtn = (cls, act, label, icon, extra = "") => `<button class="pr-btn ${cls} pr-ic" data-act="${act}" aria-label="${esc(label)}"${extra.includes("title=") ? "" : ` title="${esc(label)}"`}${extra}>${icon}<span class="pr-bl">${esc(label)}</span></button>`;
 function preparedNote() { const d = doc(); return d && S.kind !== "wip" && d.generated_at ? `<span class="pr-prep">Prepared ${esc(C.fmtInstant(d.generated_at))}</span>` : ""; }
+// The report on screen and the exports become ready separately; this line says which, beside the export buttons.
+function exportStatus() {
+  if (S.kind === "wip" || !S.doc || S.gen.state !== "ready" || !exportRight()) return "";
+  if (S.qty === "loading") return `<p class="pr-xstate" role="status" data-export="preparing"><span class="pr-gen-dot" aria-hidden="true"></span>Report ready. Reading indent coverage for the exports…</p>`;
+  if (S.qty === "failed") return `<p class="pr-xstate pr-xstate-warn" role="status" data-export="qualified">Indent coverage could not be read. You can export; the export says so. <button type="button" class="pr-linkbtn" data-act="qty-retry">Read again</button></p>`;
+  return "";
+}
 function toolbar() {
   const ok = canExportNow(), why = exportWhy();
   const dis = ok ? "" : ` disabled${why ? ` title="${esc(why)}"` : ""}`;
@@ -487,7 +566,7 @@ function toolbar() {
     <div class="pr-actions">
       ${S.kind === "wip" ? "" : ibtn("pr-btn-export", "share-image", "Share infographic", IC.share, dis)}
       ${ibtn("pr-btn-export", "pdf", "Download PDF", IC.pdf, dis)}${S.kind === "wip" ? ibtn("pr-btn-export", "csv", "Download CSV", IC.csv, dis) : ""}
-    </div></div>`;
+    </div></div>${exportStatus()}`;
 }
 function body() {
   const d = doc();
@@ -496,9 +575,8 @@ function body() {
   if (!d && S.gen.state === "idle" && !S.ctx) return idleHtml();
   if (!d) return loadingHtml();
   const ctx = { live: !S.doc, loading: S.loading, diag: S.kind === "wip" ? null : S.diag, ready: { ...S.ready, cooldown: readySecs() } };
-  const ann = buildAnnexuresCached(d);
-  const annexAll = `<div class="pr-annexes"><p class="pr-note">Complete detail behind the report, read from the source for this period. Every row is included in the PDF.</p>${annexIndexHtml(ann)}${ann.map((a) => annexSectionHtml(a, S.annexLimit)).join("")}</div>`;
-  return `${viewBar()}<div class="pr-scroll${S.view === "report" ? "" : " ps-fit"}">${genBar()}<div class="pr-reportview" ${S.view === "report" ? "" : "hidden"}>${screenHtml(d, ctx)}</div><div class="pr-annexview${S.view === "annex" ? "" : " pr-print-only"}">${S.view === "annex" ? annexScreen(ann) : S.gen.state === "ready" ? annexAll : ""}</div><div class="pr-notesview" ${S.view === "notes" ? "" : "hidden"}>${S.view === "notes" ? sourceNotesHtml(d) : ""}</div></div>`;
+  // The annexures are built when their view is opened (and by the PDF for itself): building them with every render held a phone for seconds and kept the exports waiting.
+  return `${viewBar()}<div class="pr-scroll${S.view === "report" ? "" : " ps-fit"}">${genBar()}<div class="pr-reportview" ${S.view === "report" ? "" : "hidden"}>${screenHtml(d, ctx)}</div><div class="pr-annexview${S.view === "annex" ? "" : " pr-print-only"}">${S.view === "annex" ? annexScreen(buildAnnexuresCached(d)) : ""}</div><div class="pr-notesview" ${S.view === "notes" ? "" : "hidden"}>${S.view === "notes" ? sourceNotesHtml(d) : ""}</div></div>`;
 }
 const LETTER = (i) => String.fromCharCode(65 + i);
 const AX_PAGE = 120; // rows drawn first and added per scroll
@@ -614,38 +692,45 @@ const onClick = async (ev) => {
   else if (a === "diag") { openDiag(); }
   else if (a === "ready-check") { checkReadiness(false); }
   else if (a === "ready-request") { checkReadiness(true); }
-  else if (a === "annex") { S.annex = el.dataset.id; S.annexLimit = 200; S.nav = null; render(); }
+  else if (a === "annex") { S.annex = el.dataset.id; S.nav = null; render(); }
   else if (a === "view") { S.view = el.dataset.v; S.detail = null; render(); }
   else if (a === "row") { openRow(el); }
   else if (a === "detail") { S.detail = el.dataset.d; showOverlay(); }
   else if (a === "ov-close") { if (ev.target === el || ev.target.closest("[data-ov-x]")) { if (S.diagOpen) { closeDiag(); return; } S.detail = null; showOverlay(); document.querySelector(`[data-act="detail"][data-d="${el.dataset.d || ""}"]`); } }
+  else if (a === "qty-retry") retryQuantities();
   else if (a === "regen") { if (S.gen.state === "loading") return; S.liveErrors = {}; generateReport(S.epoch); }
   else if (a === "share-image") shareInfographic();
   else if (a === "pdf") downloadPdf();
   else if (a === "csv") wipCsv();
-  const more = ev.target.closest("[data-annex-more]");
-  if (more) { S.annexLimit = Infinity; renderReportOnly(); }
 };
 // A new report or period starts from nothing: no read happens until Generate Report.
 function resetReport() { S.epoch++; dropReport(); S.view = "report"; S.notice = null; render(); }
 const onChange = (ev) => {
   if (S.busy) return;
   if (ev.target.name === "stage") { const picked = [...host.querySelectorAll('input[name="stage"]:checked')].map((x) => x.value); S.stages = ST.normalizeStages(picked) || picked; resetReport(); return; } // a changed selection never leaves a statement for other stages on screen
-  if (ev.target.id === "prDate" && ev.target.value) { const v = ev.target.value; S.end = C.snapEnd(S.kind, MONTHLY(S.kind) ? `${v}-01` : v); resetReport(); }
+  if (ev.target.id === "prDate" && ev.target.value) { const v = ev.target.value; S.end = C.snapEnd(S.kind, MONTHLY(S.kind) ? C.monthEnd(`${v}-01`) : v); /* the chosen month itself: its first day would snap to the month before */ resetReport(); }
 };
 
 // ---- lifecycle ----------------------------------------------------------------------------------------------------------------------------
 let readSig = ""; // signature of the last ei_capabilities read, compared only with later reads of the same source
 async function refreshAccess() {
-  const next = await readAccess();
-  if (next.status === "nosession") { clearSensitive(); return render(); }
+  const was = S.userId, next = await readAccess();
+  if (!next) return; // replaced by a later read
+  if (next.status === "nosession") { clearSensitive(); S.userId = null; S.access = next; return render(); }
+  if (was !== S.userId) { S.access = next; readSig = next.caps ? capabilitySignature(next.caps) : ""; return render(); } // another account: nothing granted earlier is kept, whatever the answer
   if (next.status === "error" || next.status === "unavailable") return; // keep what was granted; the server enforces every request
+  applyAccess(next);
+}
+// A change of rights clears what was read under the earlier ones.
+function applyAccess(next) {
   const sig = capabilitySignature(next.caps);
   const had = readSig;
   S.access = next; readSig = next.caps ? sig : readSig;
   if (next.status !== "ok" || !hasEntry(next.caps)) { clearSensitive("Your access changed. Locally held report data was cleared."); return render(); }
   if (had && sig !== had) { clearSensitive("Your access changed. Data from the previous access was cleared."); render(); }
 }
+// The session now belongs to someone else (this window or another tab): clear at once, then read the new account's access outside the auth callback.
+function onAccount(id) { if (id === S.userId) return; accountChanged(id); setTimeout(async () => { const next = await readAccess(); if (!next || !host) return; S.access = next; readSig = next.caps ? capabilitySignature(next.caps) : ""; render(); }); }
 let lastCheck = Date.now();
 const recheck = () => { if (S.busy || Date.now() - lastCheck < 30000) return; lastCheck = Date.now(); refreshAccess(); };
 const onVisible = () => { if (document.visibilityState === "visible") recheck(); };
@@ -672,14 +757,18 @@ export async function mountPeriodicLens(container) {
     const t = ev.target.closest?.("#prViews .sx-tab");
     if (t && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(ev.key)) { const all = [...host.querySelectorAll("#prViews .sx-tab")], i = all.indexOf(t); const n = all[ev.key === "Home" ? 0 : ev.key === "End" ? all.length - 1 : (i + (ev.key === "ArrowRight" ? 1 : -1) + all.length) % all.length]; ev.preventDefault(); S.view = n.dataset.v; S.detail = null; render(); document.getElementById("prView-" + S.view)?.focus(); return; } if (ev.key === "Tab") trapTab(ev); if (ev.key === "Escape" && S.diagOpen) { ev.preventDefault(); closeDiag(); } else if (ev.key === "Escape" && S.detail) { S.detail = null; showOverlay(); } });
   document.addEventListener("visibilitychange", onVisible); window.addEventListener("focus", recheck);
-  const sub = supabase.auth.onAuthStateChange?.((event) => { if (event === "SIGNED_OUT") { clearSensitive(); S.access = { status: "nosession", caps: null }; if (host) render(); } });
+  const sub = supabase.auth.onAuthStateChange?.((event, session) => {
+    if (event === "SIGNED_OUT") signedOut();
+    else if (session?.user?.id && (S.userId || S.access.status === "nosession")) onAccount(session.user.id);
+  });
   disposers.push(() => { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("focus", recheck); sub?.data?.subscription?.unsubscribe?.(); });
   const mine = host;
   S.kind = C.isKind(S.kind) ? S.kind : "daily"; S.end = C.periodProblem(S.kind, S.end) ? C.defaultEnd(S.kind) : S.end;
   S.view = "report"; S.gen = IDLE();
   render();
-  S.access = await readAccess();
-  if (host !== mine) return;
+  const first = await readAccess();
+  if (host !== mine || !first) return;
+  S.access = first;
   if (S.access.status === "ok" && hasEntry(S.access.caps)) readSig = capabilitySignature(S.access.caps);
   render();
 }

@@ -20,6 +20,15 @@ const filt=(a)=>{let r=ROWS; const q=(a.p_search||"").toLowerCase(); if(q) r=r.f
 const rmsQty=(x)=>{const i=x.inv_stock_item_id-1000; return i===5||i%7===3?0:i%13===4?null:i%17===5?-3.25:x.qty_value;};
 const rms=(a)=>filt(a).map(x=>({...x,qty_value:rmsQty(x)})).filter(x=>x.qty_value!==0);
 const page=(r,a)=>r.slice(a.p_offset||0,(a.p_offset||0)+(a.p_limit||30)).map(x=>({...x,total_count:r.length}));
+// Server-side ordering (synthetic mirror of the RPC contract): whole matched set, missing values last, then name and id.
+const certified=(x,f)=>{const o=opStock([x.inv_stock_item_id]).rows[0]; if(f==="mos") return o.mos_status==="AVAILABLE"&&["VERIFIED_BOOK_STOCK","VERIFIED_ZERO_STOCK"].includes(o.stock_status)?o.mos_months:null; return o.stock_status==="UNVERIFIED"?null:o.stock_qty;};
+const clsLabel=(x)=>[CAT.find(c=>c.code===x.category_code),SUB.find(c=>c.code===x.subcategory_code),GRP.find(c=>c.code===x.group_code),SGR.find(c=>c.code===x.subgroup_code)].filter(Boolean).map(c=>c.label).join(" > ");
+const SORT_FIELDS={name:(x,a)=>(a.p_name_mode==="alias"&&[...aliasText(x.inv_stock_item_id)].sort().join(" / "))||x.name, code:x=>x.code, classification:clsLabel,
+ stock:(x,a,f)=>certified(x,"stock")??x[f], mos:x=>certified(x,"mos"), rate:(x,a,f,r)=>x[r], purchased_qty:x=>x.total_purchased_qty, purchase_rate:x=>x.avg_purchase_rate,
+ consumed:x=>x.total_consumed_qty, usage_months:x=>x.months_with_usage, last_purchase:x=>x.last_purchase_date, transactions:x=>x.purchase_lines, rm_pm:x=>x.rm_pm_issue_qty, consumables:x=>x.consumable_out_qty, first_month:x=>x.first_month, last_month:x=>x.last_month, qty:x=>x.qty_value, value:x=>x.stock_value};
+const cmp=(p,q)=>p<q?-1:p>q?1:0;
+const sorted=(rows,a,qtyField,rateField)=>{ if(a.p_sort===undefined||(a.p_sort==="name"&&a.p_sort_dir==="asc"&&a.p_name_mode!=="alias")) return rows; /* the default order is the stub's own, standing for name order */ const get=SORT_FIELDS[a.p_sort]; const dir=a.p_sort_dir==="desc"?-1:1;
+ return rows.map(x=>({x,v:get(x,a,qtyField,rateField)??null})).sort((p,q)=>((p.v===null)-(q.v===null))||(p.v===null?0:dir*cmp(p.v,q.v))||cmp(p.x.name,q.x.name)||p.x.inv_stock_item_id-q.x.inv_stock_item_id).map(o=>o.x); };
 const RETIRED=["inv_explorer_overview_canonical_preview","inv_explorer_overview_legacy_alias","inv_explorer_consumption_canonical_preview","fn_consumption_summary_filtered","fn_consumption_summary_alias","fn_consumption_monthly_filtered","fn_purchase_summary_filtered","fn_rm_rms_stock_filtered","fn_rm_rms_stock_filtered_count","fn_stock_purchase_value_summary_canonical"];
 const valueSummary=(a)=>{const r=filt(a); const by={RM:0,PM:0,IND:0}; const cnt={RM:0,PM:0,IND:0}; r.forEach(x=>{by[x.category_code]+=x.stock_value; cnt[x.category_code]++;}); const un=!a.p_search&&(!a.p_category_code||a.p_category_code==="all")&&(!a.p_source_kind||a.p_source_kind==="all")?311.11:0; const lab={RM:"Raw Material",PM:"Packing Material",IND:"Indirect Materials & Utilities"}; const rows=["RM","PM","IND"].filter(k=>cnt[k]).map(k=>({row_type:"split",section_key:k,section_label:lab[k],source_kind:"all",stock_stage:"all",item_count:cnt[k],stock_value:Math.round(by[k]*100)/100})); if(un) rows.push({row_type:"split",section_key:"UNCLASSIFIED",section_label:"Unclassified",source_kind:"all",stock_stage:"all",item_count:3,stock_value:un}); const total=Math.round(rows.reduce((t,x)=>t+x.stock_value,0)*100)/100; rows.push({row_type:"total",section_key:"total_inventory",section_label:"Total",source_kind:"all",stock_stage:"all",item_count:rows.reduce((t,x)=>t+x.item_count,0),stock_value:total}); return rows;};
 const rpcs={
@@ -27,11 +36,11 @@ const rpcs={
  fn_purchase_details_filtered:()=>({data:Array.from({length:4},(_,i)=>({voucher_date:"2026-11-0"+(i+2),supplier_name:["Kerala Ayurvedic Herbs & Traders Private Limited","Supplier 2","Malabar Botanicals Wholesale Co.","Supplier 4"][i],godown_label:"Warehouse No."+(i%2+1),canonical_qty_value:100*(i+1),avg_rate_value:55.5+i,billed_amount_value:(100*(i+1))*(55.5+i)})),error:null}),
  inv_operational_stock:(a)=>({data:opStock(a.p_item_ids),error:null}),
  inv_tally_master_alias_lookup:(a)=>{ if((a.p_item_ids||[]).length>500) return {data:null,error:{message:"too many ids"}}; D.aliasBatches=(D.aliasBatches||[]).concat([a.p_item_ids]); return {data:(a.p_item_ids||[]).flatMap(id=>aliasText(id).map(t=>({stock_item_id:id,alias_text:t,source_type:"ALIAS_OR_PART_NO",tally_item_name:ROWS[id-1000]?.tally_item_name||""}))),error:null}; },
- inv_explorer_overview_alias:(a)=>({data:page(filt(a),a),error:null}),
- inv_explorer_stock_snapshot_alias:(a)=>({data:page(filt(a),a),error:null}),
- inv_explorer_consumption_alias:(a)=>a.p_item?{data:Array.from({length:3},(_,i)=>({month_label:"Nov 202"+(5+i),month_start_date:"202"+(5+i)+"-11-01",rm_pm_issue_qty:300+i,consumable_out_qty:10+i,total_consumed_qty:310+2*i,month_status:"AVAILABLE"})),error:null}:{data:page(filt(a),a),error:null},
- fn_purchase_summary_alias:(a)=>({data:page(filt(a),a),error:null}),
- fn_rm_rms_stock_alias:(a)=>({data:page(rms(a),a),error:null}),
+ inv_explorer_overview_alias:(a)=>({data:page(sorted(filt(a),a,"current_stock_qty","current_stock_rate"),a),error:null}),
+ inv_explorer_stock_snapshot_alias:(a)=>({data:page(sorted(filt(a),a,"qty_value","avg_rate_value"),a),error:null}),
+ inv_explorer_consumption_alias:(a)=>a.p_item?{data:Array.from({length:3},(_,i)=>({month_label:"Nov 202"+(5+i),month_start_date:"202"+(5+i)+"-11-01",rm_pm_issue_qty:300+i,consumable_out_qty:10+i,total_consumed_qty:310+2*i,month_status:"AVAILABLE"})),error:null}:{data:page(sorted(filt(a),a),a),error:null},
+ fn_purchase_summary_alias:(a)=>({data:page(sorted(filt(a),a),a),error:null}),
+ fn_rm_rms_stock_alias:(a)=>({data:page(sorted(rms(a),a,"qty_value","rate_value"),a),error:null}),
  fn_rm_rms_stock_alias_count:(a)=>({data:rms(a).length,error:null}),
  fn_stock_purchase_value_summary:(a)=>({data:valueSummary(a),error:null}),
 };

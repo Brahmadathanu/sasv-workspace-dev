@@ -273,12 +273,15 @@ export const fmtToken = (token, dp = 2) => groupIndian(roundToken(token, dp));
 // ---- number formatting for management figures --------------------------------------------------------------------------------------
 const hasV = (v) => v !== null && v !== undefined && v !== "" && !Number.isNaN(Number(v));
 export const num = (v) => (hasV(v) ? Number(v) : null);
-export function fmtInt(v) { return hasV(v) ? Math.round(Number(v)).toLocaleString("en-IN") : "—"; }
-export function fmtQty(v) { if (!hasV(v)) return "—"; const x = Number(v); return x.toLocaleString("en-IN", { maximumFractionDigits: Math.abs(x) >= 1000 ? 0 : Math.abs(x) >= 100 ? 1 : 2 }); }
+// One formatter per precision: toLocaleString builds a new one on every call, which made a long report's annexures take seconds.
+const FORMATTERS = new Map();
+export function grouped(x, min = 0, max = 3) { const k = `${min}.${max}`; let f = FORMATTERS.get(k); if (!f) FORMATTERS.set(k, (f = new Intl.NumberFormat("en-IN", { minimumFractionDigits: min, maximumFractionDigits: max }))); return f.format(x); }
+export function fmtInt(v) { return hasV(v) ? grouped(Math.round(Number(v))) : "—"; }
+export function fmtQty(v) { if (!hasV(v)) return "—"; const x = Number(v); return grouped(x, 0, Math.abs(x) >= 1000 ? 0 : Math.abs(x) >= 100 ? 1 : 2); }
 // Package counts are counts of packs, never weight or volume. Signed (a net return keeps its minus sign); null is "no observation" and is never shown as zero.
-export function fmtPkg(v) { if (!hasV(v)) return "—"; const x = Number(v); return `${x < 0 ? "−" : ""}${Math.abs(x).toLocaleString("en-IN", { maximumFractionDigits: Number.isInteger(x) ? 0 : 2 })}`; }
-export function fmtPct(v, dp = 1) { return hasV(v) ? `${Number(v).toLocaleString("en-IN", { minimumFractionDigits: dp, maximumFractionDigits: dp })}%` : "—"; }
-export const fmtInrFull = (v) => (hasV(v) ? `${Number(v) < 0 ? "−" : ""}₹${Math.abs(Number(v)).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—");
+export function fmtPkg(v) { if (!hasV(v)) return "—"; const x = Number(v); return `${x < 0 ? "−" : ""}${grouped(Math.abs(x), 0, Number.isInteger(x) ? 0 : 2)}`; }
+export function fmtPct(v, dp = 1) { return hasV(v) ? `${grouped(Number(v), dp, dp)}%` : "—"; }
+export const fmtInrFull = (v) => (hasV(v) ? `${Number(v) < 0 ? "−" : ""}₹${grouped(Math.abs(Number(v)), 2, 2)}` : "—");
 
 
 // FNV-1a over canonical JSON text — a cheap fingerprint to show two frozen reads of the same snapshot are identical.

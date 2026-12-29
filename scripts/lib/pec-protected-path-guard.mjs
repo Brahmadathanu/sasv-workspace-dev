@@ -25,7 +25,18 @@ export const INTEGRATION_PROTECTED_PATHS = new Set([
 // migration is still rejected. Working-tree (uncommitted) changes are NEVER
 // exempt: callers pass a context only for committed paths.
 export const REVIEWED_SERVER_MIGRATIONS = Object.freeze({
+  // Periodic Reporting sales import evidence (PR #726): owner-approved exact content, 29 Dec 2026. Exact path + head branch + LF SHA-256.
+  "supabase/migrations/20261229150000_periodic_sales_import_evidence.sql": Object.freeze({
+    sha256: "6f50715c1a59ce397201287f7f3b963d347c90313a3fa24e51458a7ac2a9f17f",
+    heads: Object.freeze(["claude/ei-periodic-reliability"]),
+  }),
 
+  // Stock & Purchase Explorer server-side sorting and name display (PR #725): applied to production 28 Dec 2026 with explicit
+  // owner approval, version 20261228175553. Exact path + head branch + LF SHA-256; anything else is still rejected.
+  "supabase/migrations/20261228175553_spe_server_sort_and_name_mode.sql": Object.freeze({
+    sha256: "f7e6b3a858db143c46a2b3801e4ebc7f14924e64372318ab0ee1ce1261755e67",
+    heads: Object.freeze(["claude/trusting-ptolemy-ruo5w4"]),
+  }),
   // PR #579: exact production-registered EI stock analytics; no other SQL or branch allowed.
   "supabase/migrations/20261208052044_ei_r8_materials_finished_goods_canonical_analytics.sql": Object.freeze({
     sha256: "76aaa8525c211e58eef10d61756c20ac5b4677b3a69a4da147bd7feef448e661",

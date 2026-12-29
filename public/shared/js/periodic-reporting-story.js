@@ -1,14 +1,14 @@
 // Periodic Management Reporting — the report as a short story of the functional areas.
 // One summary per Executive Intelligence area (Sales Performance, Production Performance, Finished Goods, Materials Inventory, Finance, Alerts),
 // each led by its headline figure and ONE distinctive visual (comparison dots, tile mosaic, flow, rings, donuts, heat tiles). Server figures only.
-import { statusInfo, fmtDate, fmtDateShort, fmtInt, fmtQty, fmtPct, periodLabel, fiscalLabel } from "./periodic-reporting-contract.js?v=20261226-pr36";
-import { esc, dumbbell, flow, ring, TONES } from "./periodic-reporting-charts.js?v=20261226-pr36";
-import * as M from "./periodic-reporting-model.js?v=20261226-pr36";
-import * as E from "./periodic-reporting-evidence.js?v=20261226-pr36";
+import { statusInfo, fmtDate, fmtDateShort, fmtInt, fmtQty, fmtPct, periodLabel, fiscalLabel } from "./periodic-reporting-contract.js?v=20261229-pr38";
+import { esc, dumbbell, flow, ring, TONES } from "./periodic-reporting-charts.js?v=20261229-pr38";
+import * as M from "./periodic-reporting-model.js?v=20261229-pr38";
+import * as E from "./periodic-reporting-evidence.js?v=20261229-pr38";
 import { humanise } from "./ei-production-model.js?ei-r8=24";
-import { STAGE_LABEL, narrative, inrWords } from "./periodic-reporting-brief.js?v=20261226-pr36";
+import { STAGE_LABEL, narrative, inrWords } from "./periodic-reporting-brief.js?v=20261229-pr38";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
-import { matrixModel, numericCol } from "./periodic-reporting-matrix.js?v=20261226-pr36";
+import { matrixModel, numericCol } from "./periodic-reporting-matrix.js?v=20261229-pr38";
 import { alertsPresentation } from "./ei-alerts-model.js?ei-r8=24";
 
 const T = (t) => TONES[t] || t;
@@ -72,7 +72,7 @@ function sales(doc, ctx, compact) {
   const t = M.salesTriple(doc, "sales");
   const labs = k === "daily" ? ["Yesterday", "Previous day", "Same day last year"] : k === "weekly" ? ["This week", "Previous week", "Same week last year"] : ["This month", "Previous month", "Same month last year"];
   const dots = t?.current?.amount != null ? dumbbell([{ label: labs[0], value: t.current.amount, tone: "green" }, { label: labs[1], value: t.previous?.amount ?? null, tone: "grey" }, { label: labs[2], value: t.prior?.amount ?? null, tone: "gold" }], { fmt: inrWords }) : "";
-  const hero = `<div class="pr-hero-n"><span>${esc(periodLabel(k, doc.to))}</span><b>${t?.current?.amount != null ? esc(inrWords(t.current.amount)) : na("unavailable")}</b></div>`;
+  const hero = `<div class="pr-hero-n"><span>${esc(periodLabel(k, doc.to))}</span><b>${t?.current?.amount != null ? esc(inrWords(t.current.amount)) : na(M.salesReading(doc, t?.current).value || "unavailable")}</b></div>`;
   const secKey = k === "monthly" ? "sales_fytd" : "sales_mtd";
   const t2 = M.dataOf(doc, secKey) ? M.salesTriple(doc, secKey) : null;
   const cum = t2?.current?.amount != null ? stat(k === "monthly" ? `${fiscalLabel(doc.to)} to date` : "Month to date", esc(inrWords(t2.current.amount)), t2.prior?.amount != null ? `Last year ${esc(inrWords(t2.prior.amount))}` : "", "teal") : "";
@@ -92,11 +92,11 @@ function production(doc, ctx, compact) {
   const bad = need(doc, ctx, ["production_summary"], "Production");
   if (bad !== null) return area("production", "Production Performance", "", bad);
   const ps = M.prodSummary(doc, "production_summary"), pv = M.pipelineVm(doc), p = M.planVm(doc);
-  const nodes = [];
+  const nodes = [], act = M.productionView(doc).activity;
   if (ps) {
     nodes.push({ label: "Bulk received", tone: "teal", value: ps.receipts.length ? `<ul class="pr-flow-uoms">${ps.receipts.map((r) => `<li><b>${esc(fmtQty(r.qty))}</b> ${esc(r.uom)}</li>`).join("")}</ul>` : na(M.noReceipts(ps)) });
-    nodes.push({ label: "Packed", tone: "blue", value: ps.filling?.packs == null ? na() : `<b>${esc(fmtInt(ps.filling.packs))}</b>`, sub: "units" });
-    nodes.push({ label: "To finished goods", tone: "green", value: ps.transfer?.packs == null ? na() : `<b>${esc(fmtInt(ps.transfer.packs))}</b>`, sub: "units" });
+    nodes.push({ label: "Packed", tone: "blue", value: ps.filling?.packs == null ? na(M.activityReading(act, "filled").text) : `<b>${esc(fmtInt(ps.filling.packs))}</b>`, sub: "units" });
+    nodes.push({ label: "To finished goods", tone: "green", value: ps.transfer?.packs == null ? na(M.activityReading(act, "transferred").text) : `<b>${esc(fmtInt(ps.transfer.packs))}</b>`, sub: "units" });
   }
   const flowHtml = nodes.length ? `<div class="pr-st-sub"><h4>Activity during the ${esc(periodWord(doc.kind))}</h4>${flow(nodes)}</div>` : "";
   let pipe = "";
@@ -232,7 +232,7 @@ function headlines(doc, ctx) {
   tiles.push(`<li class="pr-h-sales"><span>Sales</span><b>${t?.current?.amount != null ? esc(inrWords(t.current.amount)) : na()}</b></li>`);
   if (ps) tiles.push(`<li class="pr-h-prod"><span>Filled / to FG</span><b>${esc(fmtInt(ps.filling?.packs))}<small> / ${esc(fmtInt(ps.transfer?.packs))}</small></b></li>`);
   if (doc.kind !== "daily" && p.pct != null) tiles.push(`<li class="pr-h-plan"><span>Plan receipt</span><b>${esc(fmtPct(p.pct))}</b></li>`);
-  else if (pv.rows?.length) tiles.push(`<li class="pr-h-plan"><span>Work in process</span><b>${pv.complete ? esc(fmtInt(pv.counts.find((x) => x.state === "WIP")?.n || 0)) : na("partial")}</b></li>`);
+  else if (pv.rows?.length) tiles.push(`<li class="pr-h-plan"><span>WIP</span><b>${pv.complete ? esc(fmtInt(pv.counts.find((x) => x.state === "WIP")?.n || 0)) : na("partial")}</b></li>`);
   if (al) tiles.push(`<li class="pr-h-alert"><span>Need attention</span><b>${esc(fmtInt(al.summary.attention))}</b></li>`);
   return `<ul class="pr-heads">${tiles.join("")}</ul>`;
 }
