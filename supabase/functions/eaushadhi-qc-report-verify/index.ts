@@ -4,8 +4,11 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
-const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
-const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+// New API keys first; the legacy variables stay as a fallback until the old keys are disabled.
+const apiKey = (list: string, legacy: string) =>
+  JSON.parse(Deno.env.get(list) ?? "{}")["default"] ?? Deno.env.get(legacy)!;
+const ANON_KEY = apiKey("SUPABASE_PUBLISHABLE_KEYS", "SUPABASE_ANON_KEY");
+const SERVICE_KEY = apiKey("SUPABASE_SECRET_KEYS", "SUPABASE_SERVICE_ROLE_KEY");
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Browser access (CORS), same gate as SERVER_FINAL_CONTRACT: exact-match allow-list, no wildcard, no credentials mode. The production PWA and the
