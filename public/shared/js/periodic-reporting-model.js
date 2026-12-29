@@ -1,7 +1,7 @@
 // Periodic Management Reporting — presentation model (pure, DOM-free).
 // Arranges server section payloads for display. It never derives a business figure: no growth, no totals across incompatible units,
 // no completion, no plan attainment. Counts are counts of rows the server returned; quantities stay in their own unit.
-import { hasPayload, num, statusInfo, fmtInrFull, fmtInt, fmtDate, fmtDateShort, fmtInstant } from "./periodic-reporting-contract.js?v=20261229-pr37";
+import { hasPayload, num, statusInfo, fmtInrFull, fmtInt, fmtDate, fmtDateShort, fmtInstant } from "./periodic-reporting-contract.js?v=20261229-pr38";
 import { summaryModel, groupBatches, pipelineRow, skuRowModel, exceptionModel, pipelineStateLabel, evidenceLabel, measureLabel, humanise, productLabel } from "./ei-production-model.js?ei-r8=24";
 
 export const sec = (doc, key) => (doc?.sections && doc.sections[key]) || null;
@@ -84,7 +84,7 @@ export function salesReading(doc, m) {
   if (failed) return out("FAILED", "Import failed", "import failed", `The latest sales import for ${span} failed. No sales are on record, and this is not treated as zero.`, "", "FAILED");
   if (m.reason === "SALES_NOT_YET_AVAILABLE" || ["NOT_AVAILABLE_FOR_PERIOD", "NO_SALES_DATA"].includes(m.availability)) return out("NOT_YET", "Not yet available", "not yet available", `Sales for ${span} are not yet available${m.latest ? `: the sales records run to ${fmtDate(m.latest)}` : ""}. This is not a zero.`, m.latest ? `Sales records run to ${fmtDateShort(m.latest)}.` : "", "NOT_YET");
   if (m.reason === "NO_TRANSACTIONS_RECORDED") return m.historical
-    ? out("HISTORICAL", "Not verified", "not verified", `No sales are on record for ${span}, and no accepted import confirms it. Historical sales are not verified, so this is not treated as zero.`, "", "HISTORICAL")
+    ? out("HISTORICAL", "No sales data available", "no sales data available", `No historical sales records or confirmed import are available for ${span}. This is not treated as zero sales.`, "", "HISTORICAL")
     : out("UNCONFIRMED", "Not confirmed", "not confirmed", `No sales are on record for ${span}, and no accepted import confirms it yet, so this is not treated as zero.`, "", "UNCONFIRMED");
   if (m.status === "PARTIAL") return out("INCOMPLETE", "Not fully valued", "not fully valued", `Some sales lines for ${span} have no usable amount, so no total is shown.`, "", "PROVISIONAL");
   return out("MISSING", "Not available", "not available", "", "", "NONE");

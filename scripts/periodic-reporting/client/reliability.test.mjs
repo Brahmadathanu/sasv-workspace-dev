@@ -33,13 +33,18 @@ test("a day an accepted import confirms as empty reads 'No sales recorded' on ev
   assert.deepEqual(s.briefs, [], "the value already says it, so the infographic adds no sentence");
 });
 
-test("an empty day that no import confirms is 'Not confirmed', and last year's 'Not verified'; never zero and never 'No sales recorded'", () => {
+test("an empty day that no import confirms is 'Not confirmed', and last year's 'No sales data available'; never zero and never 'No sales recorded'", () => {
   const doc = get("daily", (S) => none(S.sales.data.prior_year));
-  each(doc, (t, k) => { assert.match(t, /Not verified/, k); assert.doesNotMatch(t, /No sales recorded/, k); });
-  assert.match(surfaces(doc).pdf, /no accepted import confirms it\. Historical sales are not verified, so this is not treated as zero/); assert.match(surfaces(doc).pdf, /Historical, not verified/);
+  each(doc, (t, k) => { assert.match(t, /No sales data available/, k); assert.doesNotMatch(t, /No sales recorded|Not verified/, k); });
+  assert.match(surfaces(doc).pdf, /No historical sales records or confirmed import are available for \w{3} 1\d Dec 2025\. This is not treated as zero sales\./); assert.match(surfaces(doc).pdf, /Historical, not verified/);
   // two empty comparisons: each keeps its own value, and one sentence names both on the short surfaces
   const both = get("daily", (S) => { none(S.sales.data.previous); none(S.sales.data.prior_year); }), sb = managementView(both).sales;
-  assert.deepEqual(sb.bars.slice(1).map((b) => b.value), ["Not confirmed", "Not verified"]); assert.equal(sb.briefs.length, 1); assert.match(sb.briefs[0], /^No sales or accepted import on record for 13 Dec or 1\d Dec 2025\.$/); assert.equal(sb.notes.length, 2);
+  assert.deepEqual(sb.bars.slice(1).map((b) => b.value), ["Not confirmed", "No sales data available"]); assert.equal(sb.briefs.length, 1); assert.match(sb.briefs[0], /^No sales records or confirmed import for 13 Dec or 1\d Dec 2025\.$/); assert.equal(sb.notes.length, 2);
+  // weekly and monthly say the same thing about last year's period, in the comparison, the page 1 line and the detail; the evidence class is unchanged
+  for (const kind of ["weekly", "monthly"]) { const d = get(kind, (S) => none(S.sales.data.prior_year)), r = M.salesReading(d, M.salesTriple(d, "sales").prior), v = managementView(d).sales;
+    assert.equal(r.state, "HISTORICAL"); assert.equal(r.evidence, "HISTORICAL"); assert.equal(v.lastYear, null); assert.ok(v.against.includes("last year: no sales data available"), kind);
+    each(d, (t, k) => { assert.match(t, /No sales data available/, `${kind} ${k}`); assert.doesNotMatch(t, /Not verified/, `${kind} ${k}`); });
+    assert.match(surfaces(d).pdf, /last year: no sales data available\./); assert.match(text(detailHtml(d, "sales")), /No sales data available Historical, not verified.*No historical sales records or confirmed import are available for/); }
   // an import that finished before the day closed proves nothing either
   const early = get("daily", (S) => { none(S.sales.data.previous); S.sales_coverage.data.days = [day("2026-12-13", null, "done", "2026-12-13T12:00:00Z")]; });
   assert.equal(M.salesReading(early, M.salesTriple(early, "sales").previous).state, "UNCONFIRMED");

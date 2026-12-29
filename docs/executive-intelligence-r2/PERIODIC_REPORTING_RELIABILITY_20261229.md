@@ -1,6 +1,6 @@
 # Periodic Reporting: reliability, wording and export readiness (29 December 2026)
 
-Status: draft pull request Brahmadathanu/sasv-workspace-dev#726. Nothing is merged or published. One migration is registered; its deployment is recorded in the pull request and in the database's migration ledger. Release token `20261229-pr37`. All figures below come from synthetic fixtures.
+Status: draft pull request Brahmadathanu/sasv-workspace-dev#726. Nothing is merged or published. One migration is registered; its deployment is recorded in the pull request and in the database's migration ledger. Release token `20261229-pr38`. All figures below come from synthetic fixtures.
 
 ## What was wrong and what changed
 
@@ -10,7 +10,7 @@ Status: draft pull request Brahmadathanu/sasv-workspace-dev#726. Nothing is merg
 | Exports could stay disabled | Regenerating while the quantities were pending, then failing, left the "loading" marker set. | One export state: idle, loading, ready, failed. A superseded read is cancelled and its answer ignored. A failed read leaves the exports usable and qualified, with "Read again". |
 | Account change | Only a change of rights was compared, and an earlier access read could answer after a later one. | Any change of account clears the report at once. Only the latest access read counts. Exports fail closed: see below. |
 | Material section missing | The section needs two module permissions as well as the two dashboard views. The server withheld it without a reason and the client did not name what was missing. | The statement names the views needed. A failed read or timeout is worded as a failure, never as access. No permission was widened. |
-| Sales comparison "not available" | An empty day, an unimported day and an unread day looked the same. | "No sales recorded" only on accepted import evidence from the server (see below). Otherwise: not confirmed, not verified (last year), import in progress, import failed, not yet available, not fully valued. A day imported before it closed is marked as not a full day. |
+| Sales comparison "not available" | An empty day, an unimported day and an unread day looked the same. | "No sales recorded" only on accepted import evidence from the server (see below). Otherwise: not confirmed, no sales data available (last year), import in progress, import failed, not yet available, not fully valued. A day imported before it closed is marked as not a full day. |
 | Packs to finished goods "not available" | The reason was dropped. | Packed and transferred are read separately. "Not yet confirmed" states the last work-log date; "none recorded" is used when other production is recorded. |
 | Stage names | Several vocabularies; the infographic merged FG Bulk, Bottled and Mixed Stages. | Not Initiated, WIP, FG Bulk, Bottled, Mixed Stages on every surface, adding up to the active total. The manufacturing statement for Finance keeps its approved wording. |
 | Materials value | Only the total was shown on some surfaces. | Total at known rates with RM, PM and IND, checked before rounding. A missing part is stated, never zero. |
@@ -19,6 +19,12 @@ Status: draft pull request Brahmadathanu/sasv-workspace-dev#726. Nothing is merg
 | Long explanations | The infographic and the cards repeated the full reasons. | One short status or sentence there; the full reason stays in the details and the PDF. A day with other production but no packing or transfer gets one note, not two. |
 | Infographic and PDF length | The explanations pushed the infographic past 2,200 px and the daily Finance section to a fourth page. | Synthetic infographics are 1,856 to 1,860 px high at 1,080 wide. The main report keeps to 3, 4 and 5 pages (daily, weekly, monthly), tested with a queue of 206 short materials. When a report is too long, spacing tightens and lists that Annexures A and B carry in full are shortened. No annexure or figure is removed. |
 | Month picker | Choosing a month selected the month before it (Monthly report and Manufacturing Statement). | The chosen month is reported. |
+
+## Final refinements before acceptance
+
+**Last year's sales with nothing on record.** The value reads "No sales data available" in place of "Not verified" in the daily, weekly and monthly reports, on the screen, in the PDF and in the infographic, and in every sentence that compares with last year. The detailed report adds: "No historical sales records or confirmed import are available for (the period). This is not treated as zero sales." Only the wording changed. The state and the source evidence class ("Historical, not verified") are the same, no percentage is drawn, and "No sales recorded" still needs accepted import evidence. A Sunday or a holiday is never taken as proof of no sales: the day that raised the question was checked read-only, and the import jobs, stored source files and logs hold nothing for it either way.
+
+**Export buttons.** "Share infographic" and "Download PDF" (and "Download CSV" on the statement) share one style, on the same information colours as Export elsewhere in Executive Intelligence, with each icon on a lightly tinted tile. The earlier separate styles per button are removed. Both buttons sit on one row with unbroken labels at every width above 700 px; at 700 px and below Daily, Weekly and Monthly keep the accepted icon-only buttons with their accessible names.
 
 ## Exports fail closed
 
@@ -108,6 +114,6 @@ The two can therefore be released in either order.
 
 - An export now also waits for one short access check. The timings above were measured before it was added and do not include it.
 - The evidence rests on the job records. A file replaced by hand on the worker would leave no record.
-- Import records do not exist for prior-year days, and the job clean-up removes finished records for dates before the current financial year. Those comparisons stay "Not verified", with or without the server addition, unless the day is fetched again.
+- Import records do not exist for prior-year days, and the job clean-up removes finished records for dates before the current financial year. Those comparisons read "No sales data available", with or without the server addition, unless the day is fetched again.
 - "Established zero" production rests on the work log having later entries. Entries are sometimes made days later.
 - A comparison with the previous trading day was considered and not added: it would change what the comparison means.

@@ -2,14 +2,14 @@
 // A compact, plain-language one-page summary: one small card per Executive Intelligence lens (Sales Performance, Production Performance, Finished Goods,
 // Materials Inventory, Finance). Management Alerts are deliberately not part of it. Every figure carries its description and unit; nothing here is
 // derived beyond what the server returned. The same briefing is the WhatsApp infographic and the opening page of the PDF.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate } from "./periodic-reporting-contract.js?v=20261229-pr37";
-import { esc } from "./periodic-reporting-charts.js?v=20261229-pr37";
-import * as M from "./periodic-reporting-model.js?v=20261229-pr37";
-import * as E from "./periodic-reporting-evidence.js?v=20261229-pr37";
-import { footerText } from "./periodic-reporting-footer.js?v=20261229-pr37";
-import { matrixModel } from "./periodic-reporting-matrix.js?v=20261229-pr37";
-import { readinessNote } from "./periodic-reporting-readiness.js?v=20261229-pr37";
-import { managementView } from "./periodic-reporting-management.js?v=20261229-pr37";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate } from "./periodic-reporting-contract.js?v=20261229-pr38";
+import { esc } from "./periodic-reporting-charts.js?v=20261229-pr38";
+import * as M from "./periodic-reporting-model.js?v=20261229-pr38";
+import * as E from "./periodic-reporting-evidence.js?v=20261229-pr38";
+import { footerText } from "./periodic-reporting-footer.js?v=20261229-pr38";
+import { matrixModel } from "./periodic-reporting-matrix.js?v=20261229-pr38";
+import { readinessNote } from "./periodic-reporting-readiness.js?v=20261229-pr38";
+import { managementView } from "./periodic-reporting-management.js?v=20261229-pr38";
 
 export const ORG_NAME = "Santhigiri Ayurveda Siddha Vaidyasala";
 const hasV = (v) => v !== null && v !== undefined && v !== "" && !Number.isNaN(Number(v));

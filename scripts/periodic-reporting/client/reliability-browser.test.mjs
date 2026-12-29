@@ -1,7 +1,7 @@
 // Export readiness and account changes in the browser (synthetic mock only).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { startServer, launch, openApp } from "./harness.mjs";
+import { startServer, launch, openApp, TOKEN_A } from "./harness.mjs";
 
 let server, base, browser;
 test.before(async () => { ({ server, base } = await startServer()); browser = await launch(); });
@@ -178,5 +178,33 @@ test("choosing a month reports that month, not the one before it", { timeout: 60
   assert.equal(await p.locator(".pr-lens .pr-range").innerText(), "September 2026");
   await p.click('[data-act="run"]'); await shown(p);
   assert.equal(app.mock.st.calls.find((c) => c.name === "ei_periodic_report_document_v1").args.p_end, "2026-09-30");
+  await app.close();
+});
+test("export buttons: one shared style on the Daily, Weekly and Monthly tabs, side by side with unbroken labels on wide screens, and no clipping on narrow ones", async () => {
+  const app = await openApp(browser, base, { open: true, mockOptions: { final: true, ind: true } }), p = app.page, styles = new Set();
+  const read = () => p.evaluate(() => { const box = (e) => e.getBoundingClientRect(); return { over: document.documentElement.scrollWidth - innerWidth, w: innerWidth, b: [...document.querySelectorAll('.pr-lens .pr-toolbar .pr-btn-export')].map((e) => { const s = getComputedStyle(e), i = e.querySelector("svg"), r = box(e), l = e.querySelector(".pr-bl"); return { act: e.dataset.act, y: r.y, x: r.x, right: r.right, h: r.height, label: getComputedStyle(l).display === "none" ? 0 : box(l).height / parseFloat(getComputedStyle(l).lineHeight === "normal" ? 18 : getComputedStyle(l).lineHeight), clip: e.scrollWidth > e.clientWidth, aria: e.getAttribute("aria-label"), style: [s.backgroundColor, s.borderColor, s.borderRadius, s.color, s.font, s.padding, box(i).width, getComputedStyle(i).backgroundColor].join("|") }; }) }; });
+  for (const kind of ["daily", "weekly", "monthly"]) {
+    await p.setViewportSize({ width: 1280, height: 900 });
+    if (kind !== "daily") await p.locator(`.pr-lens .xs-tabs [data-act="kind"][data-k="${kind}"]`).click();
+    await p.click('.pr-lens [data-act="run"]'); await p.waitForSelector('.pr-lens [data-act="pdf"]:not([disabled])');
+    for (const width of [1440, 1280, 1024, 768, 390, 320]) {
+      await p.setViewportSize({ width, height: 900 }); await p.waitForTimeout(200); const m = await read(), [a, b] = m.b, at = `${kind} ${width}`;
+      assert.deepEqual(m.b.map((x) => x.act), ["share-image", "pdf"], at); assert.deepEqual(m.b.map((x) => x.aria), ["Share infographic", "Download PDF"]);
+      assert.equal(a.y, b.y, `one row at ${at}`); assert.equal(a.h, b.h); assert.ok(a.right <= b.x && b.right <= m.w && a.x >= 0, `inside the page at ${at}`); assert.ok(m.over <= 0, `no sideways scroll at ${at}`); assert.ok(!a.clip && !b.clip, `not clipped at ${at}`);
+      if (width >= 768) assert.ok([a, b].every((x) => x.label > 0 && x.label < 1.5), `labels on one line at ${at}`);
+      if (width === 1280) { styles.add(a.style); styles.add(b.style); }
+    }
+  }
+  assert.equal(styles.size, 1, "the same style for both buttons on all three tabs"); await app.close();
+});
+test("infographic: 'No sales data available' stays inside the Sales card for the daily, weekly and monthly reports", async () => {
+  const app = await openApp(browser, base, { open: true, mockOptions: { final: true, ind: true } }), p = app.page;
+  for (const [kind, end] of [["daily", "2026-12-14"], ["weekly", "2026-12-13"], ["monthly", "2026-11-30"]]) {
+    const doc = JSON.parse((await app.mock.handle("ei_periodic_report_document_v1", { p_kind: kind, p_end: end })).text);
+    Object.assign(doc.sections.sales.data.prior_year, { observed_mapped_amount: null, status: "UNAVAILABLE", source_watermark: null, unavailable_reason: "NO_TRANSACTIONS_RECORDED", availability: { state: "AVAILABLE_THROUGH_REQUEST", latest_mapped_date: "2026-12-14" } });
+    const m = await p.evaluate(async ([doc, v]) => { const { briefingHtml } = await import(`./js/periodic-reporting-brief.js?v=${v}`), host = document.createElement("div"); host.className = "pr-cardhost"; host.style.cssText = "position:fixed;left:0;top:0;width:540px"; host.innerHTML = briefingHtml(doc, { exportedAt: new Date("2026-12-15T05:00:00Z") }); document.body.append(host); await document.fonts.ready;
+      const card = host.querySelector(".ig-sales"), edge = card.getBoundingClientRect().right, at = [...card.querySelectorAll("*")].map((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().right; }); const out = { text: card.textContent, over: Math.max(...at) - edge }; host.remove(); return out; }, [doc, TOKEN_A]);
+    assert.match(m.text, /No sales data available/, kind); assert.ok(m.over <= 0, `${kind}: text passes the card edge by ${m.over}px`);
+  }
   await app.close();
 });

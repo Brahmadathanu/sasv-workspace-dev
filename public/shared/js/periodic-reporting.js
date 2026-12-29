@@ -5,18 +5,18 @@
 // (context and section reads) and no exports. Closing the lens, changing report or period, an access change or sign-out discards the document.
 import { supabase } from "./supabaseClient.js";
 import { normalizeCapabilities, capabilitiesFromResponse, capabilitySignature } from "./ei-capabilities.js?ei-r8=2";
-import * as C from "./periodic-reporting-contract.js?v=20261229-pr37";
-import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261229-pr37";
-import { detailHtml, unassessedHtml } from "./periodic-reporting-detail.js?v=20261229-pr37";
-import { materialsView } from "./periodic-reporting-management.js?v=20261229-pr37";
-import { independentEvidence, requirementExceptions, EXCEPTION_CATEGORY } from "./periodic-reporting-evidence.js?v=20261229-pr37";
-import { DIAGNOSTICS_SECTION, diagnosticsModel, diagnosticsDialogHtml } from "./periodic-reporting-diagnostics.js?v=20261229-pr37";
-import { readinessOf, requestOutcome } from "./periodic-reporting-readiness.js?v=20261229-pr37";
-import { screenHtml, infographicCard, sourceNotesHtml } from "./periodic-reporting-view.js?v=20261229-pr37";
-import { buildAnnexures, annexTableHtml, annexRowsHtml, annexGroup } from "./periodic-reporting-annex.js?v=20261229-pr37";
-import * as ST from "./periodic-reporting-statement.js?v=20261229-pr37";
-import { esc } from "./periodic-reporting-charts.js?v=20261229-pr37";
-import * as X from "./periodic-reporting-export.js?v=20261229-pr37";
+import * as C from "./periodic-reporting-contract.js?v=20261229-pr38";
+import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261229-pr38";
+import { detailHtml, unassessedHtml } from "./periodic-reporting-detail.js?v=20261229-pr38";
+import { materialsView } from "./periodic-reporting-management.js?v=20261229-pr38";
+import { independentEvidence, requirementExceptions, EXCEPTION_CATEGORY } from "./periodic-reporting-evidence.js?v=20261229-pr38";
+import { DIAGNOSTICS_SECTION, diagnosticsModel, diagnosticsDialogHtml } from "./periodic-reporting-diagnostics.js?v=20261229-pr38";
+import { readinessOf, requestOutcome } from "./periodic-reporting-readiness.js?v=20261229-pr38";
+import { screenHtml, infographicCard, sourceNotesHtml } from "./periodic-reporting-view.js?v=20261229-pr38";
+import { buildAnnexures, annexTableHtml, annexRowsHtml, annexGroup } from "./periodic-reporting-annex.js?v=20261229-pr38";
+import * as ST from "./periodic-reporting-statement.js?v=20261229-pr38";
+import { esc } from "./periodic-reporting-charts.js?v=20261229-pr38";
+import * as X from "./periodic-reporting-export.js?v=20261229-pr38";
 
 
 let host = null, root = null, maskEl = null; // the Periodic Reporting lens, mounted into the EI details card by mountPeriodicLens()

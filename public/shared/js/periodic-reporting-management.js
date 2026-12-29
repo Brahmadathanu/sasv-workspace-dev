@@ -1,9 +1,9 @@
 // Periodic Management Reporting — the one management reading of a report (issue #641). The screen, the infographic and the PDF all render this model, so a
 // measure cannot differ between them. Pure and DOM-free. It only arranges and words what the server supplied: it never calculates a shortage, a coverage
 // class, an uncovered quantity or a rank. Absent or unusable material evidence gives "not assessed", never a zero and never the old table.
-import { num, fmtInt, fmtQty, fmtPct, fmtDate, fmtDateShort } from "./periodic-reporting-contract.js?v=20261229-pr37";
-import * as M from "./periodic-reporting-model.js?v=20261229-pr37";
-import { sourceFreshness, freshnessNotes, interimStatus, priorityView } from "./periodic-reporting-evidence.js?v=20261229-pr37";
+import { num, fmtInt, fmtQty, fmtPct, fmtDate, fmtDateShort } from "./periodic-reporting-contract.js?v=20261229-pr38";
+import * as M from "./periodic-reporting-model.js?v=20261229-pr38";
+import { sourceFreshness, freshnessNotes, interimStatus, priorityView } from "./periodic-reporting-evidence.js?v=20261229-pr38";
 
 const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -165,7 +165,7 @@ function salesView(doc) {
   const cum = M.dataOf(doc, k === "monthly" ? "sales_fytd" : "sales_mtd") ? M.salesTriple(doc, k === "monthly" ? "sales_fytd" : "sales_mtd") : null;
   const terr = M.dataOf(doc, "sales_territory") ? M.rankRows(doc, "sales_territory") : null, tl = terr ? M.territoryLeaders(terr.rows) : null;
   const prod = M.dataOf(doc, "sales_products") ? M.topByCurrent(M.rankRows(doc, "sales_products").rows, 1)[0] : null;
-  // periods with nothing on record and nothing that confirms it are named once, together; their values already read "Not confirmed" or "Not verified"
+  // periods with nothing on record and nothing that confirms it are named once, together; their values already read "Not confirmed" or, for last year, "No sales data available"
   const open = [t.current, t.previous, t.prior].map((x, i) => (["UNCONFIRMED", "HISTORICAL"].includes(reads[i].state) ? (x.from === x.to || !x.from ? "" : `${fmtDateShort(x.from)} to `) + (i === 2 ? fmtDate(x.to) : fmtDateShort(x.to)) : "")).filter(Boolean);
   const so = M.salesObservation(doc), dPrev = change(cur, prev), dPrior = change(cur, prior);
   return {
@@ -173,7 +173,7 @@ function salesView(doc) {
     // why a figure or a comparison is missing: the selected period first, then the comparisons; nothing when every figure is there
     // notes explain in full (details and PDF); briefs are the one-line wording for the summary and the infographic
     notes: [reads[0].note, has(prev) ? "" : reads[1].note, has(prior) ? "" : reads[2].note].filter(Boolean),
-    briefs: [reads[0].brief, has(prev) ? "" : reads[1].brief, has(prior) ? "" : reads[2].brief, open.length ? `No sales or accepted import on record for ${open.join(" or ")}.` : ""].filter(Boolean), sourced: reads.map((r) => M.SALES_EVIDENCE[r.evidence]),
+    briefs: [reads[0].brief, has(prev) ? "" : reads[1].brief, has(prior) ? "" : reads[2].brief, open.length ? `No sales records or confirmed import for ${open.join(" or ")}.` : ""].filter(Boolean), sourced: reads.map((r) => M.SALES_EVIDENCE[r.evidence]),
     against: [dPrev ? "" : has(prev) ? `previous ${NOUN[k]} ${money(prev)}` : t.previous ? `previous ${NOUN[k]}: ${reads[1].short}` : "", dPrior ? "" : has(prior) ? `last year ${money(prior)}` : t.prior ? `last year: ${reads[2].short}` : ""], previous: dPrev, lastYear: dPrior,
     toDate: cum?.current?.amount != null ? { label: k === "monthly" ? "Year to date" : "Month to date", value: money(cum.current.amount), change: change(cum.current.amount, cum.prior?.amount) } : null,
     territory: tl?.lead ? { label: tl.lead.label, value: money(tl.lead.current) } : null,
