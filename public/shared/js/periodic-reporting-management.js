@@ -202,8 +202,8 @@ function financeViewModel(doc) {
   const aged = M.finAged90(f);
   const groups = f.groups.slice(0, 2).map((g) => {
     const a = aged.find((x) => x.key === g.key), kind = /receiv|debtor/i.test(g.label) ? "Receivables" : /payab|creditor/i.test(g.label) ? "Payables" : g.label;
-    return { kind, total: money(g.total), over: a && a.over !== null ? money(a.over) : null, share: a && a.share !== null ? fmtPct(a.share) : null, overShare: a && a.share !== null ? a.share / 100 : null, credit: a?.recentCredit ? money(a.recentCredit) : "",
-      note: a?.recentCredit && a.share !== null ? `Share of the net balance, after a ${money(a.recentCredit)} net credit in the last 90 days (payments or advances not set against bills).` : "" };
+    return { kind, total: money(g.total), over: a && a.over !== null ? money(a.over) : null, share: a && a.share !== null ? fmtPct(a.share) : null, shareText: a && a.share !== null ? `${fmtPct(a.share)}${a.recentCredit ? " of net" : ""}` : null, overShare: a && a.share !== null ? a.share / 100 : null, credit: a?.recentCredit ? money(a.recentCredit) : "",
+      note: a?.recentCredit && a.share !== null ? `The percentage is of the net balance. A ${money(a.recentCredit)} net credit in the last 90 days (payments or advances not matched to bills) reduces that balance, so the share reads higher.` : "" };
   });
   const d = M.sourceDates(doc).finance;
   return { available: true, groups, asOf: d ? fmtDateShort(d) : "" };

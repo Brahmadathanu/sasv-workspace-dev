@@ -215,7 +215,7 @@ function financeCard(doc, mk) {
   const f = M.dataOf(doc, "finance") ? M.financeVm(doc) : null;
   if (!f?.groups?.length) return { id: "finance", title: "Finance", note: "Outstanding balances are not available for this report." };
   const rows = f.groups.slice(0, 2).map((g) => row(/receiv|debtor/i.test(g.label) ? "Receivable from debtors" : /payab|creditor/i.test(g.label) ? "Payable to creditors" : g.label, inrWords(g.total)));
-  if (doc.kind !== "daily") for (const a of M.finAged90(f)) if (a.over !== null) rows.push({ ...row(`${/receiv|debtor/i.test(a.label) ? "Receivable" : /payab|creditor/i.test(a.label) ? "Payable" : a.label} over 90 days`, inrWords(a.over)), ...(a.share !== null ? { delta: `${fmtPct(a.share)} of the balance` } : {}) });
+  if (doc.kind !== "daily") for (const a of M.finAged90(f)) if (a.over !== null) rows.push({ ...row(`${/receiv|debtor/i.test(a.label) ? "Receivable" : /payab|creditor/i.test(a.label) ? "Payable" : a.label} over 90 days`, inrWords(a.over)), ...(a.share !== null ? { delta: `${fmtPct(a.share)} of the ${a.recentCredit ? "net " : ""}balance` } : {}) });
   const soon = M.placeholders(doc), fd = M.sourceDates(doc).finance;
   return { id: "finance", title: "Finance", marker: mk.finance, rows, note: soon.length ? "Collections, payments and realised profitability: coming soon." : "", dates: fd ? [`As at ${dated(fd)}.`] : [] };
 }
@@ -385,7 +385,7 @@ function mgFg(g, more) {
 }
 function mgFinance(f, more) {
   if (!f.available) return mgCard("finance", "Finance", "", more, mgNote(f.note));
-  const body = f.groups.map((g) => `<div class="mg-fin"><p><span>${esc(g.kind)}</span><b>${esc(g.total)}</b></p>${g.overShare !== null ? `<div class="mg-seg mg-age" role="img" aria-label="${esc(`${g.share} older than 90 days`)}"><i style="width:${pct(1 - g.overShare)}"></i><i class="mg-old" style="width:${pct(g.overShare)}"></i></div>` : ""}<small>${esc(g.over !== null ? `${g.over}${g.share ? ` (${g.share})` : ""} older than 90 days` : "Age of the balance is not available")}</small>${g.note ? `<small>${esc(g.note)}</small>` : ""}</div>`).join("");
+  const body = f.groups.map((g) => `<div class="mg-fin"><p><span>${esc(g.kind)}</span><b>${esc(g.total)}</b></p>${g.overShare !== null ? `<div class="mg-seg mg-age" role="img" aria-label="${esc(`${g.shareText} older than 90 days`)}"><i style="width:${pct(1 - g.overShare)}"></i><i class="mg-old" style="width:${pct(g.overShare)}"></i></div>` : ""}<small>${esc(g.over !== null ? `${g.over}${g.share ? ` (${g.shareText})` : ""} older than 90 days` : "Age of the balance is not available")}</small>${g.note ? `<small>${esc(g.note)}</small>` : ""}</div>`).join("");
   return mgCard("finance", "Finance", f.asOf, more, body);
 }
 const mgTable = (caption, head, rows) => `<table class="mg-tbl"><thead><tr><th>${esc(caption)}</th>${head.map((h) => `<th class="n">${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
@@ -457,7 +457,7 @@ function igFg(g) {
 }
 function igFinance(f) {
   if (!f.available) return igBox("finance", "Finance", "", igText(f.note));
-  return igBox("finance", "Finance", f.asOf, f.groups.map((g) => `<div class="ig-fin">${igRow(g.kind, g.total)}${igRow("older than 90 days", g.share || "not available", !!g.share)}${g.credit && g.share ? igText(`of the net balance, after a ${g.credit} recent net credit`) : ""}</div>`).join(""));
+  return igBox("finance", "Finance", f.asOf, f.groups.map((g) => `<div class="ig-fin">${igRow(g.kind, g.total)}${igRow("older than 90 days", g.shareText || "not available", !!g.share)}${g.credit && g.share ? igText(`net of ${g.credit} recent payments or advances not matched to bills`) : ""}</div>`).join(""));
 }
 // The briefing as one self-contained block.
 export function briefingHtml(doc, { header = true, footer = true, cls = "", exportedAt = null } = {}) {

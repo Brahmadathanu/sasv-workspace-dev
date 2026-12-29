@@ -126,7 +126,7 @@ test("no saved copies, archive, frozen or publication surface; no browser storag
   const img = await p.evaluate(() => { const i = document.querySelector(".pr-dlg img"); return [i.naturalWidth, i.naturalHeight]; });
   assert.equal(img[0], 1080, "one portrait image, 1080 px wide");
   assert.ok(img[1] > 1080 && img[1] < 4200, `a single concise infographic (${img[1]} px high)`);
-  assert.equal(await p.locator(".pr-dlg a[download]").count(), 1, "image download fallback");
+  assert.equal(await p.locator('.pr-dlg [data-act2="save"]').count(), 1, "image download fallback");
   await p.click('.pr-dlg [data-act="dlg-close"]');
   const [dl] = await Promise.all([p.waitForEvent("download", { timeout: 120000 }), p.click('.pr-lens [data-act="pdf"]')]);
   assert.match(dl.suggestedFilename(), /^SASV-weekly-\d{4}-\d{2}-\d{2}\.pdf$/);
@@ -393,7 +393,7 @@ for (const [label, viewport, touch] of [["desktop", { width: 1280, height: 900 }
       const open = async () => { await p.focus('.pr-lens [data-act="share-image"]'); await p.click('.pr-lens [data-act="share-image"]'); await p.waitForSelector(".pr-dlg img", { timeout: 60000 }); };
       await open();
       assert.equal(await overlays(), 1); assert.equal(await locked(), true, "page scroll locked while open");
-      assert.equal(await p.locator('.pr-dlg a[download], .pr-dlg [data-act2="share"]').count() >= 1, true, "share/save preserved");
+      assert.equal(await p.locator('.pr-dlg [data-act2="save"], .pr-dlg [data-act2="share"]').count() >= 1, true, "share/save preserved");
       // inside click (the image itself) does not dismiss; Escape still works with focus on the image
       await p.locator(".pr-dlg img").click(); assert.equal(await overlays(), 1, "a click inside never dismisses");
       await p.keyboard.press("Escape"); await p.waitForSelector(".pr-dlg-wrap", { state: "detached" });

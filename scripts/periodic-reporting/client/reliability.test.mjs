@@ -21,19 +21,19 @@ const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&
 const surfaces = (doc) => ({ screen: text(screenHtml(doc, { live: false })), infographic: text(briefingHtml(doc, { exportedAt: new Date("2026-12-15T05:00:00Z") })), pdf: pdfOf(buildReportPdf({ doc, annexures: buildAnnexures(doc) })).replace(/\s+/g, " ") });
 const each = (doc, fn) => { for (const [k, t] of Object.entries(surfaces(doc))) fn(t, k); };
 const day = (d, raw, status = "done", finished = null, loaded = finished) => ({ transaction_date: d, raw_rows: raw, mapped_rows: raw, raw_inserted_at: raw ? loaded : null, latest_job_status: status, latest_job_finished_at: finished });
-const evidence = (days, confirmed, empty = [], busy = 0) => ({ contract: "SALES_IMPORT_EVIDENCE_V1", days, confirmed_days: confirmed, in_progress_days: busy, confirmed_empty_dates: empty });
+const evidence = (days, confirmed, empty = [], busy = 0, failed = 0) => ({ contract: "SALES_IMPORT_EVIDENCE_V2", days, confirmed_days: confirmed, in_progress_days: busy, failed_days: failed, confirmed_empty_dates: empty });
 const none = (x, extra = {}) => Object.assign(x, { observed_mapped_amount: null, status: "UNAVAILABLE", source_watermark: null, unavailable_reason: "NO_TRANSACTIONS_RECORDED", availability: { state: "AVAILABLE_THROUGH_REQUEST", latest_mapped_date: "2026-12-14" } }, extra);
 
-test("a day the completed import confirms as empty reads 'No sales recorded' on every surface, with no percentage against it", () => {
-  const doc = get("daily", (S) => { none(S.sales.data.previous); S.sales_coverage.data.days = [day("2026-12-13", null, "done", "2026-12-14T03:40:00Z"), day("2026-12-14", 90, "done", "2026-12-15T03:40:00Z")]; });
+test("a day an accepted import confirms as empty reads 'No sales recorded' on every surface, with no percentage against it", () => {
+  const doc = get("daily", (S) => { none(S.sales.data.previous, { import_evidence: evidence(1, 1, [S.sales.data.previous.from]) }); S.sales_coverage.data.days = [day("2026-12-13", null, "done", "2026-12-14T03:40:00Z"), day("2026-12-14", 90, "done", "2026-12-15T03:40:00Z")]; });
   const s = managementView(doc).sales;
   assert.equal(s.bars[1].value, "No sales recorded"); assert.match(surfaces(doc).pdf, /Previous day: no sales recorded\./, "page 1 of the PDF says it beside the chart"); assert.equal(s.previous, null);
-  each(doc, (t, k) => { assert.match(t, /No sales recorded/, k); assert.match(t, /the import is complete/, k); });
+  each(doc, (t, k) => { assert.match(t, /No sales recorded/, k); assert.match(t, /the accepted import confirms it/, k); });
 });
 
 test("an empty day that no import confirms is 'Not confirmed', never zero and never 'No sales recorded'", () => {
   const doc = get("daily", (S) => none(S.sales.data.prior_year));
-  each(doc, (t, k) => { assert.match(t, /Not confirmed/, k); assert.match(t, /no completed import confirms it, so it is not treated as zero/, k); assert.doesNotMatch(t, /No sales recorded/, k); });
+  each(doc, (t, k) => { assert.match(t, /Not confirmed/, k); assert.match(t, /no evidence of an accepted import that confirms it, so it is not treated as zero/, k); assert.doesNotMatch(t, /No sales recorded/, k); });
   // an import that finished before the day closed proves nothing either
   const early = get("daily", (S) => { none(S.sales.data.previous); S.sales_coverage.data.days = [day("2026-12-13", null, "done", "2026-12-13T12:00:00Z")]; });
   assert.equal(M.salesReading(early, M.salesTriple(early, "sales").previous).state, "UNCONFIRMED");
@@ -45,8 +45,36 @@ test("the server's import evidence covers periods outside the report month, and 
   assert.equal(read(evidence(1, 1, [d])), "NONE");
   assert.equal(read(evidence(1, 0)), "UNCONFIRMED");
   assert.equal(read(evidence(1, 0, [], 1)), "IMPORTING");
-  assert.equal(read({ ...evidence(1, 1, [d]), contract: "OTHER" }), "UNCONFIRMED");
+  assert.equal(read(evidence(1, 0, [], 0, 1)), "UNCONFIRMED", "a failed latest import");
+  for (const contract of ["OTHER", "SALES_IMPORT_EVIDENCE_V1"]) assert.equal(read({ ...evidence(1, 1, [d]), contract }), "UNCONFIRMED");
+  assert.equal(read({ ...evidence(1, 1, [d]), failed_days: undefined }), "UNCONFIRMED", "every count must be stated");
+  assert.equal(read(evidence(1, 1, ["2024-01-01"])), "UNCONFIRMED", "a day outside the period proves nothing");
+  assert.equal(read(evidence(2, 2, [d])), "UNCONFIRMED", "evidence for another number of days");
+  assert.equal(read(evidence(1, 1, [d, d])), "UNCONFIRMED", "a repeated day");
   assert.equal(read(evidence(1, 0, [d])), "UNCONFIRMED", "more empty days than confirmed days does not reconcile");
+});
+
+test("the coverage section alone never proves a day without sales: finished job, missing count, explicit zero, failed or running import", () => {
+  const state = (x, ev) => { const doc = get("daily", (S) => { none(S.sales.data.previous, ev ? { import_evidence: ev(S.sales.data.previous.from) } : {}); S.sales_coverage.data.days = x ? [x] : []; }); return M.salesReading(doc, M.salesTriple(doc, "sales").previous); };
+  const late = "2026-12-14T03:40:00Z", one = (d) => evidence(1, 1, [d]);
+  for (const x of [null, day("2026-12-13", null, "done", late), day("2026-12-13", 0, "done", late), { ...day("2026-12-13", null, "done", late), state: "NO_RAW_ROWS_NOT_CERTIFIED" }, day("2026-12-13", null, null)]) { const r = state(x); assert.equal(r.state, "UNCONFIRMED"); assert.equal(r.value, "Not confirmed"); }
+  assert.equal(M.salesDayEvidence({ sections: { sales_coverage: { status: "OK", data: { days: [day("2026-12-13", null, "done", late)] } } } }, "2026-12-13").state, "NO_EVIDENCE", "a missing count is not zero");
+  assert.match(state(day("2026-12-13", null, "error", late)).note, /latest sales import .* failed/);
+  assert.equal(state(day("2026-12-13", null, "queued")).state, "IMPORTING");
+  // accepted evidence is overruled by anything in the same report that contradicts it
+  assert.equal(state(day("2026-12-13", null, "done", late), one).state, "NONE");
+  assert.equal(state(day("2026-12-13", 12, "done", late), one).state, "UNCONFIRMED", "raw rows exist");
+  assert.equal(state(day("2026-12-13", null, "error", late), one).state, "UNCONFIRMED", "a later import failed");
+  assert.equal(state(day("2026-12-13", null, "in_progress"), one).state, "IMPORTING");
+});
+
+test("a day with sales: a later failed import is stated, and rows loaded before the day closed are never a full day", () => {
+  const read = (x) => { const doc = get("daily", (S) => { S.sales_coverage.data.days = [x]; }); return M.salesReading(doc, M.salesTriple(doc, "sales").current); };
+  const late = "2026-12-15T03:40:00Z", early = "2026-12-14T09:00:00Z";
+  assert.equal(read(day("2026-12-14", 40, "done", late)).note, "");
+  assert.match(read(day("2026-12-14", 40, "error", late)).note, /later sales import .* failed\. The figure is from the import before it/);
+  assert.equal(read(day("2026-12-14", 40, "done", late, early)).state, "PART_DAY", "a later job does not make earlier rows complete");
+  assert.equal(read(day("2026-12-14", 40, "error", late, early)).state, "PART_DAY");
 });
 
 test("importing, not yet available, not fully valued and a day imported before it closed each say so", () => {

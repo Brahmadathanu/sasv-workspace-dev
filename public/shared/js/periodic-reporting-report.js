@@ -261,7 +261,7 @@ export function buildReportPdf({ doc, annexures = [], onStep, exportedAt = null 
   if (v.sales.available) { f.h2("Sales against the comparison periods", { keep: 70 }); salesBars(f, doc); }
   if (p.active) { f.h2(`Active batches by stage${p.active.read ? ` — ${p.active.read}` : ""}`, { keep: 60 }); f.stack(p.active.stages.map((x) => ({ label: x.label, n: x.n, color: M.STAGE_HEX[x.state] }))); }
   if (full && m.short.total) { f.h2("Are shortages covered by approved indents?", { keep: 60 }); f.stack(m.coverage.map((c) => ({ label: c.label, n: c.n, color: covColor[c.code] }))); }
-  if (fin.available) { f.h2("Outstanding balances", { keep: 50 }); f.table({ cols: [{ h: "Balance" }, { h: "Total", n: 1 }, { h: "Older than 90 days", n: 1 }], rows: fin.groups.map((x) => [x.kind, x.total, x.over !== null ? `${x.over}${x.share ? ` (${x.share})` : ""}` : "not available"]), widths: [220, 130, 150], size: 8 }); }
+  if (fin.available) { f.h2("Outstanding balances", { keep: 50 }); f.table({ cols: [{ h: "Balance" }, { h: "Total", n: 1 }, { h: "Older than 90 days", n: 1 }], rows: fin.groups.map((x) => [x.kind, x.total, x.over !== null ? `${x.over}${x.share ? ` (${x.shareText})` : ""}` : "not available"]), widths: [200, 120, 180], size: 8 }); for (const x of fin.groups) if (x.note) f.note(`${x.kind}: ${x.note}`); }
   if (m.stockValue) f.note(`Materials stock value at known rates: ${m.stockValue.total}${m.stockValue.split ? ` (${m.stockValue.split})` : ""}. ${m.stockValue.note}`);
   if (m.interimText) f.note(m.interimText);
 
@@ -458,7 +458,7 @@ function finishedSection(f, doc, v) {
 
 function financeSection(f, doc, fin) {
   if (!fin.available) { f.p(fin.note); return; }
-  f.table({ keep: 99, cols: [{ h: "Balance" }, { h: "Total", n: 1 }, { h: "Older than 90 days", n: 1 }, { h: "Share", n: 1 }], rows: fin.groups.map((x) => [x.kind, x.total, x.over ?? "not available", x.share ?? "—"]), widths: [200, 110, 120, 60], size: 8 });
+  f.table({ keep: 99, cols: [{ h: "Balance" }, { h: "Total", n: 1 }, { h: "Older than 90 days", n: 1 }, { h: "Share", n: 1 }], rows: fin.groups.map((x) => [x.kind, x.total, x.over ?? "not available", x.shareText ?? "—"]), widths: [170, 110, 120, 90], size: 8 });
   for (const x of fin.groups) if (x.note) f.note(`${x.kind}: ${x.note}`);
   const fv = M.financeVm(doc), bl = fv?.bounds?.length ? M.bandLabels(fv.bounds) : [];
   if (doc.kind === "monthly" && bl.length && fv.groups.every((x) => x.buckets?.length === bl.length)) {

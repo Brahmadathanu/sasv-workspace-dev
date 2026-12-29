@@ -79,7 +79,7 @@ test("double-click sends one request and exporting never re-fetches", { timeout:
   const n = app.mock.st.calls.length;
   const [dl] = await Promise.all([p.waitForEvent("download", { timeout: 120000 }), p.click('.pr-lens [data-act="pdf"]')]);
   assert.ok(await dl.path());
-  assert.equal(app.mock.st.calls.length, n, "the export uses the displayed payload; the server is not read again");
+  assert.deepEqual(app.mock.st.calls.slice(n).map((c) => c.name), ["ei_capabilities"], "the export uses the displayed payload: only the reader's access is confirmed, no report data is read again");
   await app.close();
 });
 

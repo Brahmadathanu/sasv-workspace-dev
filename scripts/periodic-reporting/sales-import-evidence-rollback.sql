@@ -4,7 +4,7 @@ SET LOCAL lock_timeout='3s';
 DO $guard$
 DECLARE h text:=md5(pg_get_functiondef('periodic_private.sales(date,date)'::regprocedure));
 BEGIN
- IF h<>'f8a995e8233e54a4ca6cbffa70f50c9f' THEN RAISE EXCEPTION 'periodic_private.sales is not the version this rollback reverses (found %)',h; END IF;
+ IF h<>'3fbf8ff203a876dc0230bb9765814838' THEN RAISE EXCEPTION 'periodic_private.sales is not the version this rollback reverses (found %)',h; END IF;
 END $guard$;
 CREATE OR REPLACE FUNCTION periodic_private.sales(a date, b date)
  RETURNS jsonb

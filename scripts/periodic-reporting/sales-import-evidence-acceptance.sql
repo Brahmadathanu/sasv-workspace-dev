@@ -4,10 +4,10 @@ CREATE FUNCTION pg_temp.ck(ok boolean,label text) RETURNS void LANGUAGE plpgsql 
 -- existing keys are byte-identical to the preimage for every range, and only one key is added
 SELECT pg_temp.ck(NOT EXISTS(SELECT FROM before_rows r WHERE periodic_private.sales(r.a,r.b)-'import_evidence' IS DISTINCT FROM r.j),'existing keys unchanged');
 SELECT pg_temp.ck(NOT EXISTS(SELECT FROM before_rows r WHERE NOT periodic_private.sales(r.a,r.b) ? 'import_evidence'),'key present');
--- 1 Dec (Sunday-like): completed import after the day closed, no rows: verified empty
+-- 6 Dec: completed import after the day closed, no rows: verified empty
 SELECT pg_temp.ck(periodic_private.sales('2026-12-06','2026-12-06')#>'{import_evidence,confirmed_empty_dates}'='["2026-12-06"]','verified empty day');
 -- no job on record: not verified
-SELECT pg_temp.ck(periodic_private.sales('2025-12-07','2025-12-07')->'import_evidence'='{"contract":"SALES_IMPORT_EVIDENCE_V1","days":1,"confirmed_days":0,"in_progress_days":0,"confirmed_empty_dates":[]}','unverified empty day');
+SELECT pg_temp.ck(periodic_private.sales('2025-12-07','2025-12-07')->'import_evidence'='{"contract":"SALES_IMPORT_EVIDENCE_V2","days":1,"confirmed_days":0,"in_progress_days":0,"failed_days":0,"confirmed_empty_dates":[]}','unverified empty day');
 -- an import finished before the day closed (23:59 IST) proves nothing; one finished at 00:00 IST the next day does
 SELECT pg_temp.ck(periodic_private.sales('2026-12-08','2026-12-08')#>>'{import_evidence,confirmed_days}'='0','same-day import is not confirmation');
 SELECT pg_temp.ck(periodic_private.sales('2026-12-09','2026-12-09')#>>'{import_evidence,confirmed_days}'='1','boundary at midnight IST');
@@ -15,6 +15,9 @@ SELECT pg_temp.ck(periodic_private.sales('2026-12-09','2026-12-09')#>>'{import_e
 SELECT pg_temp.ck(periodic_private.sales('2026-12-10','2026-12-10')#>>'{import_evidence,confirmed_days}'='0','rejected import');
 SELECT pg_temp.ck(periodic_private.sales('2026-12-11','2026-12-11')#>>'{import_evidence,confirmed_days}'='0','failed import');
 SELECT pg_temp.ck(periodic_private.sales('2026-12-12','2026-12-12')->'import_evidence' @> '{"confirmed_days":0,"in_progress_days":1}','import in progress');
+-- company, source fetch, acceptance mark and the latest attempt all matter: of 1 to 9 November only the control is confirmed
+SELECT pg_temp.ck(periodic_private.sales('2026-11-01','2026-11-09')->'import_evidence'='{"contract":"SALES_IMPORT_EVIDENCE_V2","days":9,"confirmed_days":1,"in_progress_days":1,"failed_days":2,"confirmed_empty_dates":["2026-11-01"]}','only the fully evidenced empty day is confirmed');
+SELECT pg_temp.ck(periodic_private.sales(d::date,d::date)#>'{import_evidence,confirmed_empty_dates}'='[]','not confirmed: '||d::date) FROM generate_series(timestamp '2026-11-02',timestamp '2026-11-09',interval '1 day') d;
 -- the latest sales date does not matter to the evidence: 13 Dec is after the last row and is still a verified empty day
 SELECT pg_temp.ck(periodic_private.sales('2026-12-13','2026-12-13')->>'unavailable_reason'='SALES_NOT_YET_AVAILABLE' AND periodic_private.sales('2026-12-13','2026-12-13')#>'{import_evidence,confirmed_empty_dates}'='["2026-12-13"]','trailing Sunday verified');
 SELECT pg_temp.ck(periodic_private.sales('2026-12-07','2026-12-13')->'import_evidence' @> '{"days":7}','weekly range');

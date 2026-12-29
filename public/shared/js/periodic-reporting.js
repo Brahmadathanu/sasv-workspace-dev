@@ -25,7 +25,7 @@ const api = liveApi(supabase);
 
 const S = {
   nav: null, detail: null, annex: null, // detail: the card whose overlay is open
-  access: { status: "loading", caps: null }, userId: null, sig: "",
+  access: { status: "loading", caps: null }, userId: null, owner: null, sig: "", // owner: the account whose session read the held report
   kind: "daily", end: C.defaultEnd("daily"), view: "report", // report | annex
   qty: "idle", qtyAbort: null, // the supplementary quantities read: idle | loading | ready | failed. Exports wait only while it is loading.
   doc: null, abort: null, // the complete on-demand document, in memory only
@@ -41,7 +41,7 @@ function stopQuantities(state = "idle") { const a = S.qtyAbort; S.qtyAbort = nul
 function dropReport() {
   try { S.abort?.abort(); } catch { /* ignore */ }
   stopQuantities();
-  S.abort = null; S.inflight = false; S.doc = null; S.ctx = null; S.ctxError = null; S.live = {}; S.loading = new Set(); S.liveErrors = {}; S.full = new Set(); S.gen = IDLE(); S.detail = null; S.diag = null; setDiagOpen(false, false); S.ready = { checking: false, reading: null, until: 0, supported: true, canRequest: true }; annexCache = { key: "", list: [] }; S.docStages = null; S.refusal = null; S.diag = null;
+  S.abort = null; S.inflight = false; S.doc = null; S.owner = null; S.ctx = null; S.ctxError = null; S.live = {}; S.loading = new Set(); S.liveErrors = {}; S.full = new Set(); S.gen = IDLE(); S.detail = null; S.diag = null; setDiagOpen(false, false); S.ready = { checking: false, reading: null, until: 0, supported: true, canRequest: true }; annexCache = { key: "", list: [] }; S.docStages = null; S.refusal = null; S.diag = null;
 }
 function clearSensitive(reason) { S.epoch++; dropReport(); closeDialog({ restore: false }); S.notice = reason ? { tone: "warn", text: reason } : null; }
 
@@ -49,6 +49,18 @@ function clearSensitive(reason) { S.epoch++; dropReport(); closeDialog({ restore
 const SWITCHED = "A different account is now signed in. The report held for the previous account was cleared.";
 // Everything held belongs to the account that read it: it is dropped before the new account's access is read.
 function accountChanged(id) { clearSensitive(SWITCHED); S.userId = id; readSig = ""; S.access = { status: "loading", caps: null }; if (S.busy) setBusy(null); render(); }
+function signedOut() { accessSeq++; clearSensitive(); S.userId = null; readSig = ""; S.access = { status: "nosession", caps: null }; if (S.busy) setBusy(null); if (host) render(); }
+/** The account of the current session: { id } when a valid session names one, { none: true } without a session, { failed: true } when that could not be established. */
+async function sessionAccount() {
+  let timer;
+  try {
+    const { data, error } = await Promise.race([supabase.auth.getSession(), new Promise((_, no) => { timer = setTimeout(() => no(new Error("timeout")), 10000); })]);
+    if (error || !data) return { failed: true };
+    if (!data.session) return { none: true };
+    const { access_token: token, expires_at: until, user } = data.session;
+    return !token || !user?.id || (until && until * 1000 <= Date.now()) ? { failed: true } : { id: user.id };
+  } catch { return { failed: true }; } finally { clearTimeout(timer); }
+}
 let accessSeq = 0; // only the latest access read counts; an earlier one may belong to the previous account
 /** The current access, or null when a later read has replaced this one. */
 async function readAccess() {
@@ -140,8 +152,13 @@ async function generateDocument(epoch, stages, keep = false) {
   const ctl = new AbortController(); S.abort = ctl; S.inflight = true;
   S.gen = { ...IDLE(), state: "loading" };
   render();
+  // The report belongs to the account whose session asks for it, and that session must still be the same one when the answer arrives.
+  const asked = await sessionAccount();
+  if (epoch !== S.epoch) return;
+  if (asked.none) return signedOut();
+  if (asked.id && asked.id !== S.userId) return onAccount(asked.id);
   let r;
-  try { r = await api.document(kind, end, kind === "wip" ? { signal: ctl.signal, stages } : { signal: ctl.signal }); }
+  try { if (!asked.id) throw new ReportError({ kind: "session", title: "Sign-in not confirmed", message: "Your sign-in could not be confirmed.", retryRead: true }); r = await api.document(kind, end, kind === "wip" ? { signal: ctl.signal, stages } : { signal: ctl.signal }); }
   catch (e) {
     if (epoch !== S.epoch) return; // a stale answer (the selection changed since) never touches the current report or the in-flight marker
     S.inflight = false;
@@ -153,10 +170,14 @@ async function generateDocument(epoch, stages, keep = false) {
     return handleError(info, "ctx");
   }
   if (epoch !== S.epoch) return;
+  const now = await sessionAccount();
+  if (epoch !== S.epoch) return;
+  if (now.none) return signedOut();
+  if (now.id && now.id !== asked.id) return onAccount(now.id);
   S.inflight = false;
   S.abort = null;
   try { assertDocument(r.doc, kind, end); } catch (e) { if (keep && S.doc) return failedWithHeld(e instanceof ReportError ? e : new ReportError(C.classifyError(e), e)); S.gen = IDLE(); return handleError(e, "ctx"); }
-  S.doc = { ...r.doc, generated_at: r.doc.generated_at || new Date().toISOString() }; S.docStages = kind === "wip" ? stages : null;
+  S.doc = { ...r.doc, generated_at: r.doc.generated_at || new Date().toISOString() }; S.docStages = kind === "wip" ? stages : null; S.owner = asked.id;
   S.gen = { ...IDLE(), state: "ready", at: S.doc.generated_at };
   S.diag = { state: "idle" };
   // The quantities request leaves before the report is drawn: drawing a long report holds the browser, and the request would otherwise wait behind it.
@@ -403,7 +424,7 @@ function closeDialog({ restore = true } = {}) {
 
 // ---- exports ------------------------------------------------------------------------------------------------------------------------------
 // Two formats from the one in-memory document: a WhatsApp infographic and a complete A4 PDF. They need the export right and the complete document,
-// and read nothing further from the server. The manufacturing statement exports a PDF and a CSV of the same displayed table; it has no infographic.
+// and read no report data again; the account and its access are confirmed first. The manufacturing statement exports a PDF and a CSV of the same displayed table; it has no infographic.
 const exportRight = (caps = S.access.caps) => caps?.specialized?.export?.view === true || caps?.specialized?.export?.edit === true;
 const stmtReady = () => ST.statementOf(S.doc, S.docStages).state === "OK";
 function exportWhy() {
@@ -420,15 +441,30 @@ function exportDoc() {
   if (why) { S.notice = { tone: "warn", text: why + "." }; render(); return null; }
   return S.doc;
 }
-// Checked at the moment of export: a report is never exported by an account other than the one that read it. With no session to compare, the sign-out handler has already cleared it.
-async function sameAccount() {
-  const epoch = S.epoch;
-  try {
-    const { data } = await supabase.auth.getSession(), id = data?.session?.user?.id;
-    if (id && S.userId && id !== S.userId) { onAccount(id); return false; }
-  } catch { /* the session could not be read; the event handler remains in force */ }
-  return epoch === S.epoch;
+const refuseExport = (text) => { S.notice = { tone: "warn", text }; render(); return false; };
+// An export needs a valid session of the account that read the held report. Anything else refuses: signed out, another account, or a session that could not be read.
+async function ownerPresent() {
+  const epoch = S.epoch, s = await sessionAccount();
+  if (epoch !== S.epoch || !host) return false;
+  if (s.none) { signedOut(); return false; }
+  if (s.failed) return refuseExport("Nothing was exported: your sign-in could not be confirmed. Try again, or sign in again.");
+  if (s.id !== S.userId) { onAccount(s.id); return false; }
+  if (!S.owner || s.id !== S.owner) { clearSensitive(SWITCHED); render(); return false; }
+  return true;
 }
+// Before an export starts, the account's current access is confirmed as well: a report read under other rights is cleared, not exported.
+async function mayExport() {
+  if (!(await ownerPresent())) return false;
+  const epoch = S.epoch;
+  let next = null; try { next = await readAccess(); } catch { /* not confirmed */ }
+  if (epoch !== S.epoch || !host) return false;
+  if (next?.status === "nosession") { signedOut(); return false; }
+  if (!next || next.status === "error" || next.status === "unavailable") return refuseExport("Nothing was exported: your access could not be confirmed. Try again.");
+  applyAccess(next);
+  return epoch === S.epoch && !exportWhy();
+}
+let checking = false; // one export check at a time
+async function cleared() { if (checking) return false; checking = true; try { return await mayExport(); } finally { checking = false; } }
 async function withExport(title, fn) {
   if (S.busy) return;
   exportTrigger = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
@@ -438,7 +474,7 @@ async function withExport(title, fn) {
 }
 // Share infographic: one portrait image. The share sheet needs a fresh tap on iPhone, so the finished image is shown with Share and Save buttons.
 async function shareInfographic() {
-  const d = exportDoc(); if (!d || !(await sameAccount())) return;
+  const d = exportDoc(); if (!d || !(await cleared())) return;
   const epoch = S.epoch;
   const exportedAt = new Date();
   const card = infographicCard(d, { exportedAt });
@@ -449,7 +485,7 @@ async function shareInfographic() {
     try { const [im] = await X.cardImages([card], { onProgress: () => step("Drawing the infographic") }); shown = im; }
     catch (e) { if (e instanceof X.RasterUnavailable) { fallback = e.message; return; } throw e; }
   });
-  if (epoch !== S.epoch) return; // signed out or switched account while the image was drawn
+  if (epoch !== S.epoch || !(await ownerPresent())) return; // signed out or switched account while the image was drawn
   if (shown) openInfographicDialog(shown, new File([shown.blob], `${X.fileStem(d)}-infographic.png`, { type: "image/png" }));
   else if (fallback) openCardViewer(card, fallback);
 }
@@ -462,11 +498,13 @@ function openCardViewer(card, why) {
 function openInfographicDialog(im, file) {
   const url = URL.createObjectURL(im.blob);
   const canShare = !!navigator.canShare?.({ files: [file] });
-  openDialog(`<h2>Infographic ready</h2><p>${esc(K().title)} · ${esc(C.periodLabel(S.kind, S.end))}. One portrait image (${im.width} × ${im.height} px) for WhatsApp.</p><div class="pr-imgstrip pr-imgone"><figure><img src="${url}" alt="${esc(K().title)} infographic for ${esc(C.periodLabel(S.kind, S.end))}"></figure></div><div class="pr-dlg-actions">${canShare ? `<button class="pr-btn pr-btn-primary" data-act2="share">Share…</button>` : ""}<a class="pr-btn${canShare ? "" : " pr-btn-primary"}" href="${url}" download="${esc(file.name)}">Save image</a><button class="pr-btn pr-btn-ghost" data-act="dlg-close">Close</button></div>`);
+  openDialog(`<h2>Infographic ready</h2><p>${esc(K().title)} · ${esc(C.periodLabel(S.kind, S.end))}. One portrait image (${im.width} × ${im.height} px) for WhatsApp.</p><div class="pr-imgstrip pr-imgone"><figure><img src="${url}" alt="${esc(K().title)} infographic for ${esc(C.periodLabel(S.kind, S.end))}"></figure></div><div class="pr-dlg-actions">${canShare ? `<button class="pr-btn pr-btn-primary" data-act2="share">Share…</button>` : ""}<button class="pr-btn${canShare ? "" : " pr-btn-primary"}" data-act2="save">Save image</button><button class="pr-btn pr-btn-ghost" data-act="dlg-close">Close</button></div>`);
   dlgEl.classList.add("pr-dlg-wide");
   const mine = dlgEl;
   mine.addEventListener("click", async (ev) => {
-    if (ev.target.closest("[data-act2]")?.dataset.act2 !== "share") return;
+    const act = ev.target.closest("[data-act2]")?.dataset.act2;
+    if (!act || !(await ownerPresent()) || dlgEl !== mine) return; // the finished image belongs to the same account as its report
+    if (act === "save") return X.download(file, file.name);
     const ok = await X.shareFiles([file], { title: `${K().title} · ${C.periodLabel(S.kind, S.end)}` });
     if (!ok) { S.notice = { tone: "warn", text: "This device could not open the share sheet. Use Save image." }; render(); }
   });
@@ -477,24 +515,24 @@ function openInfographicDialog(im, file) {
 async function downloadPdf() {
   const d = exportDoc(); if (!d) return;
   if (S.kind === "wip") return wipDownload();
-  if (!(await sameAccount())) return;
+  if (!(await cleared())) return;
   const exportedAt = new Date(), epoch = S.epoch;
   await withExport("Building the A4 PDF", async (step) => {
     const ann = buildAnnexures(d);
     const bytes = await X.managementPdf({ doc: d, annexures: ann, onStep: step, exportedAt });
-    if (epoch !== S.epoch) return;
+    if (epoch !== S.epoch || !(await ownerPresent())) return;
     X.download(bytes, `${X.fileStem(d)}.pdf`, "application/pdf");
     S.notice = { tone: "ok", text: "PDF created: the concise management report, with selected schedules." };
   });
   render();
 }
 async function wipDownload() {
-  const d = exportDoc(); if (!d || !(await sameAccount())) return;
+  const d = exportDoc(); if (!d || !(await cleared())) return;
   const exportedAt = new Date();
   try { X.download(ST.statementPdf(d, S.docStages, { exportedAt }), `${ST.fileStem(d, S.docStages)}.pdf`, "application/pdf"); S.notice = { tone: "ok", text: "PDF created: the manufacturing inventory statement." }; render(); } catch (e) { showError(e); }
 }
 async function wipCsv() {
-  const d = exportDoc(); if (!d || !(await sameAccount())) return;
+  const d = exportDoc(); if (!d || !(await cleared())) return;
   const exportedAt = new Date();
   try { X.download(ST.statementCsv(d, S.docStages, { exportedAt }), `${ST.fileStem(d, S.docStages)}.csv`, "text/csv;charset=utf-8"); S.notice = { tone: "ok", text: "CSV created: the same table, with the source figures unrounded." }; render(); } catch (e) { showError(e); }
 }
@@ -681,6 +719,10 @@ async function refreshAccess() {
   if (next.status === "nosession") { clearSensitive(); S.userId = null; S.access = next; return render(); }
   if (was !== S.userId) { S.access = next; readSig = next.caps ? capabilitySignature(next.caps) : ""; return render(); } // another account: nothing granted earlier is kept, whatever the answer
   if (next.status === "error" || next.status === "unavailable") return; // keep what was granted; the server enforces every request
+  applyAccess(next);
+}
+// A change of rights clears what was read under the earlier ones.
+function applyAccess(next) {
   const sig = capabilitySignature(next.caps);
   const had = readSig;
   S.access = next; readSig = next.caps ? sig : readSig;
@@ -716,7 +758,7 @@ export async function mountPeriodicLens(container) {
     if (t && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(ev.key)) { const all = [...host.querySelectorAll("#prViews .sx-tab")], i = all.indexOf(t); const n = all[ev.key === "Home" ? 0 : ev.key === "End" ? all.length - 1 : (i + (ev.key === "ArrowRight" ? 1 : -1) + all.length) % all.length]; ev.preventDefault(); S.view = n.dataset.v; S.detail = null; render(); document.getElementById("prView-" + S.view)?.focus(); return; } if (ev.key === "Tab") trapTab(ev); if (ev.key === "Escape" && S.diagOpen) { ev.preventDefault(); closeDiag(); } else if (ev.key === "Escape" && S.detail) { S.detail = null; showOverlay(); } });
   document.addEventListener("visibilitychange", onVisible); window.addEventListener("focus", recheck);
   const sub = supabase.auth.onAuthStateChange?.((event, session) => {
-    if (event === "SIGNED_OUT") { accessSeq++; clearSensitive(); S.userId = null; readSig = ""; S.access = { status: "nosession", caps: null }; if (host) render(); }
+    if (event === "SIGNED_OUT") signedOut();
     else if (session?.user?.id && (S.userId || S.access.status === "nosession")) onAccount(session.user.id);
   });
   disposers.push(() => { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("focus", recheck); sub?.data?.subscription?.unsubscribe?.(); });

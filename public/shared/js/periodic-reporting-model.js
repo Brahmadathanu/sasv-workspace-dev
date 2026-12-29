@@ -21,12 +21,13 @@ export function sectionWhy(doc, key, subject) {
 }
 
 // ---- sales ---------------------------------------------------------------------------------------------------------------------------
-// Optional server evidence (SALES_IMPORT_EVIDENCE_V1): which days of a period had a completed import after the day closed. An older server does not send it.
+// Optional server evidence (SALES_IMPORT_EVIDENCE_V2): the days whose latest sales import, for the company that owns the date, was accepted and finished after the day closed, from a source file
+// that was itself accepted and fetched after the day closed. Only this proves a day without sales. An older server does not send it, and then no empty day is confirmed.
 function importEvidence(o) {
   const e = obj(o?.import_evidence);
-  if (!e || e.contract !== "SALES_IMPORT_EVIDENCE_V1" || !Array.isArray(e.confirmed_empty_dates)) return null;
-  const days = num(e.days), confirmed = num(e.confirmed_days), busy = num(e.in_progress_days);
-  return [days, confirmed, busy].includes(null) || !(days > 0) || confirmed > days || e.confirmed_empty_dates.length > confirmed ? null : { days, confirmed, busy, empty: e.confirmed_empty_dates.map((x) => String(x).slice(0, 10)) };
+  if (!e || e.contract !== "SALES_IMPORT_EVIDENCE_V2" || !Array.isArray(e.confirmed_empty_dates)) return null;
+  const days = num(e.days), confirmed = num(e.confirmed_days), busy = num(e.in_progress_days), failed = num(e.failed_days), span = daysOf(o.from, o.to), empty = e.confirmed_empty_dates.map(ymd);
+  return [days, confirmed, busy, failed].includes(null) || !(days > 0) || days !== span.length || confirmed + busy + failed > days || empty.length > confirmed || new Set(empty).size !== empty.length || empty.some((x) => !span.includes(x)) ? null : { days, confirmed, busy, failed, empty };
 }
 export function salesTriple(doc, key) {
   const d = dataOf(doc, key);
@@ -34,18 +35,20 @@ export function salesTriple(doc, key) {
   const one = (o) => (obj(o) ? { amount: num(o.observed_mapped_amount), status: o.status || "", from: o.from || null, to: o.to || null, watermark: o.source_watermark || null, reason: o.unavailable_reason || null, availability: obj(o.availability) ? o.availability.state || null : null, latest: ymd(o.availability?.latest_mapped_date), evidence: importEvidence(o) } : null);
   return { current: one(d.current), previous: one(d.previous), prior: one(d.prior_year), hasPrevious: "previous" in d };
 }
-// What the import records say about one day (from the coverage section, which lists the days of the report's own month). The latest import only proves a day when it finished after that day closed.
+// What the coverage section says about one day of the report's own month. It names the latest import job but neither its company nor whether its source was accepted, and the server marks an empty day
+// NO_RAW_ROWS_NOT_CERTIFIED. So it can qualify a day that has rows, and never proves a day without sales.
 const DAY_MS = 86400000, IST_OPEN = (day) => Date.parse(`${day}T00:00:00+05:30`);
 export function salesDayEvidence(doc, day) {
   const x = arr(dataOf(doc, "sales_coverage")?.days).filter(obj).find((r) => ymd(r.transaction_date) === day);
   if (!x) return { state: "NO_EVIDENCE", at: null };
-  const close = IST_OPEN(day) + DAY_MS, rows = num(x.raw_rows) || 0, st = String(x.latest_job_status || "").toLowerCase();
+  const close = IST_OPEN(day) + DAY_MS, rows = num(x.raw_rows), st = String(x.latest_job_status || "").toLowerCase();
   const loaded = Date.parse(x.raw_inserted_at || "") || 0, fin = st === "done" ? Date.parse(x.latest_job_finished_at || "") || 0 : 0;
-  if (rows > 0 && Math.max(loaded, fin) >= close) return { state: "COMPLETE", at: null };
-  if (!rows && fin >= close) return { state: "VERIFIED_NONE", at: null };
-  if (st === "queued" || st === "in_progress") return { state: "IMPORTING", at: null };
-  if (st === "error") return { state: "IMPORT_FAILED", at: null };
-  if (rows > 0 && (loaded || fin)) return { state: "BEFORE_CLOSE", at: new Date(Math.max(loaded, fin)).toISOString() };
+  const at = loaded ? new Date(loaded).toISOString() : null, busy = st === "queued" || st === "in_progress";
+  if (rows > 0 && loaded >= close) return { state: busy ? "REIMPORTING" : st === "error" ? "LATER_FAILED" : fin >= close ? "COMPLETE" : "NO_EVIDENCE", at };
+  if (busy) return { state: "IMPORTING", at: null };
+  if (st === "error") return { state: "IMPORT_FAILED", at };
+  if (rows > 0 && loaded) return { state: "BEFORE_CLOSE", at };
+  if ((rows === 0 || (rows === null && x.state === "NO_RAW_ROWS_NOT_CERTIFIED")) && fin >= close) return { state: "EMPTY_NOT_CERTIFIED", at: null };
   return { state: "NO_EVIDENCE", at: null };
 }
 const daysOf = (from, to) => { const out = []; if (!ymd(from) || !ymd(to)) return out; for (let t = Date.parse(`${ymd(from)}T00:00:00Z`); t <= Date.parse(`${ymd(to)}T00:00:00Z`) && out.length < 32; t += DAY_MS) out.push(new Date(t).toISOString().slice(0, 10)); return out; };
@@ -60,18 +63,21 @@ export function salesReading(doc, m) {
   const out = (state, value, short, note) => ({ state, value, short, note });
   if (!m) return out("MISSING", "Not available", "not available", "");
   const span = spanText(m.from, m.to), days = daysOf(m.from, m.to), ev = m.evidence, seen = days.map((d) => salesDayEvidence(doc, d)), last = seen[seen.length - 1];
-  const busy = ev ? ev.busy > 0 && ev.confirmed < ev.days : seen.some((x) => x.state === "IMPORTING");
+  const busy = ev?.busy > 0 || seen.some((x) => x.state === "IMPORTING");
   if (m.amount !== null) {
-    const none = new Set([...(ev?.empty || []), ...days.filter((d, i) => seen[i].state === "VERIFIED_NONE")]);
+    const none = new Set(ev?.empty || []);
     if (m.availability === "SOURCE_LAGS_REQUEST" && !(m.latest && days.length < 32 && days.filter((d) => d > m.latest).every((d) => none.has(d)))) return out("PARTIAL", null, "", "");
     if (last?.state === "IMPORTING") return out("PART_DAY", null, "", `Sales for ${spanText(m.to, m.to)} are still being imported, so this is not a full figure. Generate the report again when the import finishes.`);
     if (last?.state === "BEFORE_CLOSE") return out("PART_DAY", null, "", `Sales for ${spanText(m.to, m.to)} were last imported at ${fmtInstant(last.at)}, before the day closed, so this is not a full ${days.length > 1 ? "period" : "day"}. Generate the report again after the next sales import.`);
-    return m.amount === 0 ? out("ZERO", null, "", `The sales recorded for ${span} net to zero.`) : out("OBSERVED", null, "", "");
+    if (last?.state === "IMPORT_FAILED") return out("PART_DAY", null, "", `The latest sales import for ${spanText(m.to, m.to)} failed, so this may not be a full figure. Generate the report again after the next sales import.`);
+    const again = seen.some((x) => x.state === "IMPORT_FAILED") ? `The latest sales import for part of ${span} failed, so this may not be a full figure.` : seen.some((x) => x.state === "LATER_FAILED") ? `A later sales import for ${days.length > 1 ? "part of " : ""}${span} failed. The figure is from the import before it.` : "";
+    return m.amount === 0 ? out("ZERO", null, "", `The sales recorded for ${span} net to zero.${again ? ` ${again}` : ""}`) : out("OBSERVED", null, "", again);
   }
-  if (ev ? ev.empty.length === ev.days : days.length > 0 && seen.every((x) => x.state === "VERIFIED_NONE")) return out("NONE", "No sales recorded", "no sales recorded", `No sales were recorded ${days.length > 1 ? "from" : "on"} ${span}; the import is complete.`);
+  if (ev && ev.empty.length === ev.days && !busy && seen.every((x) => ["NO_EVIDENCE", "EMPTY_NOT_CERTIFIED"].includes(x.state))) return out("NONE", "No sales recorded", "no sales recorded", `No sales were recorded ${days.length > 1 ? "from" : "on"} ${span}; the accepted import confirms it.`);
   if (busy) return out("IMPORTING", "Import in progress", "import in progress", `Sales for ${span} are being imported. Generate the report again when the import finishes.`);
   if (m.reason === "SALES_NOT_YET_AVAILABLE" || ["NOT_AVAILABLE_FOR_PERIOD", "NO_SALES_DATA"].includes(m.availability)) return out("NOT_YET", "Not yet available", "not yet available", `Sales for ${span} are not yet available${m.latest ? `: the sales records run to ${fmtDate(m.latest)}` : ""}. This is not a zero.`);
-  if (m.reason === "NO_TRANSACTIONS_RECORDED") return out("UNCONFIRMED", "Not confirmed", "not confirmed", `No sales are on record for ${span}, but no completed import confirms it, so it is not treated as zero.`);
+  if (ev?.failed > 0 || seen.some((x) => x.state === "IMPORT_FAILED")) return out("UNCONFIRMED", "Not confirmed", "not confirmed", `The latest sales import for ${span} failed. No sales are on record, and this is not treated as zero.`);
+  if (m.reason === "NO_TRANSACTIONS_RECORDED") return out("UNCONFIRMED", "Not confirmed", "not confirmed", `No sales are on record for ${span}, but this report has no evidence of an accepted import that confirms it, so it is not treated as zero.`);
   if (m.status === "PARTIAL") return out("INCOMPLETE", "Not fully valued", "not fully valued", `Some sales lines for ${span} have no usable amount, so no total is shown.`);
   return out("MISSING", "Not available", "not available", "");
 }
@@ -96,10 +102,11 @@ export function salesCoverageDays(doc) {
   if (!obj(d) || !from || !to) return null;
   const by = new Map(arr(d.days).filter(obj).map((x) => [String(x.transaction_date || "").slice(0, 10), x]));
   const lag = new Set(arr(d.days_not_yet_available).map((x) => String(x).slice(0, 10)));
+  const proven = new Set(importEvidence(dataOf(doc, "sales")?.current)?.empty || []);
   const rows = [];
   for (let t = new Date(`${from}T00:00:00Z`); t.toISOString().slice(0, 10) <= to; t.setUTCDate(t.getUTCDate() + 1)) {
     const day = t.toISOString().slice(0, 10), x = by.get(day), raw = x ? num(x.raw_rows) : null, mapped = x ? num(x.mapped_rows) : null;
-    const reading = lag.has(day) ? "Not yet available from the source" : !x || (raw === null && mapped === null) ? (salesDayEvidence(doc, day).state === "VERIFIED_NONE" ? "No sales recorded; import complete" : "No rows recorded; not confirmed") : salesDayEvidence(doc, day).state === "BEFORE_CLOSE" ? "Imported before the day closed" : raw === null || mapped === null ? "Counts not stated" : raw === mapped ? "Raw and mapped rows agree" : mapped < raw ? `${raw - mapped} raw row${raw - mapped === 1 ? "" : "s"} not mapped` : "More mapped than raw rows";
+    const reading = lag.has(day) ? "Not yet available from the source" : !x || (raw === null && mapped === null) ? (proven.has(day) ? "No sales recorded; accepted import" : "No rows recorded; not confirmed") : salesDayEvidence(doc, day).state === "BEFORE_CLOSE" ? "Imported before the day closed" : raw === null || mapped === null ? "Counts not stated" : raw === mapped ? "Raw and mapped rows agree" : mapped < raw ? `${raw - mapped} raw row${raw - mapped === 1 ? "" : "s"} not mapped` : "More mapped than raw rows";
     rows.push({ date: day, raw, mapped, differs: raw !== null && mapped !== null && raw !== mapped, reading });
   }
   return { rows, differing: rows.filter((r) => r.differs).length, latestMapped: d.latest_mapped_date || null, latestRaw: d.latest_raw_date || null };
@@ -111,7 +118,7 @@ export function salesObservation(doc) {
   const sy = (v) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null), from = sy(doc?.from), to = sy(doc?.to), through = sy(d.latest_mapped_date);
   if (!from || !to) return null;
   const day = (s) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / 86400000, total = day(to) - day(from) + 1;
-  // A day that a completed import confirms as having no sales is observed, even when it is later than the last day with a sale.
+  // A day that an accepted import confirms as having no sales is observed, even when it is later than the last day with a sale.
   const none = new Set(importEvidence(dataOf(doc, "sales")?.current)?.empty || []), quiet = [...none].filter((x) => (!through || x > through) && x >= from && x <= to).length;
   const lag = arr(d.days_not_yet_available).map(sy).filter((x) => x && x >= from && x <= to && !none.has(x));
   const behind = through && through < to ? Math.max(0, day(to) - Math.max(day(through), day(from) - 1) - quiet) : 0, missing = Math.min(total, Math.max(new Set(lag).size, behind));
