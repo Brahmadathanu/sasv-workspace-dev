@@ -3,7 +3,7 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(cd "$HERE/../.." && pwd)"
 case "${PGHOST:-}" in /*|localhost|127.0.0.1|::1) ;; *) echo "REFUSED: PGHOST is not a local socket/loopback" >&2; exit 2;; esac
-DB=periodic_sales_import_fixture; Q=(psql -X -q -v ON_ERROR_STOP=1); MIG=scripts/periodic-reporting/prepared/20261229150000_periodic_sales_import_evidence.sql
+DB=periodic_sales_import_fixture; Q=(psql -X -q -v ON_ERROR_STOP=1); MIG=supabase/migrations/20261229150000_periodic_sales_import_evidence.sql
 cd "$ROOT"
 "${Q[@]}" -d postgres -c "DROP DATABASE IF EXISTS $DB" -c "CREATE DATABASE $DB"
 hash() { psql -X -d $DB -Atc "select md5(pg_get_functiondef('periodic_private.sales(date,date)'::regprocedure))"; }

@@ -45,6 +45,33 @@ INSERT INTO public.etl_jobs(job_type,params,status,created_at,started_at,finishe
  ('FETCH_VREG_LOCAL','ACCEPTED',true,'done',1,10,'2026-11-12'),('UPSERT_VREG_SALES','ACCEPTED',true,'done',1,20,'2026-11-12'),('FETCH_VREG_LOCAL',NULL,true,'error',2,20,'2026-11-12'), -- a later fetch failed
  ('UPSERT_VREG_SALES','ACCEPTED',false,'error',2,20,'2026-11-01') -- another company's later failure does not matter
  ) x(t,v,own,st,n,m,d);
+-- the worker's job modes: scheduled fetches are forced fresh, scheduled imports may only read the local file
+UPDATE public.etl_jobs SET params=params||CASE WHEN job_type='FETCH_VREG_LOCAL' THEN '{"force_refetch":true}'::jsonb ELSE '{"allow_fetch":false}'::jsonb END WHERE job_type IN ('FETCH_VREG_LOCAL','UPSERT_VREG_SALES');
+-- October: file identity. Each day copies the 1 November control; only 1 and 8 October keep the link between the validated file and the import.
+INSERT INTO public.etl_jobs(job_type,params,status,created_at,started_at,finished_at,vreg_date_extracted)
+ SELECT j.job_type,j.params,j.status,j.created_at-x.s,j.started_at-x.s,j.finished_at-x.s,x.d FROM public.etl_jobs j,(SELECT date '2026-10-01'+n d,(date '2026-11-01'-(date '2026-10-01'+n))*interval '1 day' s FROM generate_series(0,8) n) x
+ WHERE j.vreg_date_extracted='2026-11-01' AND j.status='done';
+UPDATE public.etl_jobs SET params=params||'{"allow_fetch":true,"force_refetch":true}' WHERE job_type='UPSERT_VREG_SALES' AND vreg_date_extracted='2026-10-02'; -- the import fetched its own copy
+UPDATE public.etl_jobs SET params=params||'{"force_refetch":false}' WHERE job_type='FETCH_VREG_LOCAL' AND vreg_date_extracted='2026-10-03'; -- the fetch reused an older file
+UPDATE public.etl_jobs SET params=params||'{"source_key":"synthetic"}' WHERE job_type='UPSERT_VREG_SALES' AND vreg_date_extracted='2026-10-04'; -- the import read a stored file
+UPDATE public.etl_jobs SET params=params-'allow_fetch' WHERE job_type='UPSERT_VREG_SALES' AND vreg_date_extracted='2026-10-05'; -- mode not stated: the worker may fetch
+INSERT INTO public.etl_jobs(job_type,params,status,created_at,started_at,finished_at,vreg_date_extracted)
+ SELECT x.t,x.p::jsonb,x.st::public.job_status,f.created_at-interval '1 hour',f.finished_at+x.a*interval '1 minute',CASE WHEN x.st='done' THEN f.finished_at+(x.a+1)*interval '1 minute' END,x.d FROM (VALUES
+  ('FETCH_VREG_LOCAL','{"company":"SYN 2025","force_refetch":true}','done',2,'2026-10-06'::date), -- another company's fetch overwrote the file
+  ('UPSERT_VREG_PURCHASES','{"allow_fetch":true,"force_refetch":true}','done',2,'2026-10-07'), -- another job refetched the file
+  ('UPSERT_VREG_PURCHASES','{"allow_fetch":false}','done',2,'2026-10-08'), -- a job that only reads the file does not matter
+  ('UPSERT_RM_PM_ISSUES','{}','in_progress',2,'2026-10-09')) x(t,p,st,a,d) -- a job that may write the file is still running
+ JOIN public.etl_jobs f ON f.vreg_date_extracted=x.d AND f.job_type='FETCH_VREG_LOCAL';
+-- September: a writer whose own times were lost or reset. Another company's fetch overwrote the file before the import; none of these days may be confirmed.
+INSERT INTO public.etl_jobs(job_type,params,status,created_at,started_at,finished_at,vreg_date_extracted)
+ SELECT j.job_type,j.params,j.status,j.created_at-x.s,j.started_at-x.s,j.finished_at-x.s,x.d FROM public.etl_jobs j,(SELECT date '2026-09-01'+n d,(date '2026-11-01'-(date '2026-09-01'+n))*interval '1 day' s FROM generate_series(0,2) n) x
+ WHERE j.vreg_date_extracted='2026-11-01' AND j.status='done';
+INSERT INTO public.etl_jobs(job_type,params,status,created_at,started_at,finished_at,vreg_date_extracted)
+ SELECT 'FETCH_VREG_LOCAL','{"company":"SYN 2025","force_refetch":true}',x.st::public.job_status,f.created_at-interval '1 hour',f.finished_at+x.a,f.finished_at+x.b,x.d FROM (VALUES
+  ('done',interval '3 hours',interval '4 hours','2026-09-01'::date), -- wrote, failed, and succeeded on a retry after the import
+  ('queued',NULL,NULL,'2026-09-02'), -- wrote, failed, and is waiting for its retry
+  ('done',NULL,interval '2 minutes','2026-09-03')) x(st,a,b,d) -- finished without a recorded start
+ JOIN public.etl_jobs f ON f.vreg_date_extracted=x.d AND f.job_type='FETCH_VREG_LOCAL';
 \ir sales-import-evidence-preimage.sql
 REVOKE ALL ON FUNCTION periodic_private.sales(date,date) FROM PUBLIC;
 CREATE TABLE before_rows AS SELECT a,b,periodic_private.sales(a,b) j FROM (VALUES

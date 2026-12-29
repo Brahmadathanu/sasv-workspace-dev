@@ -1,6 +1,6 @@
 # Periodic Reporting: reliability, wording and export readiness (29 December 2026)
 
-Status: draft pull request Brahmadathanu/sasv-workspace-dev#726. Nothing is merged, published or applied to production. Release token `20261229-pr37`. All figures below come from synthetic fixtures.
+Status: draft pull request Brahmadathanu/sasv-workspace-dev#726. Nothing is merged or published. One migration is registered; its deployment is recorded in the pull request and in the database's migration ledger. Release token `20261229-pr37`. All figures below come from synthetic fixtures.
 
 ## What was wrong and what changed
 
@@ -41,7 +41,7 @@ The live coverage section names the latest import job for a day but not its comp
 
 | State shown | Requires |
 |---|---|
-| Confirmed | For every day of the period, for the company that owns the date: the latest source fetch is accepted, successful, has a source hash and finished after the day closed; and the latest import is accepted and started after that fetch finished. |
+| Confirmed | For every day of the period, for the company that owns the date: the latest source fetch was a forced fresh one, is accepted and successful, has a source hash and finished after the day closed; the latest import is accepted, started after that fetch finished and could read only the worker's file for that date; and no other job that can write that file, for any company, existed unfinished between that fetch and the end of the import. |
 | Confirmed, no sales | The same, and no raw sales rows. |
 | Import in progress | The latest fetch or import is queued or running. |
 | Latest import failed | The latest fetch or import ended in error. An earlier success no longer certifies the day. |
@@ -49,9 +49,11 @@ The live coverage section names the latest import job for a day but not its comp
 | Provisional | A figure is on record and that evidence is not. |
 | No accepted import on record | Neither a figure nor that evidence, for a current or previous period. |
 
-A weekday, a holiday, an insertion time or the absence of rows proves nothing. The database marks every finished import accepted, so that mark alone is not used as proof: the validated source file and the order of the two jobs are.
+A weekday, a holiday, an insertion time or the absence of rows proves nothing. The database marks every finished import accepted, so that mark alone is not used as proof: the validated source file, the order of the two jobs and the absence of any other writer are.
 
-**Consequence:** `SALES_IMPORT_EVIDENCE_V2` comes only from the optional server addition below. Until the owner approves it, every empty day, including ordinary Sundays, reads "Not confirmed", and figures that are on record read "Provisional".
+The worker keeps one file per date, whatever the company, and an import does not record the hash of the file it read. The rule therefore identifies the file by excluding every other way it could have been written. A job counts as a possible writer from its creation, not its start, because a retry resets the start time. A reused file, an import that fetched its own copy or read a stored one, another company's job, or a writer whose own times are missing leaves the day unconfirmed.
+
+**Consequence:** `SALES_IMPORT_EVIDENCE_V2` comes only from the server addition below. On a server without it, every empty day, including ordinary Sundays, reads "Not confirmed", and figures that are on record read "Provisional".
 
 ## Measured export preparation
 
@@ -67,32 +69,30 @@ A weekday, a holiday, an insertion time or the absence of rows proves nothing. T
 
 The quantities calculation stays a separate request. Its production duration is unchanged by this work.
 
-## Optional server addition (not applied)
+## Server addition
 
-`scripts/periodic-reporting/prepared/20261229150000_periodic_sales_import_evidence.sql` adds one key, `import_evidence`, to `periodic_private.sales`. For a period of up to 32 days it states which days have accepted evidence as defined above. It is the only source of "No sales recorded". Every existing key, grant and caller is unchanged. The client works with or without it.
+`supabase/migrations/20261229150000_periodic_sales_import_evidence.sql` adds one key, `import_evidence`, to `periodic_private.sales`. For a period of up to 32 days it states which days have accepted evidence as defined above. It is the only source of "No sales recorded". Every existing key, grant and caller is unchanged. The client works with or without it.
 
-- It is prepared only. It is not registered in `supabase/migrations`.
+- The protected-path guards admit this exact path and content on this pull request's branch only. An edit, another branch or any other migration is still rejected.
 - Precondition: the live function must match the reviewed preimage; otherwise the migration refuses. The rollback refuses unless it finds exactly this version.
-- Cost: one read of the import jobs and one of the fetch jobs per call, whatever the number of days, on the existing indexes. A read-only run of the evidence query for a full month took under 0.1 s. No index, table, cache, job, grant or timeout is added or changed.
-- Acceptance: apply, verify, refuse a second apply, roll back to the exact preimage, re-apply; same result on PostgreSQL 16 and 17 (`scripts/periodic-reporting/sales-import-evidence-run.sh`).
+- Cost: one read each of the import jobs, the fetch jobs and the jobs that can write the file per call, whatever the number of days, on the existing indexes. A read-only run of the evidence query for a full month took under 0.1 s. No index, table, cache, job, grant or timeout is added or changed.
+- Acceptance: apply, verify, refuse a second apply, roll back to the exact preimage, re-apply; same result on PostgreSQL 16 and 17 (`scripts/periodic-reporting/sales-import-evidence-run.sh`). It includes the reused file, the self-fetched and stored source, another company's job, and a writer that was retried, is waiting for a retry or has no recorded start.
 
 | Item | Value |
 |---|---|
-| Migration file, SHA-256 | `02719c8e0ed7ddcb8ea83cc05a269851fd5ddc937371ca78ed8422591f872276` |
-| Rollback file, SHA-256 | `6ba0521e82dcd76ff11a31b671d0219b52b09726bdda7f63086fae702cef8967` |
+| Migration file, SHA-256 | `6f50715c1a59ce397201287f7f3b963d347c90313a3fa24e51458a7ac2a9f17f` |
+| Rollback file, SHA-256 | `c9d0c38bab24759042dc6624438bdd9b95734d2949d867009892e289fe556220` |
 | Function before (md5 of its definition) | `e420839499851d396bbd76e28c9f20f5` |
-| Function after | `b66c63afdd253bda60c573b37ef0fdf0` |
+| Function after | `dd7b4c69c700c35907a0de3048242218` |
 
 The hashes are of the committed bytes, with LF line endings. A copy with CRLF line endings gives another function hash and must not be used.
 
 ### Deployment, only with the owner's authorisation
 
-1. Admit the file: copy it unchanged to `supabase/migrations/20261229150000_periodic_sales_import_evidence.sql` and admit that exact path, branch and content in the protected-path guard, with its accept and reject checks.
-2. Check the file's SHA-256 and that the live function has the "before" hash.
-3. Run that one file. It is one transaction with a 3 s lock timeout. No `db push`.
-4. Check that the live function has the "after" hash and unchanged owner and grants. Record version `20261229150000` in the ledger.
-5. Read the evidence for a few known days with one bounded query, then generate one daily report. No repeated generation.
-6. Roll back if step 4 or 5 fails: run the rollback file, check for the "before" hash, and remove that one ledger entry.
+1. Check the file's SHA-256, that the live function has the "before" hash, that version `20261229150000` is not in the ledger and that no import is running.
+2. In one transaction with a 3 s lock timeout: run the file's function change, insert its ledger entry, and check the "after" hash, the owner and the grants. Any failed check aborts everything. No `db push`.
+3. Read the evidence for a few known days with one bounded query, then generate one daily report. No repeated generation.
+4. If step 3 fails, roll back in one transaction: the rollback file's function change, a check for the "before" hash, and removal of that one ledger entry.
 
 ### Compatibility
 
@@ -107,6 +107,7 @@ The two can therefore be released in either order.
 ## Limits that remain
 
 - An export now also waits for one short access check. The timings above were measured before it was added and do not include it.
+- The evidence rests on the job records. A file replaced by hand on the worker would leave no record.
 - Import records do not exist for prior-year days, and the job clean-up removes finished records for dates before the current financial year. Those comparisons stay "Not verified", with or without the server addition, unless the day is fetched again.
 - "Established zero" production rests on the work log having later entries. Entries are sometimes made days later.
 - A comparison with the previous trading day was considered and not added: it would change what the comparison means.
