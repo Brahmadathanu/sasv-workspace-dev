@@ -54,3 +54,5 @@ See `PERIODIC_REPORTING_CLIENT_RECEIPT_20261215.md` (client delivery, acceptance
 
 ## Periodic Reporting — mandatory server readiness correction (18 December 2026)
 Current continuation: [stage-aware material readiness server handover](PERIODIC_REPORTING_READINESS_SERVER_HANDOVER_20261218.md). The first three reports are PWA-accepted (#632); bank and interim queue-coverage server #636 is deployed and merged. **Owner has not sent prior Claude assignments; client implementation is on hold until independent full-pipeline, stage-aware material readiness is established and verified.** Do not conflate planning flags with physical stoppage or hide coverage gaps. Afterwards issue one consolidated client assignment for all four reports. The earlier drawer+workspace description is historical (Periodic Reporting is now the eighth EI lens). No Electron release; preserve bank Finance approval safeguards and post-trial SP856 BOM action.
+
+Periodic Reporting, current state (29 December 2026): reliability, wording and export refinement completed and published; see [the closure record](PERIODIC_REPORTING_RELIABILITY_20261229.md).

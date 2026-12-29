@@ -1,6 +1,15 @@
 # Periodic Reporting: reliability, wording and export readiness (29 December 2026)
 
-Status: draft pull request Brahmadathanu/sasv-workspace-dev#726. Nothing is merged or published. One migration is registered; its deployment is recorded in the pull request and in the database's migration ledger. Release token `20261229-pr38`. All figures below come from synthetic fixtures.
+Status: **completed and closed on 29 December 2026.** The owner accepted the PWA and authorised merge and publication. All figures below come from synthetic fixtures.
+
+| Item | State |
+|---|---|
+| Merge | Brahmadathanu/sasv-workspace-dev#726, head `02ce017c9367cf56bbf2b7955d2ed2b0405b5ff9`, merged as `bef1a831c18b6558400dba20a9caad0909b6bf54`. All hosted checks passed on that head. |
+| Live PWA | Published by Netlify with release token `20261229-pr38`. All 21 changed client files served live were compared with the merge commit and match. No signed-in report was generated after publication. |
+| Database | Migration `20261229150000` was applied and recorded in the production ledger at 12:53:33 UTC with the owner's approval. The rollback was not needed. Merging applied nothing; no `db push`. |
+| Developer PC copy used with `npm start` | Fast-forwarded to the merge commit; it was clean beforehand and needs no dependency install. |
+| Electron | Not released by this work. |
+| Tracked separately | #704, #705, #706. The limits at the end of this page remain. |
 
 ## What was wrong and what changed
 
@@ -93,7 +102,7 @@ The quantities calculation stays a separate request. Its production duration is 
 
 The hashes are of the committed bytes, with LF line endings. A copy with CRLF line endings gives another function hash and must not be used.
 
-### Deployment, only with the owner's authorisation
+### Deployment (completed 29 December 2026; steps kept for reference)
 
 1. Check the file's SHA-256, that the live function has the "before" hash, that version `20261229150000` is not in the ledger and that no import is running.
 2. In one transaction with a 3 s lock timeout: run the file's function change, insert its ledger entry, and check the "after" hash, the owner and the grants. Any failed check aborts everything. No `db push`.
