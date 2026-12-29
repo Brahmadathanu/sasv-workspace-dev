@@ -1,10 +1,10 @@
 // Periodic Management Reporting — annexures: the complete detail behind the executive pages.
 // Each annexure is { id, title, note, cols:[{h, n?}], rows:[[text...]], count }. Rendering is chunked on screen and complete in print/PDF.
-import { fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, fmtInstant, hasPayload } from "./periodic-reporting-contract.js?v=20261226-pr36";
-import * as M from "./periodic-reporting-model.js?v=20261226-pr36";
-import * as E from "./periodic-reporting-evidence.js?v=20261226-pr36";
-import { esc } from "./periodic-reporting-charts.js?v=20261226-pr36";
-import { yieldText, exceptionReason, evidenceLabel, measureLabel, pipelineStateLabel } from "./ei-production-model.js?ei-r8=24";
+import { grouped, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, fmtInstant, hasPayload } from "./periodic-reporting-contract.js?v=20261229-pr37";
+import * as M from "./periodic-reporting-model.js?v=20261229-pr37";
+import * as E from "./periodic-reporting-evidence.js?v=20261229-pr37";
+import { esc } from "./periodic-reporting-charts.js?v=20261229-pr37";
+import { yieldText, exceptionReason, evidenceLabel, measureLabel } from "./ei-production-model.js?ei-r8=24";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation } from "./ei-alerts-model.js?ei-r8=24";
 
@@ -14,7 +14,7 @@ const commencementText = (r, cut) => { const c = typeof r.commenced_on === "stri
 const A = (id, title, note, cols, rows) => ({ id, title, note, cols, rows, count: rows.length });
 
 // Rupee amounts to the paisa, signed: a negative change keeps its minus sign (the table header carries the unit).
-const amt = (v) => (v === null || v === undefined || Number.isNaN(Number(v)) ? "—" : `${Number(v) < 0 ? "−" : ""}${Math.abs(Number(v)).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+const amt = (v) => (v === null || v === undefined || Number.isNaN(Number(v)) ? "—" : `${Number(v) < 0 ? "−" : ""}${grouped(Math.abs(Number(v)), 2, 2)}`);
 const SINGULAR = { territories: "Territory", products: "Product", skus: "SKU" };
 // Quantities are package COUNTS (packs), signed as the server returns them; null is "no observation" and is never shown as zero.
 const pq = (v) => (v === null || v === undefined ? "—" : fmtPkg(v));
@@ -67,7 +67,7 @@ export function buildAnnexures(doc) {
   const pv = M.pipelineVm(doc);
   if (pv.rows.length) push(A("annex-pipeline", "Production pipeline — every batch", "State as at the generation date; transferred-only rows are the historical record, outside the active pipeline. The RM and PM columns are Production Execution Queue allocation flags where the document carries them (“No flag” is not “ready”; “Evidence review” means the queue could not assess the batch). They are a scheduling diagnostic, not a physical shortage or a stoppage. Bulk and bottled quantities are in the product's base unit; they are not totalled across products.",
     [{ h: "State" }, { h: "Product" }, { h: "Batch" }, { h: "Batch size", n: 1 }, { h: "Bulk on hand", n: 1 }, { h: "Bottled units", n: 1 }, { h: "WIP started" }, { h: "WIP due" }, { h: "RM queue flag" }, { h: "PM queue flag" }, { h: "Last transfer" }],
-    pv.rows.map((r, i) => [pipelineStateLabel(r.state), r.product, r.batch || "—", r.size === null ? "—" : `${fmtQty(r.size)} ${r.sizeUom}`, r.bulkQty === null ? "—" : `${fmtQty(r.bulkQty)} ${r.uom}`, r.bottledUnits === null ? "—" : fmtInt(r.bottledUnits), r.wipStarted ? fmtDate(r.wipStarted) : "—", r.wipDue ? fmtDate(r.wipDue) : "—", gateCell(pv.raw[i], "rm"), gateCell(pv.raw[i], "pm"), r.lastTransfer ? fmtDate(r.lastTransfer) : "—"])));
+    pv.rows.map((r, i) => [M.stageName(r.state), r.product, r.batch || "—", r.size === null ? "—" : `${fmtQty(r.size)} ${r.sizeUom}`, r.bulkQty === null ? "—" : `${fmtQty(r.bulkQty)} ${r.uom}`, r.bottledUnits === null ? "—" : fmtInt(r.bottledUnits), r.wipStarted ? fmtDate(r.wipStarted) : "—", r.wipDue ? fmtDate(r.wipDue) : "—", gateCell(pv.raw[i], "rm"), gateCell(pv.raw[i], "pm"), r.lastTransfer ? fmtDate(r.lastTransfer) : "—"])));
 
   const ev = E.independentEvidence(doc);
   if (ev.status === "OK") {
@@ -92,7 +92,7 @@ export function buildAnnexures(doc) {
   const be = M.blockerEvidence(doc);
   if (be?.rows?.length) push(A("annex-blockers", "Queue allocation flags by material — queue trace", `Current-month Production Execution Queue allocation flags matched by product id, batch number and stage${be.traceComplete ? "" : "; the trace is incomplete, so rows may be missing"}. One row per flagged material line. Reasons overlap and no quantity is derived from these records. This is a planning and scheduling diagnostic, separate from the material evidence and the constraint lines; it is not a physical shortage.`,
     [{ h: "Kind" }, { h: "Product" }, { h: "Batch" }, { h: "Stage" }, { h: "Material" }, { h: "Unit" }, { h: "Reason" }],
-    be.rows.map((r) => [r.kind === "PM" ? "PM" : "RM", String(r.product_name || (r.product_id !== null && r.product_id !== undefined ? `Product ${r.product_id}` : "—")), r.batch_number || "—", pipelineStateLabel(r.primary_state), r.material || "Unnamed material", r.uom || "—", M.blockerClassLabel(r.blocker_class)])));
+    be.rows.map((r) => [r.kind === "PM" ? "PM" : "RM", String(r.product_name || (r.product_id !== null && r.product_id !== undefined ? `Product ${r.product_id}` : "—")), r.batch_number || "—", M.stageName(r.primary_state), r.material || "Unnamed material", r.uom || "—", M.blockerClassLabel(r.blocker_class)])));
 
   const pr = M.procurementVm(doc);
   if (pr.rows.length) push(A("annex-procurement", "Purchases — observed vouchers by item", "Observed purchase vouchers dated within the period.", [{ h: "Kind" }, { h: "Item" }, { h: "Last voucher" }, { h: "Observed (₹)", n: 1 }], pr.rows.map((r) => [r.kind, r.name, fmtDate(r.last), r.amount === null ? "—" : amt(r.amount)])));

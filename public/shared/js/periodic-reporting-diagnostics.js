@@ -1,9 +1,10 @@
 // Periodic Management Reporting: "Records to complete" (on screen only).
 // Renders the server's own diagnostic groups (EI_EXCEPTION_DIAGNOSTICS_V1) in plain words. The server decides which groups exist, their titles, remedies and counts;
 // this module only validates the shape and presents it. It derives no figure, calls nothing and is never part of a document, a PDF or a share image.
-import { esc } from "./periodic-reporting-charts.js?v=20261226-pr36";
-import { hasPayload, num, fmtInt, fmtDate } from "./periodic-reporting-contract.js?v=20261226-pr36";
-import { RM_PRIORITY_CAUSE } from "./periodic-reporting-evidence.js?v=20261226-pr36";
+import { esc } from "./periodic-reporting-charts.js?v=20261229-pr37";
+import { hasPayload, num, fmtInt, fmtDate } from "./periodic-reporting-contract.js?v=20261229-pr37";
+import { STAGE_NAME } from "./periodic-reporting-model.js?v=20261229-pr37";
+import { RM_PRIORITY_CAUSE } from "./periodic-reporting-evidence.js?v=20261229-pr37";
 
 export const DIAGNOSTICS_SECTION = "exception_diagnostics";
 export const DIAGNOSTICS_CONTRACT = "EI_EXCEPTION_DIAGNOSTICS_V1";
@@ -68,7 +69,7 @@ export function itemLine(g, it) {
     const o = num(it.history_observed_months), miss = Array.isArray(it.missing_months) ? it.missing_months.length : null;
     return `${it.name}${it.uom ? ` (${it.uom})` : ""}: ${o === null ? "history incomplete" : `${fmtInt(o)} of 12 months of use recorded`}${miss ? `; missing ${miss <= 3 ? it.missing_months.map(monthLabel).join(", ") : `${fmtInt(miss)} months`}` : ""}.`;
   }
-  if (it.product_name || it.batch_number) return `${it.product_name || "Product"}${it.batch_number ? ` · batch ${it.batch_number}` : ""}${it.stage ? ` · ${String(it.stage).replace(/_/g, " ").toLowerCase()}` : ""}`;
+  if (it.product_name || it.batch_number) return `${it.product_name || "Product"}${it.batch_number ? ` · batch ${it.batch_number}` : ""}${it.stage ? ` · ${stageName(it.stage)}` : ""}`;
   return String(it.name || it.key || "Record");
 }
 
@@ -82,7 +83,7 @@ function itemParts(g, it) {
   const line = itemLine(g, it), at = line.indexOf(": ");
   return at > 0 ? [line.slice(0, at + 1), line.slice(at + 2)] : [line, ""];
 }
-const stageName = (s) => { const t = String(s).replace(/_/g, " ").toLowerCase(); return { "fg bulk": "bulk held in stock", wip: "in process", "not initiated": "not yet started" }[t] || t; };
+const stageName = (s) => STAGE_NAME[String(s).trim().replace(/\s+/g, "_").toUpperCase()] || String(s).replace(/_/g, " ");
 const rowsHtml = (parts) => `<ul class="pr-work">${parts.map(([h, d]) => `<li><b>${esc(h)}</b>${d ? `<span>${esc(d)}</span>` : ""}</li>`).join("")}</ul>`;
 function groupHtml(g) {
   // the months-missing group reads best as one line, not one line per month

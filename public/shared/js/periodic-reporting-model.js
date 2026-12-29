@@ -1,7 +1,7 @@
 // Periodic Management Reporting — presentation model (pure, DOM-free).
 // Arranges server section payloads for display. It never derives a business figure: no growth, no totals across incompatible units,
 // no completion, no plan attainment. Counts are counts of rows the server returned; quantities stay in their own unit.
-import { hasPayload, num, statusInfo, fmtInrFull, fmtDate } from "./periodic-reporting-contract.js?v=20261226-pr36";
+import { hasPayload, num, statusInfo, fmtInrFull, fmtInt, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261229-pr37";
 import { summaryModel, groupBatches, pipelineRow, skuRowModel, exceptionModel, pipelineStateLabel, evidenceLabel, measureLabel, humanise, productLabel } from "./ei-production-model.js?ei-r8=24";
 
 export const sec = (doc, key) => (doc?.sections && doc.sections[key]) || null;
@@ -9,16 +9,75 @@ export const dataOf = (doc, key) => { const s = sec(doc, key); return hasPayload
 const arr = (v) => (Array.isArray(v) ? v : []);
 const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
 
+/** Why a section has no figures: "OK", "RESTRICTED" (the server withheld it for the reader's access), "FAILED" (it could not be read) or "MISSING". A failed read is never described as a permission. */
+export function sectionState(doc, key) {
+  const s = sec(doc, key);
+  return !s ? "MISSING" : hasPayload(s) ? "OK" : s.status === "WITHHELD" ? "RESTRICTED" : "FAILED";
+}
+/** One sentence for an area without figures. subject is plural ("Sales figures"). */
+export function sectionWhy(doc, key, subject) {
+  const st = sectionState(doc, key);
+  return st === "RESTRICTED" ? `${subject} are outside the access used for this report.` : st === "FAILED" ? `${subject} could not be read for this report. Generate the report again.` : `${subject} are not available for this report.`;
+}
+
 // ---- sales ---------------------------------------------------------------------------------------------------------------------------
+// Optional server evidence (SALES_IMPORT_EVIDENCE_V1): which days of a period had a completed import after the day closed. An older server does not send it.
+function importEvidence(o) {
+  const e = obj(o?.import_evidence);
+  if (!e || e.contract !== "SALES_IMPORT_EVIDENCE_V1" || !Array.isArray(e.confirmed_empty_dates)) return null;
+  const days = num(e.days), confirmed = num(e.confirmed_days), busy = num(e.in_progress_days);
+  return [days, confirmed, busy].includes(null) || !(days > 0) || confirmed > days || e.confirmed_empty_dates.length > confirmed ? null : { days, confirmed, busy, empty: e.confirmed_empty_dates.map((x) => String(x).slice(0, 10)) };
+}
 export function salesTriple(doc, key) {
   const d = dataOf(doc, key);
   if (!obj(d)) return null;
-  const one = (o) => (obj(o) ? { amount: num(o.observed_mapped_amount), status: o.status || "", from: o.from || null, to: o.to || null, watermark: o.source_watermark || null } : null);
+  const one = (o) => (obj(o) ? { amount: num(o.observed_mapped_amount), status: o.status || "", from: o.from || null, to: o.to || null, watermark: o.source_watermark || null, reason: o.unavailable_reason || null, availability: obj(o.availability) ? o.availability.state || null : null, latest: ymd(o.availability?.latest_mapped_date), evidence: importEvidence(o) } : null);
   return { current: one(d.current), previous: one(d.previous), prior: one(d.prior_year), hasPrevious: "previous" in d };
+}
+// What the import records say about one day (from the coverage section, which lists the days of the report's own month). The latest import only proves a day when it finished after that day closed.
+const DAY_MS = 86400000, IST_OPEN = (day) => Date.parse(`${day}T00:00:00+05:30`);
+export function salesDayEvidence(doc, day) {
+  const x = arr(dataOf(doc, "sales_coverage")?.days).filter(obj).find((r) => ymd(r.transaction_date) === day);
+  if (!x) return { state: "NO_EVIDENCE", at: null };
+  const close = IST_OPEN(day) + DAY_MS, rows = num(x.raw_rows) || 0, st = String(x.latest_job_status || "").toLowerCase();
+  const loaded = Date.parse(x.raw_inserted_at || "") || 0, fin = st === "done" ? Date.parse(x.latest_job_finished_at || "") || 0 : 0;
+  if (rows > 0 && Math.max(loaded, fin) >= close) return { state: "COMPLETE", at: null };
+  if (!rows && fin >= close) return { state: "VERIFIED_NONE", at: null };
+  if (st === "queued" || st === "in_progress") return { state: "IMPORTING", at: null };
+  if (st === "error") return { state: "IMPORT_FAILED", at: null };
+  if (rows > 0 && (loaded || fin)) return { state: "BEFORE_CLOSE", at: new Date(Math.max(loaded, fin)).toISOString() };
+  return { state: "NO_EVIDENCE", at: null };
+}
+const daysOf = (from, to) => { const out = []; if (!ymd(from) || !ymd(to)) return out; for (let t = Date.parse(`${ymd(from)}T00:00:00Z`); t <= Date.parse(`${ymd(to)}T00:00:00Z`) && out.length < 32; t += DAY_MS) out.push(new Date(t).toISOString().slice(0, 10)); return out; };
+const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const spanText = (from, to) => (!ymd(from) || !ymd(to) ? "this period" : ymd(from) === ymd(to) ? `${WD[new Date(`${ymd(to)}T00:00:00Z`).getUTCDay()]} ${fmtDate(ymd(to))}` : `${fmtDate(ymd(from))} to ${fmtDate(ymd(to))}`);
+/**
+ * One reading of a period's sales, for every surface: { state, value, short, note }. value is null when an amount is shown.
+ * OBSERVED | ZERO (rows that net to nil) | PART_DAY (imported before the last day closed) | PARTIAL (the source stops inside the period) |
+ * NONE (no sales, confirmed by completed imports) | UNCONFIRMED (nothing on record and nothing confirms it) | IMPORTING | NOT_YET | INCOMPLETE | MISSING.
+ */
+export function salesReading(doc, m) {
+  const out = (state, value, short, note) => ({ state, value, short, note });
+  if (!m) return out("MISSING", "Not available", "not available", "");
+  const span = spanText(m.from, m.to), days = daysOf(m.from, m.to), ev = m.evidence, seen = days.map((d) => salesDayEvidence(doc, d)), last = seen[seen.length - 1];
+  const busy = ev ? ev.busy > 0 && ev.confirmed < ev.days : seen.some((x) => x.state === "IMPORTING");
+  if (m.amount !== null) {
+    const none = new Set([...(ev?.empty || []), ...days.filter((d, i) => seen[i].state === "VERIFIED_NONE")]);
+    if (m.availability === "SOURCE_LAGS_REQUEST" && !(m.latest && days.length < 32 && days.filter((d) => d > m.latest).every((d) => none.has(d)))) return out("PARTIAL", null, "", "");
+    if (last?.state === "IMPORTING") return out("PART_DAY", null, "", `Sales for ${spanText(m.to, m.to)} are still being imported, so this is not a full figure. Generate the report again when the import finishes.`);
+    if (last?.state === "BEFORE_CLOSE") return out("PART_DAY", null, "", `Sales for ${spanText(m.to, m.to)} were last imported at ${fmtInstant(last.at)}, before the day closed, so this is not a full ${days.length > 1 ? "period" : "day"}. Generate the report again after the next sales import.`);
+    return m.amount === 0 ? out("ZERO", null, "", `The sales recorded for ${span} net to zero.`) : out("OBSERVED", null, "", "");
+  }
+  if (ev ? ev.empty.length === ev.days : days.length > 0 && seen.every((x) => x.state === "VERIFIED_NONE")) return out("NONE", "No sales recorded", "no sales recorded", `No sales were recorded ${days.length > 1 ? "from" : "on"} ${span}; the import is complete.`);
+  if (busy) return out("IMPORTING", "Import in progress", "import in progress", `Sales for ${span} are being imported. Generate the report again when the import finishes.`);
+  if (m.reason === "SALES_NOT_YET_AVAILABLE" || ["NOT_AVAILABLE_FOR_PERIOD", "NO_SALES_DATA"].includes(m.availability)) return out("NOT_YET", "Not yet available", "not yet available", `Sales for ${span} are not yet available${m.latest ? `: the sales records run to ${fmtDate(m.latest)}` : ""}. This is not a zero.`);
+  if (m.reason === "NO_TRANSACTIONS_RECORDED") return out("UNCONFIRMED", "Not confirmed", "not confirmed", `No sales are on record for ${span}, but no completed import confirms it, so it is not treated as zero.`);
+  if (m.status === "PARTIAL") return out("INCOMPLETE", "Not fully valued", "not fully valued", `Some sales lines for ${span} have no usable amount, so no total is shown.`);
+  return out("MISSING", "Not available", "not available", "");
 }
 export function salesDaily(doc) {
   const d = dataOf(doc, "sales_daily");
-  const rows = arr(d?.rows).map((r) => ({ from: r.from || null, to: r.to || null, amount: num(r.observed_mapped_amount), status: r.status || "", reason: r.unavailable_reason || null, state: obj(r.availability) ? r.availability.state || null : null, watermark: r.source_watermark || null }));
+  const rows = arr(d?.rows).map((r) => ({ from: r.from || null, to: r.to || null, amount: num(r.observed_mapped_amount), status: r.status || "", reason: r.unavailable_reason || null, state: obj(r.availability) ? r.availability.state || null : null, watermark: r.source_watermark || null, evidence: importEvidence(r), latest: ymd(r.availability?.latest_mapped_date) }));
   // A weekly report always lists its seven calendar days. A day with no amount is either "no transactions recorded" (the source covers the day and holds no
   // rows) or "unavailable" (the source does not yet reach the day); it is never shown as a zero.
   const start = typeof doc?.from === "string" ? doc.from.slice(0, 10) : null;
@@ -27,7 +86,8 @@ export function salesDaily(doc) {
   return days.map((day) => {
     const r = by.get(day) || { from: day, to: day, amount: null, status: "", reason: null, state: null, watermark: null };
     const reading = r.amount !== null && r.amount !== undefined ? "AMOUNT" : r.reason === "NO_TRANSACTIONS_RECORDED" ? "NO_TRANSACTIONS" : r.reason === "SALES_NOT_YET_AVAILABLE" || r.state === "NOT_AVAILABLE_FOR_PERIOD" || r.state === "NO_SALES_DATA" || r.state === "SOURCE_LAGS_REQUEST" ? "UNAVAILABLE" : by.has(day) ? "UNAVAILABLE" : "NOT_REPORTED";
-    return { ...r, reading, text: reading === "NO_TRANSACTIONS" ? "No transactions recorded" : reading === "UNAVAILABLE" ? "Unavailable" : reading === "NOT_REPORTED" ? "Not reported" : null };
+    const said = reading === "AMOUNT" || reading === "NOT_REPORTED" ? null : salesReading(doc, { ...r, availability: r.state });
+    return { ...r, reading: said?.state === "NONE" ? "NO_TRANSACTIONS" : reading, verified: said?.state === "NONE", text: said && said.state !== "MISSING" ? (said.state === "UNCONFIRMED" ? "No sales on record; not confirmed" : said.value) : reading === "UNAVAILABLE" ? "Unavailable" : reading === "NOT_REPORTED" ? "Not reported" : null };
   });
 }
 /** Raw and mapped sales rows for the days of the period, from the coverage section (the days carry their own state; nothing is inferred). */
@@ -39,7 +99,7 @@ export function salesCoverageDays(doc) {
   const rows = [];
   for (let t = new Date(`${from}T00:00:00Z`); t.toISOString().slice(0, 10) <= to; t.setUTCDate(t.getUTCDate() + 1)) {
     const day = t.toISOString().slice(0, 10), x = by.get(day), raw = x ? num(x.raw_rows) : null, mapped = x ? num(x.mapped_rows) : null;
-    const reading = lag.has(day) ? "Not yet available from the source" : !x ? "No rows recorded" : raw === null || mapped === null ? "Counts not stated" : raw === mapped ? "Raw and mapped rows agree" : mapped < raw ? `${raw - mapped} raw row${raw - mapped === 1 ? "" : "s"} not mapped` : "More mapped than raw rows";
+    const reading = lag.has(day) ? "Not yet available from the source" : !x || (raw === null && mapped === null) ? (salesDayEvidence(doc, day).state === "VERIFIED_NONE" ? "No sales recorded; import complete" : "No rows recorded; not confirmed") : salesDayEvidence(doc, day).state === "BEFORE_CLOSE" ? "Imported before the day closed" : raw === null || mapped === null ? "Counts not stated" : raw === mapped ? "Raw and mapped rows agree" : mapped < raw ? `${raw - mapped} raw row${raw - mapped === 1 ? "" : "s"} not mapped` : "More mapped than raw rows";
     rows.push({ date: day, raw, mapped, differs: raw !== null && mapped !== null && raw !== mapped, reading });
   }
   return { rows, differing: rows.filter((r) => r.differs).length, latestMapped: d.latest_mapped_date || null, latestRaw: d.latest_raw_date || null };
@@ -51,8 +111,10 @@ export function salesObservation(doc) {
   const sy = (v) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null), from = sy(doc?.from), to = sy(doc?.to), through = sy(d.latest_mapped_date);
   if (!from || !to) return null;
   const day = (s) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / 86400000, total = day(to) - day(from) + 1;
-  const lag = arr(d.days_not_yet_available).map(sy).filter((x) => x && x >= from && x <= to);
-  const behind = through && through < to ? day(to) - Math.max(day(through), day(from) - 1) : 0, missing = Math.min(total, Math.max(new Set(lag).size, behind));
+  // A day that a completed import confirms as having no sales is observed, even when it is later than the last day with a sale.
+  const none = new Set(importEvidence(dataOf(doc, "sales")?.current)?.empty || []), quiet = [...none].filter((x) => (!through || x > through) && x >= from && x <= to).length;
+  const lag = arr(d.days_not_yet_available).map(sy).filter((x) => x && x >= from && x <= to && !none.has(x));
+  const behind = through && through < to ? Math.max(0, day(to) - Math.max(day(through), day(from) - 1) - quiet) : 0, missing = Math.min(total, Math.max(new Set(lag).size, behind));
   if (!missing) return { complete: true, total, observed: total };
   const observed = total - missing, last = through && through >= from && through < to ? through : null;
   return { complete: false, total, observed, missing, through: last, text: `${last ? `Sales evidence is available only through ${fmtDateOf(last)}: ` : ""}${observed} of ${total} day${total === 1 ? "" : "s"} observed, so the sales figures are partial, not a full ${doc.kind === "daily" ? "day" : doc.kind === "weekly" ? "week" : "month"}. Days not yet available are not zero sales.` };
@@ -172,8 +234,17 @@ export const ACTIVITY_STATES = Object.freeze(["OBSERVED", "ESTABLISHED_ZERO", "U
 export const activityStateOf = (d) => (obj(d) && ACTIVITY_STATES.includes(d.activity_state) ? d.activity_state : null);
 /** Wording for "no bulk receipt" that keeps an established zero apart from an unavailable source. */
 export const noReceipts = (x) => { const s = x?.activityState ?? x?.state; return s === "UNAVAILABLE" ? notYet(x) : s === "ESTABLISHED_ZERO" ? "none recorded; source current" : "none recorded"; };
+/** Units packed ("filled") or units moved to finished goods ("transferred"): two separate records, never read for each other. { known, text, note } */
+export function activityReading(a, field, period = "the period") {
+  const what = field === "filled" ? "packing" : "finished-goods transfer", v = a?.[field];
+  if (!a) return { known: false, text: "not available", note: "" };
+  if (v !== null && v !== undefined) return { known: true, text: `${fmtInt(v)} packs`, note: a.state === "ESTABLISHED_ZERO" ? `Nothing is recorded for ${period}, and the work log has moved on to later dates.` : "" };
+  if (a.state === "UNAVAILABLE") return { known: false, text: "not yet confirmed", note: `No packing or transfer is recorded for ${period} yet. The work log has no ${a.latestActivity ? `entry after ${fmtDate(a.latestActivity)}` : "later entry"}, so recording may not be finished. This is not a confirmed zero.` };
+  if (a.state === "OBSERVED") return { known: false, text: "none recorded", note: `Other production is recorded for ${period}, but no ${what} entry.` };
+  return { known: false, text: "not available", note: "" };
+}
 /** Nothing recorded and the work log has not moved past the period: neither activity nor a zero is established. */
-export const notYet = (x) => `not available yet${x?.latestActivity ? ` (work log recorded up to ${fmtDate(x.latestActivity)})` : ""}`;
+export const notYet = (x) => `not yet confirmed${x?.latestActivity ? ` (work log recorded up to ${fmtDate(x.latestActivity)})` : ""}`;
 export const prodSummary = (doc, key) => {
   const d = dataOf(doc, key); if (!obj(d)) return null;
   const m = summaryModel(d), st = activityStateOf(d); if (!m || !st) return m;
@@ -301,7 +372,9 @@ export const gateOf = (r) => {
 // batch number, one per row key) and the RM/PM-blocked batches of each. A batch with both blockers is in both columns, so the unique totals are kept apart.
 // Management wording for the status column (the governed Executive Intelligence labels are left untouched).
 const HISTORICAL_STATE = "TRANSFERRED_ONLY";
-const MATRIX_LABEL = Object.freeze({ NOT_INITIATED: "Not initiated", WIP: "Work in process", FG_BULK: "Finished bulk", BOTTLED: "Bottled stock", MIXED: "Mixed stages", TRANSFERRED_ONLY: "Transferred" });
+// One set of stage names for the daily, weekly and monthly reports, on every surface. FG Bulk and Bottled are separate stages and are never merged.
+export const STAGE_NAME = Object.freeze({ PLANNED: "Planned", NOT_INITIATED: "Not Initiated", WIP: "WIP", FG_BULK: "FG Bulk", BOTTLED: "Bottled", MIXED: "Mixed Stages", TRANSFERRED_ONLY: "Transferred" });
+export const stageName = (s) => STAGE_NAME[s] || pipelineStateLabel(s);
 export function pipelineMatrix(doc) {
   const pv = pipelineVm(doc);
   if (!pv.rows?.length) return null;
@@ -310,7 +383,7 @@ export function pipelineMatrix(doc) {
     const state = r.primary_state || "UNKNOWN", key = res.key(r.product_id, r.product_name, r.batch_number), g = gateOf(r);
     if (seen.has(key)) continue; // one batch is one row; a repeated key is counted once
     seen.set(key, state);
-    const e = by.get(state) || { state, label: MATRIX_LABEL[state] || pipelineStateLabel(state), batches: 0, rm: 0, pm: 0, either: 0, both: 0, rmKnown: 0, pmKnown: 0, rmUnknown: 0, pmUnknown: 0 };
+    const e = by.get(state) || { state, label: stageName(state), batches: 0, rm: 0, pm: 0, either: 0, both: 0, rmKnown: 0, pmKnown: 0, rmUnknown: 0, pmUnknown: 0 };
     e.batches++;
     if (g.rmKnown) { e.rmKnown++; if (g.rm) e.rm++; } else e.rmUnknown++;
     if (g.pmKnown) { e.pmKnown++; if (g.pm) e.pm++; } else e.pmUnknown++;
@@ -520,7 +593,9 @@ export function finAged90(fin) {
   return fin.groups.map((g) => {
     if (!Array.isArray(g.buckets) || g.buckets.length !== fin.bounds.length + 1 || g.buckets.slice(i + 1).some((v) => v === null || v === undefined)) return { key: g.key, label: g.label, over: null, share: null, total: g.total };
     const over = g.buckets.slice(i + 1).reduce((a, v) => a + v, 0);
-    return { key: g.key, label: g.label, over, total: g.total, share: g.total > 0 ? (over / g.total) * 100 : null };
+    // A younger band that is a net credit (payments or advances not set against bills) lowers the net total, so the share of older balances reads higher than the bills alone would.
+    const credit = g.buckets.slice(0, i + 1).filter((v) => v < 0).reduce((a, v) => a + v, 0);
+    return { key: g.key, label: g.label, over, total: g.total, share: g.total > 0 ? (over / g.total) * 100 : null, recentCredit: credit < 0 ? -credit : null };
   });
 }
 // ---- source dates ----------------------------------------------------------------------------------------------------------------------

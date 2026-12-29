@@ -543,7 +543,7 @@ test("infographic: five sections, no pills, active batches without transferred h
     for (const h of ["Sales", "Production", "Materials", "Finished goods", "Finance"]) { const i = t.indexOf(h, at + 1); assert.ok(i > at, `${kind}: ${h} in order`); at = i; }
     assert.doesNotMatch(html, /pb-mk|mk-i/, "no card-level pills or badges");
     assert.doesNotMatch(t, /past[ -]due|overdue|attention|Shortage lines|Bulk received|Indirect materials needing|requirement exception/i);
-    assert.ok(t.includes(`${C.fmtInt(mx.total)} active now`), "the headline is the ACTIVE batch count");
+    assert.ok(t.includes(`${C.fmtInt(mx.total)} active batches now`), "the headline is the ACTIVE batch count");
     assert.ok(!t.includes("Transferred 2,304") && !/2,683/.test(t), "historical transferred-only positions are not counted");
     assert.ok(!t.includes(be.cats.RM.items[0].name), "the queue-ranked material is not in the infographic");
     assert.deepEqual(claims(t), []);
@@ -698,7 +698,7 @@ test("the PDF survives missing data and very long names, and never prints the te
   for (const r of doc.sections.sales_products.data.rows.slice(0, 3)) if (r.current) r.current.billed_packages = null;
   doc.sections.finance = { ...doc.sections.finance, status: "UNAVAILABLE", data: null };
   const t = pdfText(doc);
-  assert.match(t, /Outstanding balances are not available/);
+  assert.match(t, /Outstanding balances could not be read for this report/);
   assert.doesNotMatch(t, /sasv:weekly/);
   const bytes = buildReportPdf({ doc, annexures: buildAnnexures(doc) });
   assert.ok(bytes.length > 5000);

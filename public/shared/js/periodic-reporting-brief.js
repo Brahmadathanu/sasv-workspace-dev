@@ -2,14 +2,14 @@
 // A compact, plain-language one-page summary: one small card per Executive Intelligence lens (Sales Performance, Production Performance, Finished Goods,
 // Materials Inventory, Finance). Management Alerts are deliberately not part of it. Every figure carries its description and unit; nothing here is
 // derived beyond what the server returned. The same briefing is the WhatsApp infographic and the opening page of the PDF.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate } from "./periodic-reporting-contract.js?v=20261226-pr36";
-import { esc } from "./periodic-reporting-charts.js?v=20261226-pr36";
-import * as M from "./periodic-reporting-model.js?v=20261226-pr36";
-import * as E from "./periodic-reporting-evidence.js?v=20261226-pr36";
-import { footerText } from "./periodic-reporting-footer.js?v=20261226-pr36";
-import { matrixModel } from "./periodic-reporting-matrix.js?v=20261226-pr36";
-import { readinessNote } from "./periodic-reporting-readiness.js?v=20261226-pr36";
-import { managementView } from "./periodic-reporting-management.js?v=20261226-pr36";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate } from "./periodic-reporting-contract.js?v=20261229-pr37";
+import { esc } from "./periodic-reporting-charts.js?v=20261229-pr37";
+import * as M from "./periodic-reporting-model.js?v=20261229-pr37";
+import * as E from "./periodic-reporting-evidence.js?v=20261229-pr37";
+import { footerText } from "./periodic-reporting-footer.js?v=20261229-pr37";
+import { matrixModel } from "./periodic-reporting-matrix.js?v=20261229-pr37";
+import { readinessNote } from "./periodic-reporting-readiness.js?v=20261229-pr37";
+import { managementView } from "./periodic-reporting-management.js?v=20261229-pr37";
 
 export const ORG_NAME = "Santhigiri Ayurveda Siddha Vaidyasala";
 const hasV = (v) => v !== null && v !== undefined && v !== "" && !Number.isNaN(Number(v));
@@ -34,9 +34,7 @@ export function briefingDate(doc) {
   return `${MONTHS_LONG[+doc.to.slice(5, 7) - 1]} ${doc.to.slice(0, 4)}`;
 }
 // Management-friendly stage names. They state what the record says, and never imply that a batch is complete.
-export const STAGE_LABEL = Object.freeze({
-  NOT_INITIATED: "Not yet started", WIP: "In process", FG_BULK: "Bulk held in stock", BOTTLED: "Bottled stock held", MIXED: "More than one stage", TRANSFERRED_ONLY: "Transfer to finished goods recorded",
-});
+export const STAGE_LABEL = Object.freeze({ ...M.STAGE_NAME, TRANSFERRED_ONLY: "Transfer to finished goods recorded" });
 
 const ICON = {
   sales: `<path d="M4 19V9m6 10V5m6 14v-7m5 7H3"/>`, production: `<path d="M3 20h18M5 20V9l5 3V9l5 3V5h4v15"/>`, fg: `<path d="M3 8l9-5 9 5v8l-9 5-9-5V8zm0 0l9 5 9-5m-9 5v8"/>`,
@@ -73,7 +71,7 @@ function salesCard(doc, mk) {
   const tc = terrR?.totals?.cur;
   if (tc && (tc.billed != null || tc.actual != null)) rows.push(row("SKU units billed", tc.billed != null ? fmtPkg(tc.billed) : "not available", "", tc.actual != null ? `${fmtPkg(tc.actual)} actual SKU units` : ""));
   if (tc?.customers != null) rows.push(row("Purchasing customers", fmtInt(tc.customers)));
-  return { id: "sales", title: "Sales Performance", marker: mk.sales, lead: { label: `Recorded sales value for the ${n}`, value: t?.current?.amount != null ? inrWords(t.current.amount) : "not available" }, rows, note: terrR && !tl?.unassigned ? M.territoryNote(terrR.rows, { short: true }) : "" }; // the unassigned share is already a row: never print it twice
+  return { id: "sales", title: "Sales Performance", marker: mk.sales, lead: { label: `Recorded sales value for the ${n}`, value: t?.current?.amount != null ? inrWords(t.current.amount) : M.salesReading(doc, t?.current).value.toLowerCase() }, rows, note: terrR && !tl?.unassigned ? M.territoryNote(terrR.rows, { short: true }) : "" }; // the unassigned share is already a row: never print it twice
 }
 
 // The canonical pipeline position as a table model (shared by the screen, the PDF and the infographic): status, distinct batches and, from the independent
@@ -97,8 +95,8 @@ function productionCard(doc, mk) {
   } else groups.push({ title: "Current pipeline position", rows: [row("Batches in the pipeline", "not available")] });
   if (pw.activity) {
     const a = pw.activity, r = [row(`Bulk received during ${noun(k)}`, a.receipts.length ? a.receipts.map((x) => `${fmtQty(x.qty)} ${uom(x.uom)}`).join(" · ") : M.noReceipts(a))];
-    if (a.filled != null) r.push(row("Units packed", fmtInt(a.filled))); else if (a.state === "UNAVAILABLE") r.push(row("Units packed", "not available yet"));
-    if (a.transferred != null) r.push(row("Units transferred to finished goods", fmtInt(a.transferred))); else if (a.state === "UNAVAILABLE") r.push(row("Units transferred to finished goods", "not available yet"));
+    if (a.filled != null) r.push(row("Units packed", fmtInt(a.filled))); else if (a.state) r.push(row("Units packed", M.activityReading(a, "filled").text));
+    if (a.transferred != null) r.push(row("Units transferred to finished goods", fmtInt(a.transferred))); else if (a.state) r.push(row("Units transferred to finished goods", M.activityReading(a, "transferred").text));
     groups.push({ title: `Activity during ${noun(k)}`, rows: r });
   }
   if (k !== "daily") {
@@ -366,14 +364,14 @@ function mgSales(s, more) {
     mgPair(s.toDate?.label, s.toDate ? `${s.toDate.value}${s.toDate.change ? `, ${s.toDate.change.text}` : ""}` : "")
     + mgPair(s.territory?.label, s.territory?.value)
     + mgPair("No territory assigned", s.unassigned ? `${s.unassigned.value}${s.unassigned.share ? `, ${s.unassigned.share}` : ""}` : "", true)
-    + mgPair("Leading product", s.product ? `${s.product.label}, ${s.product.value}` : "")) + mgNote(s.evidence));
+    + mgPair("Leading product", s.product ? `${s.product.label}, ${s.product.value}` : "")) + s.notes.map(mgNote).join("") + mgNote(s.evidence));
 }
 function mgProduction(p, more) {
-  if (!p.available) return mgCard("production", "Production", "", more, mgNote("Production figures are not available for this report."));
+  if (!p.available) return mgCard("production", "Production", "", more, mgNote(p.note));
   const a = p.active, tot = a?.stages.reduce((x, y) => x + y.n, 0) || 1;
   const stages = a ? `<p class="mg-line">${esc(fmtInt(a.total))} active batches${a.read ? ` at ${esc(a.read)}` : ""}</p><div class="mg-seg" role="img" aria-label="Active batches by stage">${a.stages.map((x) => `<i class="pb-t-${M.PIPELINE_STYLE[x.state] || "stNot"}" style="width:${pct(x.n / tot)}"></i>`).join("")}</div>`
-    + `<ul class="mg-legend">${a.stages.map((x) => `<li><i class="pb-t-${M.PIPELINE_STYLE[x.state] || "stNot"}"></i>${esc(fmtInt(x.n))} ${esc(x.label.toLowerCase())}</li>`).join("")}</ul>` : mgNote("The active pipeline is not available.");
-  return mgCard("production", "Production", "", more, stages + mgList(mgPair("Packed", p.packed) + mgPair("To finished goods", p.transferred)));
+    + `<ul class="mg-legend">${a.stages.map((x) => `<li><i class="pb-t-${M.PIPELINE_STYLE[x.state] || "stNot"}"></i>${esc(fmtInt(x.n))} ${esc(x.label)}</li>`).join("")}</ul>` : mgNote("The active pipeline is not available.");
+  return mgCard("production", "Production", "", more, stages + mgList(mgPair("Packed", p.packed) + mgPair("To finished goods", p.transferred)) + p.notes.map(mgNote).join("") + mgNote(p.activityWhy));
 }
 function mgFg(g, more) {
   if (!g.available) return mgCard("fg", "Finished goods", "", more, mgNote(g.note));
@@ -387,16 +385,16 @@ function mgFg(g, more) {
 }
 function mgFinance(f, more) {
   if (!f.available) return mgCard("finance", "Finance", "", more, mgNote(f.note));
-  const body = f.groups.map((g) => `<div class="mg-fin"><p><span>${esc(g.kind)}</span><b>${esc(g.total)}</b></p>${g.overShare !== null ? `<div class="mg-seg mg-age" role="img" aria-label="${esc(`${g.share} older than 90 days`)}"><i style="width:${pct(1 - g.overShare)}"></i><i class="mg-old" style="width:${pct(g.overShare)}"></i></div>` : ""}<small>${esc(g.over !== null ? `${g.over}${g.share ? ` (${g.share})` : ""} older than 90 days` : "Age of the balance is not available")}</small></div>`).join("");
+  const body = f.groups.map((g) => `<div class="mg-fin"><p><span>${esc(g.kind)}</span><b>${esc(g.total)}</b></p>${g.overShare !== null ? `<div class="mg-seg mg-age" role="img" aria-label="${esc(`${g.share} older than 90 days`)}"><i style="width:${pct(1 - g.overShare)}"></i><i class="mg-old" style="width:${pct(g.overShare)}"></i></div>` : ""}<small>${esc(g.over !== null ? `${g.over}${g.share ? ` (${g.share})` : ""} older than 90 days` : "Age of the balance is not available")}</small>${g.note ? `<small>${esc(g.note)}</small>` : ""}</div>`).join("");
   return mgCard("finance", "Finance", f.asOf, more, body);
 }
 const mgTable = (caption, head, rows) => `<table class="mg-tbl"><thead><tr><th>${esc(caption)}</th>${head.map((h) => `<th class="n">${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
 function mgMaterials(m, more, extra) {
   const head = (inner) => `<section class="ps-card ps-c-materials mg-mat"><header class="ps-ch"><h2>${svg(ICON.materials)}Materials</h2>${m.dateLabel ? `<span class="mg-asof">${esc(m.dateLabel)}</span>` : ""}${more}</header><div class="ps-cb">${inner}${extra}</div></section>`;
-  const value = m.stockValue ? `<div class="mg-block"><h3>Materials stock value: ${esc(m.stockValue.total)}</h3>${m.stockValue.classes.length ? `<p class="mg-fine">${esc(m.stockValue.classes.map((c) => `${c.label} ${c.value}`).join(" · "))}</p>` : ""}</div>` : `<div class="mg-block"><h3>Materials stock value: not available</h3></div>`;
+  const value = m.stockValue ? `<div class="mg-block mg-value"><h3>Materials stock value at known rates</h3><p class="mg-big">${esc(m.stockValue.total)}</p>${m.stockValue.classes.length ? `<ul class="mg-heads">${m.stockValue.classes.map((c) => `<li><span>${esc(c.label)}</span><b>${esc(c.value)}</b></li>`).join("")}</ul>` : ""}<p class="mg-fine">${esc(m.stockValue.note)}</p></div>` : `<div class="mg-block"><h3>Materials stock value</h3><p class="mg-fine">${esc(m.stockWhy)}</p></div>`;
   if (m.state === "D") return head(`${m.interimText ? `<p class="mg-interim">${esc(m.interimText)}</p>` : ""}<h3 class="mg-q">${esc(m.headline)}</h3><p class="mg-fine">${esc([m.lastAssessed, m.why].filter(Boolean).join(" "))}</p>${m.stale.map((t) => `<p class="mg-fine">${esc(t)}</p>`).join("")}${value}`);
   const interim = (m.notices.map((t) => `<p class="mg-fine">${esc(t)}</p>`).join("")) + (m.interimText ? `<p class="mg-interim" role="note">${esc(m.interimText)}</p>` : "") + m.stale.map((t) => `<p class="mg-fine mg-stale">${esc(t)}</p>`).join("");
-  const notAssessed = m.notAssessedCount ? `${fmtInt(m.notAssessedCount)} more not assessed: no usable stock record` : "";
+  const notAssessed = m.notAssessedText;
   if (m.access !== "FULL") {
     const top = m.rows.slice(0, 6);
     return head(`<div class="mg-wide">${interim}<h3 class="mg-q">${esc(m.headline)}${m.short.total ? `: ${esc(fmtInt(m.short.rm))} raw, ${esc(fmtInt(m.short.pm))} packing` : ""}</h3>`
@@ -432,26 +430,25 @@ function igSales(doc, s) {
     + `<ul class="mg-bars">${s.bars.map((b, i) => `<li><span>${esc(b.label)}</span><i><u${i ? ' class="mg-past"' : ""} style="width:${pct(b.share)}"></u></i><b>${esc(b.value)}</b></li>`).join("")}</ul></div>`
     + igRow(s.toDate?.label, s.toDate ? `${s.toDate.value}${s.toDate.change ? `, ${s.toDate.change.text}` : ""}` : "")
     + igRow("Not assigned to a territory", s.unassigned ? `${s.unassigned.value}${s.unassigned.share ? `, ${s.unassigned.share}` : ""}` : "", true)
-    + (doc.kind === "daily" && s.customers !== null ? igRow("Purchasing customers", fmtInt(s.customers)) : "") + igText(s.evidence));
+    + (doc.kind === "daily" && s.customers !== null ? igRow("Purchasing customers", fmtInt(s.customers)) : "") + s.notes.map(igText).join("") + igText(s.evidence));
 }
 function igProduction(doc, p) {
-  if (!p.available) return igBox("production", "Production", "", igText("Production figures are not available for this report."));
+  if (!p.available) return igBox("production", "Production", "", igText(p.note));
   const a = p.active, tot = a?.stages.reduce((x, y) => x + y.n, 0) || 1;
-  const n = (state) => a?.stages.find((x) => x.state === state)?.n || 0, later = a ? a.total - n("NOT_INITIATED") - n("WIP") : 0;
   const figures = [p.plan ? `<div><p class="ig-big">${esc(fmtInt(p.plan.commenced))} of ${esc(fmtInt(p.plan.applied))}</p><p class="ig-t">planned batches commenced${p.plan.cutoff ? ` by ${esc(p.plan.cutoff)}` : ""}</p></div>` : "",
-    p.transferred !== "not available" ? `<div><p class="ig-big">${esc(p.transferred.replace(/ packs$/, ""))}</p><p class="ig-t">packs to finished goods</p></div>` : `<div><p class="ig-t"><b>Packs to finished goods: not available.</b> This is not a confirmed zero.</p></div>`].join("");
-  return igBox("production", "Production", a?.read ? `batches ${a.read}` : "", `<div class="ig-split">${figures}</div>` + (a ? `<div class="mg-seg">${a.stages.map((x) => `<i class="pb-t-${M.PIPELINE_STYLE[x.state] || "stNot"}" style="width:${pct(x.n / tot)}"></i>`).join("")}</div>`
-    + `<p class="ig-stages"><span><b>${esc(fmtInt(a.total))}</b> active now:</span><span>${esc(fmtInt(n("NOT_INITIATED")))} not started</span><span>${esc(fmtInt(n("WIP")))} in process</span><span>${esc(fmtInt(later))} bulk or packed</span></p>` : igText("The active pipeline is not available.")));
+    p.transferredKnown ? `<div><p class="ig-big">${esc(p.transferred.replace(/ packs$/, ""))}</p><p class="ig-t">packs to finished goods</p></div>` : ""].join("");
+  return igBox("production", "Production", a?.read ? `batches ${a.read}` : "", `${figures ? `<div class="ig-split">${figures}</div>` : ""}${p.transferredKnown ? "" : igRow("Packs to finished goods", p.transferred)}${igRow("Units packed", p.packed)}${p.notes.map(igText).join("")}${igText(p.activityWhy)}` + (a ? `<div class="mg-seg">${a.stages.map((x) => `<i class="pb-t-${M.PIPELINE_STYLE[x.state] || "stNot"}" style="width:${pct(x.n / tot)}"></i>`).join("")}</div>`
+    + `<p class="ig-t"><b>${esc(fmtInt(a.total))}</b> active batches now</p><ul class="mg-legend ig-stagelist">${a.stages.map((x) => `<li><i class="pb-t-${M.PIPELINE_STYLE[x.state] || "stNot"}"></i>${esc(fmtInt(x.n))} ${esc(x.label)}</li>`).join("")}</ul>` : igText("The active pipeline is not available.")));
 }
 function igMaterials(doc, m) {
-  const value = igRow("Materials stock value", m.stockValue ? m.stockValue.total : "not available");
+  const value = m.stockValue ? igRow("Materials stock value at known rates", m.stockValue.total) + igText([m.stockValue.split, m.stockValue.reconciled ? "" : m.stockValue.note].filter(Boolean).join(". ")) : igRow("Materials stock value", "not available") + igText(m.stockWhy);
   if (m.state === "D") return igBox("materials", "Materials", m.dateLabel, `${m.interimText ? `<p class="mg-interim">${esc(m.interimText)}</p>` : ""}<p class="ig-h">${esc(m.headline)}</p>${igText([m.lastAssessed, m.why].filter(Boolean).join(" "))}${value}${m.stale.map(igText).join("")}`);
   const total = m.short.total, full = m.access === "FULL", cls = { FULL: "mg-full", PART: "mg-part", NONE: "mg-none", NOT_ASSESSED: "mg-na" }, short = { FULL: "fully", PART: "partly", NONE: "no approved indent", NOT_ASSESSED: "not assessed" };
   const head = `${m.interimText ? `<p class="mg-interim">${esc(m.interimText)}</p>` : ""}<div class="ig-count"><b>${esc(fmtInt(total))}</b><p>${total === 1 ? "material" : "materials"} short for the batch queue${full ? "." : `: ${esc(fmtInt(m.short.rm))} raw, ${esc(fmtInt(m.short.pm))} packing`}${full && total ? "<br>Are they covered by approved indents?" : ""}</p></div>`;
   const bar = full && total ? `<div class="mg-seg mg-cov">${m.coverage.filter((c) => c.n > 0).map((c) => `<i class="${cls[c.code]}" style="width:${pct(c.n / total)}"></i>`).join("")}</div><ul class="mg-legend ig-legend">${m.coverage.map((c) => `<li><i class="${cls[c.code]}"></i>${esc(fmtInt(c.n))} ${short[c.code]}</li>`).join("")}</ul>` : "";
   const list = (full ? m.notFull : m.rows).slice(0, doc.kind === "daily" ? 3 : 5);
   const table = list.length ? `<table class="mg-tbl ig-tbl"><thead><tr><th>${full ? "Not fully covered by indents" : "Most batches short"}</th><th class="n">Batches</th>${full ? '<th class="n">Not covered</th>' : ""}</tr></thead><tbody>${list.map((r) => `<tr><th>${esc(r.name)}</th><td class="n">${esc(fmtInt(r.batches))}</td>${full ? `<td class="n">${esc(r.uncovered)}</td>` : ""}</tr>`).join("")}</tbody></table>` : igText(m.allCovered);
-  return igBox("materials", "Materials", m.dateLabel, head + bar + table + (m.notAssessedCount ? igRow("Not assessed: no usable stock record", `${fmtInt(m.notAssessedCount)} ${m.notAssessedCount === 1 ? "material" : "materials"}`) : "") + value + m.stale.map(igText).join(""));
+  return igBox("materials", "Materials", m.dateLabel, head + igText(m.note) + bar + table + igText(m.notAssessedText) + value + m.stale.map(igText).join(""));
 }
 function igFg(g) {
   if (!g.available) return igBox("fg", "Finished goods", "", igText(g.note));
@@ -460,7 +457,7 @@ function igFg(g) {
 }
 function igFinance(f) {
   if (!f.available) return igBox("finance", "Finance", "", igText(f.note));
-  return igBox("finance", "Finance", f.asOf, f.groups.map((g) => `<div class="ig-fin">${igRow(g.kind, g.total)}${igRow("older than 90 days", g.share || "not available", !!g.share)}</div>`).join(""));
+  return igBox("finance", "Finance", f.asOf, f.groups.map((g) => `<div class="ig-fin">${igRow(g.kind, g.total)}${igRow("older than 90 days", g.share || "not available", !!g.share)}${g.credit && g.share ? igText(`of the net balance, after a ${g.credit} recent net credit`) : ""}</div>`).join(""));
 }
 // The briefing as one self-contained block.
 export function briefingHtml(doc, { header = true, footer = true, cls = "", exportedAt = null } = {}) {
@@ -503,7 +500,7 @@ export function narrative(doc) {
     let s = "";
     if (pw.known) {
       const mx = pw.matrix;
-      s += `The active pipeline holds ${fmtInt(mx.total)} batch${mx.total === 1 ? "" : "es"}: ${mx.rows.map((r) => `${fmtInt(r.batches)} ${r.label.toLowerCase()}`).join(", ")}${M.sourceDates(doc).pipeline.read ? `, as read on ${fmtDate(M.sourceDates(doc).pipeline.read)}` : ""}. This is the current position, not a closing position.`;
+      s += `The active pipeline holds ${fmtInt(mx.total)} batch${mx.total === 1 ? "" : "es"}: ${mx.rows.map((r) => `${fmtInt(r.batches)} ${r.label}`).join(", ")}${M.sourceDates(doc).pipeline.read ? `, as read on ${fmtDate(M.sourceDates(doc).pipeline.read)}` : ""}. This is the current position, not a closing position.`;
       const ev = E.independentEvidence(doc);
       s += ev.status === "OK" ? ` Independent planning evidence for these batches: ${E.evidenceHeadline(ev)} ${E.evidenceDates(ev)}` : ` ${E.evidenceUnavailable(ev)}`;
     }

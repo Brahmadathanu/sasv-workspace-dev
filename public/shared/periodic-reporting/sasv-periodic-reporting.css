@@ -1141,3 +1141,10 @@ body.pr-modal-open { overflow: hidden; }
 .ig641 .ig-tbl { font-size: 14px; } .ig641 .ig-tbl thead th { font-size: 13px; } .ig641 .ig-tbl td, .ig641 .ig-tbl .mg-sub { display: table-cell; } .ig641 .ig-tbl .mg-sub { display: none; } .ig641 .ig-tbl thead { display: table-header-group; }
 .ig641 .ig-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .ig641 .ig-fin + .ig-fin { border-top: 1px solid var(--line); padding-top: 4px; }
 .ig641 .ig-note, .ig641 .pb-foot { margin: 0; padding: 0 8px; font-size: 12.5px; color: var(--muted); border: 0; }
+/* Export readiness, beside the export buttons */
+.pr-lens .pr-xstate { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; margin: 0 0 8px; font-size: 12.5px; color: var(--muted); } .pr-lens .pr-xstate-warn { color: #8a5a00; }
+@media (max-width: 700px) { .pr-lens .pr-xstate { justify-content: flex-start; } .pr-lens .pr-xstate .pr-linkbtn { min-height: 32px; } }
+@media print { .pr-xstate { display: none !important; } }
+/* Materials stock value by RM, PM and IND */
+.mg-heads { list-style: none; margin: 2px 0 4px; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 20px; } .mg-heads li { display: grid; font-size: 13px; } .mg-heads span { font-size: 12px; color: var(--muted); } .mg-heads b { font-variant-numeric: tabular-nums; }
+.ig641 .ig-stagelist { font-size: 13px; margin: 2px 0 0; gap: 1px 12px; }
