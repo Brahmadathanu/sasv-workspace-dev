@@ -336,6 +336,46 @@ async function updateForecastRuns() {
   }
 }
 
+/* ------------------------ Alerts and readiness -------------------------- */
+const esc = (v) =>
+  String(v ?? "").replace(
+    /[&<>"']/g,
+    (c) => `&#${c.charCodeAt(0)};`
+  );
+
+// Fills a table from a server function. A failure is shown, never as "nothing wrong".
+async function fillFromRpc(fn, tbodyId, emptyText, rowHtml) {
+  const tbody = document.getElementById(tbodyId);
+  if (!tbody) return;
+  const { data, error } = await supabase.rpc(fn);
+  tbody.innerHTML = error
+    ? `<tr><td colspan="5">Could not be checked. Refresh to try again.</td></tr>`
+    : (data || []).map(rowHtml).join("") ||
+      `<tr><td colspan="5">${emptyText}</td></tr>`;
+}
+
+function updateAlerts() {
+  return fillFromRpc("ops_notices", "ops-body", "Nothing needs attention", (n) => `
+    <tr>
+      <td>${n.resolved_at ? "Recovered" : n.severity === "info" ? "Waiting" : esc(n.severity)}</td>
+      <td>${esc(n.label)}</td>
+      <td>${esc(n.problem)}</td>
+      <td>${esc(n.impact)}</td>
+      <td>${asDateTime(n.resolved_at || n.opened_at)}</td>
+    </tr>`);
+}
+
+function updateReadiness() {
+  return fillFromRpc("forecast_readiness", "ready-body", "No forecast steps", (f) => `
+    <tr>
+      <td>${esc(f.step)}</td>
+      <td>${esc(f.state.replaceAll("_", " "))}</td>
+      <td>${esc(f.detail)}</td>
+      <td>${esc(f.as_of ?? "—")}</td>
+      <td style="text-align:right">${f.months_present} of ${f.months_expected}</td>
+    </tr>`);
+}
+
 /* ---------------------------- Refresh / Poll ---------------------------- */
 async function refreshAll() {
   if (isPolling) return;
@@ -345,6 +385,8 @@ async function refreshAll() {
   try {
     const needReport = !!document.getElementById("show-by-report")?.checked;
     await Promise.all([
+      updateAlerts(),
+      updateReadiness(),
       updateHeartbeat(),
       updateSnapshotToday(),
       updateMappingToday(),

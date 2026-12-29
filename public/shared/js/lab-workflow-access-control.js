@@ -2,7 +2,7 @@
 import { labSupabase, supabase } from "./supabaseClient.js";
 import { Platform } from "./platform.js";
 
-const MODULE_ID = "lab-workflow-access-control";
+const MODULE_ID = "lab-workflow-access-control-manager";
 
 // ── DOM refs ──────────────────────────────────────────────────────────────────
 const $ = (id) => document.getElementById(id);

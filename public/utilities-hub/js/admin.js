@@ -157,7 +157,7 @@ async function loadSupabaseClient() {
   // NOTE: fallback URL/key only used when shared config not available.
   const supabaseUrl = "https://qhmoqtxpeasamtlxaoak.supabase.co";
   const supabaseKey =
-    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFobW9xdHhwZWFzYW10bHhhb2FrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTkwMzc0MDMsImV4cCI6MjA3NDYxMzQwM30.jCGzy4y_-35wEBfvbRABy56mAjO6dr6Tti-aODiwDs4";
+    "sb_publishable_4B59JuHg-PNOAeaAzsFkMg_Rk81sm2a";
 
   supabaseClient = supabase.createClient(supabaseUrl, supabaseKey);
 }

@@ -118,6 +118,7 @@ self.addEventListener("fetch", (event) => {
     /\/shared\/css\/launcher-presentation\.css$/.test(url.pathname) ||
     /\/shared\/js\/module-registry\.js$/.test(url.pathname) ||
     /\/utilities-hub\/js\/hub-auth\.js$/.test(url.pathname) ||
+    /\/utilities-hub\/js\/admin\.js$/.test(url.pathname) ||
     // FG-BIT-UX-1: the page HTML is network-first, so its script/stylesheet must
     // be too, otherwise an installed PWA pairs new HTML with stale cached JS.
     /\/shared\/js\/fg-bulk-internal-transfer\.js$/.test(url.pathname) ||
@@ -143,6 +144,8 @@ self.addEventListener("fetch", (event) => {
     /\/shared\/js\/fill-planner(?:-core)?\.js$/.test(url.pathname) ||
     /\/shared\/css\/sasv-fill-planner\.css$/.test(url.pathname) ||
     /\/shared\/css\/(?:shared-ui|sasv-bom)\.css$/.test(url.pathname) ||
+    // Permission identifier and forecast status changes: must replace any cached copy in installed apps.
+    /\/shared\/js\/(?:test-method-master|lab-workflow-access-control|operations-monitor)\.js$/.test(url.pathname) ||
     // Cross-module runtime reliability: the canonical HOME binder and every
     // script changed to use it / to fix WIP Stock + Stock Checker initialisation. The page HTML is network-first,
     // so these must be too (network-first bypasses any older cache-first copy: no CACHE_NAME advance needed).

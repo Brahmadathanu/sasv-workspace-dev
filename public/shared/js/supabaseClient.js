@@ -14,7 +14,7 @@ const isInventoryPreview = Boolean(inventoryPreviewPath(
 // Supabase configuration - using remote instance
 const SUPABASE_URL = "https://qhmoqtxpeasamtlxaoak.supabase.co";
 const SUPABASE_ANON_KEY =
-  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFobW9xdHhwZWFzYW10bHhhb2FrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTkwMzc0MDMsImV4cCI6MjA3NDYxMzQwM30.jCGzy4y_-35wEBfvbRABy56mAjO6dr6Tti-aODiwDs4";
+  "sb_publishable_4B59JuHg-PNOAeaAzsFkMg_Rk81sm2a";
 
 // Initialize the client with standard configuration
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {

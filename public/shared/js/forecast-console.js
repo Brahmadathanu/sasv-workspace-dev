@@ -484,6 +484,23 @@ function setKPIVal(id, val) {
   else el.textContent = String(val ?? "");
 }
 
+// Says plainly when a forecast step is not current. The server decides; nothing is worked out here.
+let readinessCheckedAt = 0;
+async function updateReadinessBanner() {
+  if (Date.now() - readinessCheckedAt < 60000) return;
+  readinessCheckedAt = Date.now();
+  const el = document.getElementById("readinessBanner");
+  if (!el) return;
+  const { data, error } = await supabase.rpc("forecast_readiness");
+  const notes = error
+    ? ["Forecast readiness could not be checked."]
+    : (data || [])
+        .filter((f) => f.state !== "current")
+        .map((f) => `${f.step} forecast: ${f.detail}.`);
+  el.textContent = notes.join(" ");
+  el.hidden = notes.length === 0;
+}
+
 // Update the last-refreshed indicator in the toolbar
 function updateFreshness() {
   try {
@@ -493,6 +510,7 @@ function updateFreshness() {
     const hh = String(now.getHours()).padStart(2, "0");
     const mm = String(now.getMinutes()).padStart(2, "0");
     el.textContent = `Refreshed ${hh}:${mm}`;
+    updateReadinessBanner();
   } catch {
     /* non-fatal */
   }
