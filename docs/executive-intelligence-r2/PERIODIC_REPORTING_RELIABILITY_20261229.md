@@ -1,6 +1,6 @@
 # Periodic Reporting: reliability, wording and export readiness (29 December 2026)
 
-Status: draft pull request. Nothing is merged, published or applied to production. Release token `20261229-pr37`. All figures below come from synthetic fixtures.
+Status: draft pull request Brahmadathanu/sasv-workspace-dev#726. Nothing is merged, published or applied to production. Release token `20261229-pr37`. All figures below come from synthetic fixtures.
 
 ## What was wrong and what changed
 
