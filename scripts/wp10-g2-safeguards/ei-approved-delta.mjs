@@ -556,7 +556,7 @@ export const EI_FINAL_CLOSURE_SERVER_BLOBS = Object.freeze({
 export const EI_FINAL_CLOSURE_CI_BLOBS = Object.freeze({
   ".github/workflows/periodic-reporting.yml": "1cfec6aaf677709809216c7e277a2e6ed6b3aa12"
 });
-export const eiFinalClosurePins = (branch) => (branch === EI_RELIABILITY_BRANCH ? [...Object.entries(EI_RELIABILITY_BLOBS), ...Object.entries(EI_RELIABILITY_SERVER_BLOBS), ...Object.entries(EI_RELIABILITY_CI_BLOBS)] : branch === IND_EI_INTEGRATION_BRANCH ? [...Object.entries(IND_EI_INTEGRATION_CLIENT_BLOBS), ...Object.entries(IND_EI_INTEGRATION_SERVER_BLOBS), ...Object.entries(IND_EI_INTEGRATION_CI_BLOBS)] : branch === EI_FINAL_CLOSURE_BRANCH ? [...Object.entries(EI_FINAL_CLOSURE_BLOBS), ...Object.entries(EI_FINAL_CLOSURE_SERVER_BLOBS), ...Object.entries(EI_FINAL_CLOSURE_CI_BLOBS)] : []);
+export const eiFinalClosurePins = (branch) => (branch === EI_RELIABILITY_BRANCH ? [...Object.entries(EI_RELIABILITY_BLOBS), ...Object.entries(EI_RELIABILITY_SERVER_BLOBS), ...Object.entries(EI_RELIABILITY_GUARD_BLOBS), ...Object.entries(EI_RELIABILITY_CI_BLOBS)] : branch === IND_EI_INTEGRATION_BRANCH ? [...Object.entries(IND_EI_INTEGRATION_CLIENT_BLOBS), ...Object.entries(IND_EI_INTEGRATION_SERVER_BLOBS), ...Object.entries(IND_EI_INTEGRATION_CI_BLOBS)] : branch === EI_FINAL_CLOSURE_BRANCH ? [...Object.entries(EI_FINAL_CLOSURE_BLOBS), ...Object.entries(EI_FINAL_CLOSURE_SERVER_BLOBS), ...Object.entries(EI_FINAL_CLOSURE_CI_BLOBS)] : []);
 // A migration addition is approved only for the exact branch, exact path, status "A" (added, never modified, deleted or renamed) and exact blob.
 export const eiFinalClosureMigrationApproved = (path, branch, status, blob) => status === "A" && ((branch === EI_FINAL_CLOSURE_BRANCH && Object.hasOwn(EI_FINAL_CLOSURE_SERVER_BLOBS, path) && EI_FINAL_CLOSURE_SERVER_BLOBS[path] === blob) || (branch === IND_EI_INTEGRATION_BRANCH && Object.hasOwn(IND_EI_INTEGRATION_SERVER_BLOBS, path) && IND_EI_INTEGRATION_SERVER_BLOBS[path] === blob) || (branch === EI_RELIABILITY_BRANCH && Object.hasOwn(EI_RELIABILITY_SERVER_BLOBS, path) && EI_RELIABILITY_SERVER_BLOBS[path] === blob));
 
@@ -922,6 +922,11 @@ export const EI_RELIABILITY_BLOBS = Object.freeze({
 });
 export const EI_RELIABILITY_SERVER_BLOBS = Object.freeze({
   "supabase/migrations/20261229150000_periodic_sales_import_evidence.sql": "1297147120a6b7f320274a8b035b76a13ab38d55"
+});
+// The two protected-path guard files, changed only to register that migration.
+export const EI_RELIABILITY_GUARD_BLOBS = Object.freeze({
+  "scripts/lib/pec-protected-path-guard.mjs": "ae10f0879348dbcf5563144ed428948ad2b14dda",
+  "scripts/pec-protected-path-guard.test.mjs": "18fa614780d64c18ba03d3dcaf7ea0cb8e48eac3"
 });
 export const EI_RELIABILITY_CI_BLOBS = Object.freeze({
   ".github/workflows/periodic-reporting.yml": "2cf576d726cf98fd174f9e6237daa342d3a81169"

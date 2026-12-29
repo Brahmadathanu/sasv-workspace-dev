@@ -535,7 +535,7 @@ test("workflow pin matches the reviewed server change: two candidate steps and t
   assert.doesNotMatch(wf, /permissions:\s*\n\s*(contents|id-token|pull-requests): write/);
 });
 test("Periodic Reporting reliability (PR #726): exact blobs on its own branch only; one exact migration, no service worker, registry or wildcard", () => {
-  const { EI_RELIABILITY_BRANCH: B, EI_RELIABILITY_BLOBS: P, EI_RELIABILITY_SERVER_BLOBS: S, EI_RELIABILITY_CI_BLOBS: C } = FC;
+  const { EI_RELIABILITY_BRANCH: B, EI_RELIABILITY_BLOBS: P, EI_RELIABILITY_SERVER_BLOBS: S, EI_RELIABILITY_GUARD_BLOBS: G, EI_RELIABILITY_CI_BLOBS: C } = FC;
   assert.equal(Object.keys(P).length, 38); assert.deepEqual(Object.keys(C), [".github/workflows/periodic-reporting.yml"]);
   for (const [f, b] of Object.entries(P)) {
     assert.match(f, /^(public\/shared\/|scripts\/periodic-reporting\/)[A-Za-z0-9_./-]+$/); assert.match(b, /^[0-9a-f]{40}$/);
@@ -546,6 +546,8 @@ test("Periodic Reporting reliability (PR #726): exact blobs on its own branch on
   const sql = "supabase/migrations/20261229150000_periodic_sales_import_evidence.sql"; const blob = "1297147120a6b7f320274a8b035b76a13ab38d55", files = { [sql]: read(sql) };
   assert.deepEqual(S, { [sql]: blob }, "exactly one migration");
   assert.equal(sha256(files[sql]), "6f50715c1a59ce397201287f7f3b963d347c90313a3fa24e51458a7ac2a9f17f", "the owner-approved bytes");
+  assert.deepEqual(Object.keys(G), ["scripts/lib/pec-protected-path-guard.mjs", "scripts/pec-protected-path-guard.test.mjs"]); for (const [f, b] of Object.entries(G)) { assert.match(b, /^[0-9a-f]{40}$/); assert.equal(fcClientApproved(f, B, b, b), false, "never a client pin"); }
+  assert.equal(eiFinalClosurePins(B).length, 42); assert.deepEqual(eiFinalClosurePins("other"), []);
   assert.equal(eiFinalClosureMigrationApproved(sql, B, "A", blob), true); assert.equal(fcServerApproved(sql, B, blob, blob), true);
   for (const [p, br, st, b] of [[sql, B, "A", WRONG], [sql, "other", "A", blob], [sql, EI_FINAL_CLOSURE_BRANCH, "A", blob], [sql, B, "M", blob], [sql, B, "D", blob], [MP1, B, "A", MB1], ["supabase/migrations/29990101000000_other.sql", B, "A", blob]]) assert.equal(eiFinalClosureMigrationApproved(p, br, st, b), false, `${st} ${p} on ${br}`);
   assert.equal(fcServerApproved(sql, B, WRONG, WRONG), false); assert.equal(fcServerApproved(sql, B, blob, WRONG), false, "dirty working copy"); assert.equal(fcServerApproved(sql, "other", blob, blob), false); assert.equal(fcServerApproved(MP1, B, MB1, MB1), false);
