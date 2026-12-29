@@ -364,7 +364,7 @@ function mgSales(s, more) {
     mgPair(s.toDate?.label, s.toDate ? `${s.toDate.value}${s.toDate.change ? `, ${s.toDate.change.text}` : ""}` : "")
     + mgPair(s.territory?.label, s.territory?.value)
     + mgPair("No territory assigned", s.unassigned ? `${s.unassigned.value}${s.unassigned.share ? `, ${s.unassigned.share}` : ""}` : "", true)
-    + mgPair("Leading product", s.product ? `${s.product.label}, ${s.product.value}` : "")) + s.notes.map(mgNote).join("") + mgNote(s.evidence));
+    + mgPair("Leading product", s.product ? `${s.product.label}, ${s.product.value}` : "")) + mgNote(s.briefs.join(" ")) + mgNote(s.evidence));
 }
 function mgProduction(p, more) {
   if (!p.available) return mgCard("production", "Production", "", more, mgNote(p.note));
@@ -385,7 +385,7 @@ function mgFg(g, more) {
 }
 function mgFinance(f, more) {
   if (!f.available) return mgCard("finance", "Finance", "", more, mgNote(f.note));
-  const body = f.groups.map((g) => `<div class="mg-fin"><p><span>${esc(g.kind)}</span><b>${esc(g.total)}</b></p>${g.overShare !== null ? `<div class="mg-seg mg-age" role="img" aria-label="${esc(`${g.shareText} older than 90 days`)}"><i style="width:${pct(1 - g.overShare)}"></i><i class="mg-old" style="width:${pct(g.overShare)}"></i></div>` : ""}<small>${esc(g.over !== null ? `${g.over}${g.share ? ` (${g.shareText})` : ""} older than 90 days` : "Age of the balance is not available")}</small>${g.note ? `<small>${esc(g.note)}</small>` : ""}</div>`).join("");
+  const body = f.groups.map((g) => `<div class="mg-fin"><p><span>${esc(g.kind)}, net</span><b>${esc(g.total)}</b></p>${g.overShare !== null ? `<div class="mg-seg mg-age" role="img" aria-label="${esc(`${g.shareText} older than 90 days`)}"><i style="width:${pct(1 - g.overShare)}"></i><i class="mg-old" style="width:${pct(g.overShare)}"></i></div>` : ""}<small>${esc(g.over !== null ? `${g.over} older than 90 days${g.share ? `, ${g.share} of the net balance` : ""}` : "Age of the balance is not available")}</small>${g.note ? `<small>${esc(g.note)}</small>` : ""}</div>`).join("");
   return mgCard("finance", "Finance", f.asOf, more, body);
 }
 const mgTable = (caption, head, rows) => `<table class="mg-tbl"><thead><tr><th>${esc(caption)}</th>${head.map((h) => `<th class="n">${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
@@ -426,25 +426,28 @@ const igChange = (c, against) => (c ? `<p class="ig-t"><b class="${c.p < 0 ? "ig
 function igSales(doc, s) {
   if (!s.available) return igBox("sales", "Sales", "", igText(s.note));
   const prev = { daily: "the previous day", weekly: "the previous week", monthly: "the previous month" }[doc.kind];
-  return igBox("sales", "Sales", "", `<div class="ig-split"><div><p class="ig-big">${esc(s.value)}</p>${igChange(s.previous, prev)}${igChange(s.lastYear, "last year")}</div>`
-    + `<ul class="mg-bars">${s.bars.map((b, i) => `<li><span>${esc(b.label)}</span><i><u${i ? ' class="mg-past"' : ""} style="width:${pct(b.share)}"></u></i><b>${esc(b.value)}</b></li>`).join("")}</ul></div>`
+  return igBox("sales", "Sales", "", `<div class="ig-split"><div><p class="ig-big">${esc(s.value)}</p>${s.reading === "PART_DAY" ? igText("provisional") : ""}${igChange(s.previous, prev)}${igChange(s.lastYear, "last year")}</div>`
+    + `<ul class="mg-bars">${s.bars.map((b, i) => `<li${b.available ? "" : ' class="ig-nobar"'}><span>${esc(b.label)}</span><i><u${i ? ' class="mg-past"' : ""} style="width:${pct(b.share)}"></u></i><b>${esc(b.value)}</b></li>`).join("")}</ul></div>`
     + igRow(s.toDate?.label, s.toDate ? `${s.toDate.value}${s.toDate.change ? `, ${s.toDate.change.text}` : ""}` : "")
     + igRow("Not assigned to a territory", s.unassigned ? `${s.unassigned.value}${s.unassigned.share ? `, ${s.unassigned.share}` : ""}` : "", true)
-    + (doc.kind === "daily" && s.customers !== null ? igRow("Purchasing customers", fmtInt(s.customers)) : "") + s.notes.map(igText).join("") + igText(s.evidence));
+    + (doc.kind === "daily" && s.customers !== null ? igRow("Purchasing customers", fmtInt(s.customers)) : "") + igText(s.briefs.join(" ")) + igText(s.evidence));
 }
 function igProduction(doc, p) {
   if (!p.available) return igBox("production", "Production", "", igText(p.note));
   const a = p.active, tot = a?.stages.reduce((x, y) => x + y.n, 0) || 1;
   const figures = [p.plan ? `<div><p class="ig-big">${esc(fmtInt(p.plan.commenced))} of ${esc(fmtInt(p.plan.applied))}</p><p class="ig-t">planned batches commenced${p.plan.cutoff ? ` by ${esc(p.plan.cutoff)}` : ""}</p></div>` : "",
     p.transferredKnown ? `<div><p class="ig-big">${esc(p.transferred.replace(/ packs$/, ""))}</p><p class="ig-t">packs to finished goods</p></div>` : ""].join("");
-  return igBox("production", "Production", a?.read ? `batches ${a.read}` : "", `${figures ? `<div class="ig-split">${figures}</div>` : ""}${p.transferredKnown ? "" : igRow("Packs to finished goods", p.transferred)}${igRow("Units packed", p.packed)}${p.notes.map(igText).join("")}${igText(p.activityWhy)}` + (a ? `<div class="mg-seg">${a.stages.map((x) => `<i class="pb-t-${M.PIPELINE_STYLE[x.state] || "stNot"}" style="width:${pct(x.n / tot)}"></i>`).join("")}</div>`
-    + `<p class="ig-t"><b>${esc(fmtInt(a.total))}</b> active batches now</p><ul class="mg-legend ig-stagelist">${a.stages.map((x) => `<li><i class="pb-t-${M.PIPELINE_STYLE[x.state] || "stNot"}"></i>${esc(fmtInt(x.n))} ${esc(x.label)}</li>`).join("")}</ul>` : igText("The active pipeline is not available.")));
+  // Two separate records stay two rows; only when neither has an entry are they said once, together.
+  const same = !p.transferredKnown && !p.packedKnown && p.packed === p.transferred;
+  const rows = same ? igRow("Units packed; packs to finished goods", p.packed) : `${p.transferredKnown ? "" : igRow("Packs to finished goods", p.transferred)}${igRow("Units packed", p.packed)}`;
+  return igBox("production", "Production", a ? `${fmtInt(a.total)} active batches${a.read ? `, ${a.read}` : ""}` : "", `${figures ? `<div class="ig-split ig-figs">${figures}</div>` : ""}${rows}${igText(p.brief)}${igText(p.activityWhy)}` + (a ? `<div class="mg-seg">${a.stages.map((x) => `<i class="pb-t-${M.PIPELINE_STYLE[x.state] || "stNot"}" style="width:${pct(x.n / tot)}"></i>`).join("")}</div>`
+    + `<ul class="mg-legend ig-stagelist">${a.stages.map((x) => `<li><i class="pb-t-${M.PIPELINE_STYLE[x.state] || "stNot"}"></i>${esc(fmtInt(x.n))} ${esc(x.label)}</li>`).join("")}</ul>` : igText("The active pipeline is not available.")));
 }
 function igMaterials(doc, m) {
-  const value = m.stockValue ? igRow("Materials stock value at known rates", m.stockValue.total) + igText(m.stockValue.split) + igText(m.stockValue.note) : igRow("Materials stock value", "not available") + igText(m.stockWhy);
+  const sv = m.stockValue, value = sv ? igRow("Materials stock value at known rates", sv.total) + igText([sv.split, sv.unvalued ? `${fmtInt(sv.unvalued)} ${sv.unvalued === 1 ? "item" : "items"} without a rate` : ""].filter(Boolean).join(" · ")) + igText(sv.gap) : igRow("Materials stock value", "not available") + igText(m.stockWhy);
   if (m.state === "D") return igBox("materials", "Materials", m.dateLabel, `${m.interimText ? `<p class="mg-interim">${esc(m.interimText)}</p>` : ""}<p class="ig-h">${esc(m.headline)}</p>${igText([m.lastAssessed, m.why].filter(Boolean).join(" "))}${value}${m.stale.map(igText).join("")}`);
   const total = m.short.total, full = m.access === "FULL", cls = { FULL: "mg-full", PART: "mg-part", NONE: "mg-none", NOT_ASSESSED: "mg-na" }, short = { FULL: "fully", PART: "partly", NONE: "no approved indent", NOT_ASSESSED: "not assessed" };
-  const head = `${m.interimText ? `<p class="mg-interim">${esc(m.interimText)}</p>` : ""}<div class="ig-count"><b>${esc(fmtInt(total))}</b><p>${total === 1 ? "material" : "materials"} short for the batch queue${full ? "." : `: ${esc(fmtInt(m.short.rm))} raw, ${esc(fmtInt(m.short.pm))} packing`}${full && total ? "<br>Are they covered by approved indents?" : ""}</p></div>`;
+  const head = `${m.interimText ? `<p class="mg-interim">${esc(m.interimText)}</p>` : ""}<div class="ig-count"><b>${esc(fmtInt(total))}</b><p>${total === 1 ? "material" : "materials"} short for the batch queue${full ? "." : `: ${esc(fmtInt(m.short.rm))} raw, ${esc(fmtInt(m.short.pm))} packing`}${full && total ? "<br>Cover by approved indents:" : ""}</p></div>`;
   const bar = full && total ? `<div class="mg-seg mg-cov">${m.coverage.filter((c) => c.n > 0).map((c) => `<i class="${cls[c.code]}" style="width:${pct(c.n / total)}"></i>`).join("")}</div><ul class="mg-legend ig-legend">${m.coverage.map((c) => `<li><i class="${cls[c.code]}"></i>${esc(fmtInt(c.n))} ${short[c.code]}</li>`).join("")}</ul>` : "";
   const list = (full ? m.notFull : m.rows).slice(0, doc.kind === "daily" ? 3 : 5);
   const table = list.length ? `<table class="mg-tbl ig-tbl"><thead><tr><th>${full ? "Not fully covered by indents" : "Most batches short"}</th><th class="n">Batches</th>${full ? '<th class="n">Not covered</th>' : ""}</tr></thead><tbody>${list.map((r) => `<tr><th>${esc(r.name)}</th><td class="n">${esc(fmtInt(r.batches))}</td>${full ? `<td class="n">${esc(r.uncovered)}</td>` : ""}</tr>`).join("")}</tbody></table>` : igText(m.allCovered);
@@ -457,7 +460,7 @@ function igFg(g) {
 }
 function igFinance(f) {
   if (!f.available) return igBox("finance", "Finance", "", igText(f.note));
-  return igBox("finance", "Finance", f.asOf, f.groups.map((g) => `<div class="ig-fin">${igRow(g.kind, g.total)}${igRow("older than 90 days", g.shareText || "not available", !!g.share)}${g.credit && g.share ? igText(`net of ${g.credit} recent payments or advances not matched to bills`) : ""}</div>`).join(""));
+  return igBox("finance", "Finance", f.asOf, f.groups.map((g) => `<div class="ig-fin">${igRow(`${g.kind}, net`, g.total)}${igRow("older than 90 days", g.over || "not available", !!g.over)}${g.share ? `<p class="ig-t ig-share">${esc(g.shareText)}${g.credit ? esc(`, after ${g.credit} of unmatched payments or advances`) : ""}</p>` : ""}</div>`).join(""));
 }
 // The briefing as one self-contained block.
 export function briefingHtml(doc, { header = true, footer = true, cls = "", exportedAt = null } = {}) {
@@ -466,7 +469,7 @@ export function briefingHtml(doc, { header = true, footer = true, cls = "", expo
   // An exported image carries the export time only; the on-screen briefing keeps the report's own preparation time.
   const foot = footer ? `<footer class="pb-foot">${exportedAt ? esc(footerText(exportedAt)) : `Prepared ${esc(fmtInstant(doc.generated_at))}`}</footer>` : "";
   const note = v.materials.state === "ASSESSED" ? `<p class="ig-note">${v.materials.access === "FULL" ? "Indent approval does not confirm ordering or receipt." : "Shortages are by recorded stock, not a physical count."}</p>` : "";
-  return `<div class="pr-card pr-brief pb-ig ig641 ${cls}" data-card="infographic">${head}${igSales(doc, v.sales)}${igProduction(doc, v.production)}${igMaterials(doc, v.materials)}<div class="ig-two">${igFg(v.fg)}${igFinance(v.finance)}</div>${note}${foot}</div>`;
+  return `<div class="pr-card pr-brief pb-ig ig641 ${cls}" data-card="infographic">${head}${igSales(doc, v.sales)}${igProduction(doc, v.production)}${igMaterials(doc, v.materials)}<div class="ig-two">${igFg(v.fg)}${igFinance(v.finance)}</div>${note || foot ? `<div class="ig-end">${note}${foot}</div>` : ""}</div>`;
 }
 
 // ---- Narrative for the PDF dossier: plain sentences built only from the figures the server returned ------------------------------------

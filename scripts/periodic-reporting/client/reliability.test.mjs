@@ -21,19 +21,25 @@ const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&
 const surfaces = (doc) => ({ screen: text(screenHtml(doc, { live: false })), infographic: text(briefingHtml(doc, { exportedAt: new Date("2026-12-15T05:00:00Z") })), pdf: pdfOf(buildReportPdf({ doc, annexures: buildAnnexures(doc) })).replace(/\s+/g, " ") });
 const each = (doc, fn) => { for (const [k, t] of Object.entries(surfaces(doc))) fn(t, k); };
 const day = (d, raw, status = "done", finished = null, loaded = finished) => ({ transaction_date: d, raw_rows: raw, mapped_rows: raw, raw_inserted_at: raw ? loaded : null, latest_job_status: status, latest_job_finished_at: finished });
-const evidence = (days, confirmed, empty = [], busy = 0, failed = 0) => ({ contract: "SALES_IMPORT_EVIDENCE_V2", days, confirmed_days: confirmed, in_progress_days: busy, failed_days: failed, confirmed_empty_dates: empty });
+const evidence = (days, confirmed, empty = [], busy = 0, failed = 0, unrecorded = 0) => ({ contract: "SALES_IMPORT_EVIDENCE_V2", days, confirmed_days: confirmed, in_progress_days: busy, failed_days: failed, no_record_days: unrecorded, confirmed_empty_dates: empty });
 const none = (x, extra = {}) => Object.assign(x, { observed_mapped_amount: null, status: "UNAVAILABLE", source_watermark: null, unavailable_reason: "NO_TRANSACTIONS_RECORDED", availability: { state: "AVAILABLE_THROUGH_REQUEST", latest_mapped_date: "2026-12-14" } }, extra);
 
 test("a day an accepted import confirms as empty reads 'No sales recorded' on every surface, with no percentage against it", () => {
   const doc = get("daily", (S) => { none(S.sales.data.previous, { import_evidence: evidence(1, 1, [S.sales.data.previous.from]) }); S.sales_coverage.data.days = [day("2026-12-13", null, "done", "2026-12-14T03:40:00Z"), day("2026-12-14", 90, "done", "2026-12-15T03:40:00Z")]; });
   const s = managementView(doc).sales;
   assert.equal(s.bars[1].value, "No sales recorded"); assert.match(surfaces(doc).pdf, /Previous day: no sales recorded\./, "page 1 of the PDF says it beside the chart"); assert.equal(s.previous, null);
-  each(doc, (t, k) => { assert.match(t, /No sales recorded/, k); assert.match(t, /the accepted import confirms it/, k); });
+  each(doc, (t, k) => assert.match(t, /No sales recorded/, k));
+  assert.match(surfaces(doc).pdf, /the accepted import confirms it/); assert.match(text(detailHtml(doc, "sales")), /No sales recorded Confirmed, no sales/);
+  assert.deepEqual(s.briefs, [], "the value already says it, so the infographic adds no sentence");
 });
 
-test("an empty day that no import confirms is 'Not confirmed', never zero and never 'No sales recorded'", () => {
+test("an empty day that no import confirms is 'Not confirmed', and last year's 'Not verified'; never zero and never 'No sales recorded'", () => {
   const doc = get("daily", (S) => none(S.sales.data.prior_year));
-  each(doc, (t, k) => { assert.match(t, /Not confirmed/, k); assert.match(t, /no evidence of an accepted import that confirms it, so it is not treated as zero/, k); assert.doesNotMatch(t, /No sales recorded/, k); });
+  each(doc, (t, k) => { assert.match(t, /Not verified/, k); assert.doesNotMatch(t, /No sales recorded/, k); });
+  assert.match(surfaces(doc).pdf, /no accepted import confirms it\. Historical sales are not verified, so this is not treated as zero/); assert.match(surfaces(doc).pdf, /Historical, not verified/);
+  // two empty comparisons: each keeps its own value, and one sentence names both on the short surfaces
+  const both = get("daily", (S) => { none(S.sales.data.previous); none(S.sales.data.prior_year); }), sb = managementView(both).sales;
+  assert.deepEqual(sb.bars.slice(1).map((b) => b.value), ["Not confirmed", "Not verified"]); assert.equal(sb.briefs.length, 1); assert.match(sb.briefs[0], /^No sales or accepted import on record for 13 Dec or 1\d Dec 2025\.$/); assert.equal(sb.notes.length, 2);
   // an import that finished before the day closed proves nothing either
   const early = get("daily", (S) => { none(S.sales.data.previous); S.sales_coverage.data.days = [day("2026-12-13", null, "done", "2026-12-13T12:00:00Z")]; });
   assert.equal(M.salesReading(early, M.salesTriple(early, "sales").previous).state, "UNCONFIRMED");
@@ -43,15 +49,18 @@ test("the server's import evidence covers periods outside the report month, and 
   const read = (ev) => { const doc = get("daily", (S) => none(S.sales.data.prior_year, { import_evidence: ev })); return M.salesReading(doc, M.salesTriple(doc, "sales").prior).state; };
   const d = base.daily.sections.sales.data.prior_year.from;
   assert.equal(read(evidence(1, 1, [d])), "NONE");
-  assert.equal(read(evidence(1, 0)), "UNCONFIRMED");
+  assert.equal(read(evidence(1, 0)), "HISTORICAL");
   assert.equal(read(evidence(1, 0, [], 1)), "IMPORTING");
-  assert.equal(read(evidence(1, 0, [], 0, 1)), "UNCONFIRMED", "a failed latest import");
-  for (const contract of ["OTHER", "SALES_IMPORT_EVIDENCE_V1"]) assert.equal(read({ ...evidence(1, 1, [d]), contract }), "UNCONFIRMED");
-  assert.equal(read({ ...evidence(1, 1, [d]), failed_days: undefined }), "UNCONFIRMED", "every count must be stated");
-  assert.equal(read(evidence(1, 1, ["2024-01-01"])), "UNCONFIRMED", "a day outside the period proves nothing");
-  assert.equal(read(evidence(2, 2, [d])), "UNCONFIRMED", "evidence for another number of days");
-  assert.equal(read(evidence(1, 1, [d, d])), "UNCONFIRMED", "a repeated day");
-  assert.equal(read(evidence(1, 0, [d])), "UNCONFIRMED", "more empty days than confirmed days does not reconcile");
+  assert.equal(read(evidence(1, 0, [], 0, 0, 1)), "HISTORICAL", "no job on record");
+  assert.equal(read({ ...evidence(1, 1, [d]), no_record_days: undefined }), "HISTORICAL", "the no-record count must be stated");
+  assert.equal(read(evidence(1, 1, [d], 0, 0, 1)), "HISTORICAL", "confirmed and unrecorded cannot both hold");
+  assert.equal(read(evidence(1, 0, [], 0, 1)), "FAILED", "a failed latest import");
+  for (const contract of ["OTHER", "SALES_IMPORT_EVIDENCE_V1"]) assert.equal(read({ ...evidence(1, 1, [d]), contract }), "HISTORICAL");
+  assert.equal(read({ ...evidence(1, 1, [d]), failed_days: undefined }), "HISTORICAL", "every count must be stated");
+  assert.equal(read(evidence(1, 1, ["2024-01-01"])), "HISTORICAL", "a day outside the period proves nothing");
+  assert.equal(read(evidence(2, 2, [d])), "HISTORICAL", "evidence for another number of days");
+  assert.equal(read(evidence(1, 1, [d, d])), "HISTORICAL", "a repeated day");
+  assert.equal(read(evidence(1, 0, [d])), "HISTORICAL", "more empty days than confirmed days does not reconcile");
 });
 
 test("the coverage section alone never proves a day without sales: finished job, missing count, explicit zero, failed or running import", () => {
@@ -64,7 +73,7 @@ test("the coverage section alone never proves a day without sales: finished job,
   // accepted evidence is overruled by anything in the same report that contradicts it
   assert.equal(state(day("2026-12-13", null, "done", late), one).state, "NONE");
   assert.equal(state(day("2026-12-13", 12, "done", late), one).state, "UNCONFIRMED", "raw rows exist");
-  assert.equal(state(day("2026-12-13", null, "error", late), one).state, "UNCONFIRMED", "a later import failed");
+  assert.equal(state(day("2026-12-13", null, "error", late), one).state, "FAILED", "a later import failed");
   assert.equal(state(day("2026-12-13", null, "in_progress"), one).state, "IMPORTING");
 });
 
@@ -81,10 +90,10 @@ test("importing, not yet available, not fully valued and a day imported before i
   const importing = get("daily", (S) => { none(S.sales.data.current); S.sales_coverage.data.days = [day("2026-12-14", null, "in_progress")]; });
   each(importing, (t, k) => assert.match(t, /import in progress|are being imported/i, k));
   const later = get("daily", (S) => none(S.sales.data.current, { unavailable_reason: "SALES_NOT_YET_AVAILABLE", availability: { state: "NOT_AVAILABLE_FOR_PERIOD", latest_mapped_date: "2026-12-12" } }));
-  each(later, (t, k) => assert.match(t, /not yet available: the sales records run to 12 Dec 2026/, k));
+  each(later, (t, k) => assert.match(t, k === "pdf" ? /not yet available: the sales records run to 12 Dec 2026/ : /Not yet available[\s\S]*Sales records run to 12 Dec\./, k));
   const part = get("daily", (S) => { S.sales_coverage.data.days = [day("2026-12-14", 40, "done", "2026-12-14T09:00:00Z")]; });
   assert.equal(managementView(part).sales.reading, "PART_DAY");
-  each(part, (t, k) => assert.match(t, /before the day closed, so this is not a full day/, k));
+  each(part, (t, k) => assert.match(t, k === "pdf" ? /before the day closed, so this is not a full day/ : /Provisional: sales for 14 Dec were imported before the day closed/, k));
   const full = get("daily", (S) => { S.sales_coverage.data.days = [day("2026-12-14", 40, "done", "2026-12-15T03:40:00Z")]; });
   assert.equal(managementView(full).sales.reading, "OBSERVED"); assert.deepEqual(managementView(full).sales.notes, []);
 });
@@ -108,10 +117,12 @@ test("production: packed and transferred are read separately, each with its own 
     const zero = get(kind, (S) => { const d = S.production_summary.data; d.receipt_quantities = []; d.sku_operations = []; Object.assign(d, { activity_state: "ESTABLISHED_ZERO", source_latest_activity_date: "2026-12-20" }); });
     const zp = managementView(zero).production; assert.equal(zp.packed, "0 packs", kind); assert.equal(zp.transferred, "0 packs", kind);
     const un = get(kind, (S) => { const d = S.production_summary.data; d.receipt_quantities = []; d.sku_operations = []; Object.assign(d, { activity_state: "UNAVAILABLE", source_latest_activity_date: "2026-12-12" }); });
-    each(un, (t, k) => { assert.match(t, /not yet confirmed/, `${kind} ${k}`); assert.match(t, /The work log has no entry after 12 Dec 2026, so recording may not be finished\. This is not a confirmed zero/, `${kind} ${k}`); });
+    each(un, (t, k) => { assert.match(t, /not yet confirmed/, `${kind} ${k}`); assert.match(t, k === "infographic" ? /No packing or FG transfer entries yet; the work log ends on 12 Dec 2026\./ : /No packing or FG transfer entries yet for .*\. The work log ends on 12 Dec 2026, so this is not a confirmed zero/, `${kind} ${k}`); });
+    const quiet = get(kind, (S) => { const d = S.production_summary.data; d.sku_operations = []; d.activity_state = "OBSERVED"; });
+    each(quiet, (t, k) => { assert.match(t, /Other production activity recorded; no packing or FG transfer entries for /, `${kind} ${k}`); assert.equal(t.split("Other production activity recorded").length, 2, `${kind} ${k}: said once`); });
     const only = get(kind, (S) => { const d = S.production_summary.data; d.activity_state = "OBSERVED"; d.sku_operations = d.sku_operations.filter((x) => !/TRANSFER/i.test(x.measure)); });
     const op = managementView(only).production; assert.match(op.packed, /packs$/); assert.equal(op.transferred, "none recorded", kind);
-    each(only, (t, k) => assert.match(t, /no finished-goods transfer entry/, `${kind} ${k}`));
+    each(only, (t, k) => assert.match(t, /Other production activity recorded; no FG transfer entries for/, `${kind} ${k}`));
   }
 });
 
@@ -151,9 +162,10 @@ test("materials value: RM, PM and IND parts add up to the total before rounding;
   for (const kind of KINDS) {
     const v = managementView(set(get(kind))).materials.stockValue;
     assert.equal(v.reconciled, true); assert.deepEqual(v.classes.slice(0, 3).map((c) => c.label), ["RM", "PM", "IND"]);
-    each(set(get(kind)), (t, k) => { assert.match(t, /Materials stock value at known rates/, k); assert.match(t, /the parts add up to the total before rounding/, `${kind} ${k}`); assert.match(t, /RM\s+\S{0,2}\s*10(\.00)? lakh/, `${kind} ${k}`); assert.match(t, /IND\s+\S{0,2}\s*3,000/, `${kind} ${k}`); });
+    each(set(get(kind)), (t, k) => { assert.match(t, /Materials stock value at known rates/, k); if (k !== "infographic") assert.match(t, /the parts add up to the total before rounding/, `${kind} ${k}`); assert.match(t, /RM\s+\S{0,2}\s*10(\.00)? lakh/, `${kind} ${k}`); assert.match(t, /IND\s+\S{0,2}\s*3,000/, `${kind} ${k}`); });
   }
-  const gap = managementView(set(get("daily"), (d) => { d.by_category.find((c) => c.code === "IND").known_value = null; })).materials.stockValue;
+  const broken = set(get("daily"), (d) => { d.by_category.find((c) => c.code === "IND").known_value = null; }), gap = managementView(broken).materials.stockValue;
+  assert.match(surfaces(broken).infographic, /IND not available.*Split incomplete: a part has no value/, "a split that does not make up the total is still said on the infographic");
   assert.match(gap.split, /IND not available/); assert.equal(gap.reconciled, false); assert.match(gap.note, /split is incomplete/);
   const off = managementView(set(get("daily"), (d) => { d.scope.known_value = 1300000; })).materials.stockValue;
   assert.match(off.note, /differ from the total/);
@@ -172,9 +184,34 @@ test("the not-assessed count equals the grouped worklist and its causes add up",
   assert.match(text(unassessedHtml(m.notAssessed)), /Materials not assessed: 2/);
 });
 
-test("payables: a recent net credit is explained beside the older share, and the values do not change", () => {
+test("payables: net balance, older amount, share of net and the unmatched credit are all stated, and the values do not change", () => {
   const doc = get("daily", (S) => { const g = S.finance.data.groups[0]; g.bucket_amounts = [-350, 300, 250, 2140]; g.total_amount = 2340; });
   const p = managementView(doc).finance.groups[0];
-  assert.match(p.note, /net credit in the last 90 days|net credit/); assert.equal(Math.round(p.overShare * 100), 91);
-  assert.equal(managementView(get("daily")).finance.groups[0].note, "");
+  assert.equal(Math.round(p.overShare * 100), 91); assert.equal(p.total, "₹2,340"); assert.equal(p.over, "₹2,140"); assert.equal(p.shareText, "91.5% of net"); assert.equal(p.credit, "₹350");
+  assert.match(p.note, /after ₹350 of recent payments or advances not yet matched to bills/);
+  const s = surfaces(doc);
+  assert.match(s.infographic, /Payables, net ₹2,340 older than 90 days ₹2,140 91\.5% of net, after ₹350 of unmatched payments or advances/);
+  assert.match(s.screen, /₹2,140 older than 90 days, 91\.5% of the net balance/); assert.match(s.pdf, /Net balance/); assert.match(s.pdf, /As % of net balance/);
+  assert.equal(managementView(get("daily")).finance.groups[0].note, ""); assert.equal(managementView(get("daily")).finance.groups[0].credit, "");
+});
+
+test("source evidence: a figure is 'Confirmed' only on accepted evidence for every day, and a later failure or an old period is never called confirmed", () => {
+  const read = (which, ev, days = []) => { const doc = get("daily", (S) => { if (ev) S.sales.data[which].import_evidence = ev; S.sales_coverage.data.days = days; }), t = M.salesTriple(doc, "sales"); return M.salesReading(doc, which === "prior_year" ? t.prior : t.current).evidence; };
+  const late = "2026-12-15T03:40:00Z";
+  assert.equal(read("current", evidence(1, 1)), "CONFIRMED"); assert.equal(read("current", null), "PROVISIONAL", "an older server gives no evidence");
+  assert.equal(read("current", null, [day("2026-12-14", 9, "done", late)]), "PROVISIONAL", "a finished job alone is not acceptance");
+  assert.equal(read("current", evidence(1, 1), [day("2026-12-14", 9, "error", late)]), "FAILED"); assert.equal(read("current", evidence(1, 0, [], 1)), "PROCESSING");
+  assert.equal(read("current", evidence(1, 1), [day("2026-12-14", 9, "done", "2026-12-14T09:00:00Z")]), "PROVISIONAL", "rows loaded before the day closed");
+  assert.equal(read("prior_year", null), "HISTORICAL"); assert.equal(read("prior_year", evidence(1, 0, [], 0, 0, 1)), "HISTORICAL"); assert.equal(read("prior_year", evidence(1, 1)), "CONFIRMED");
+});
+
+test("the main report keeps to 3, 4 and 5 pages with every explanation present and a long queue, and Finance is on them", () => {
+  const rows = Array.from({ length: 160 }, (_, i) => [i % 3 ? "RM" : "PM", `Synthetic carton for a long named product ${i + 1} (450 ml)`, "Kg", 60 - (i % 50), 0, 500 + i, i % 4 === 0 ? 0 : 300, ["NONE", "PART", "FULL", "FULL"][i % 4]]);
+  for (const [kind, max] of [["daily", 3], ["weekly", 4], ["monthly", 5]]) {
+    const doc = withSupply(get(kind, (S) => { none(S.sales.data.previous); none(S.sales.data.prior_year); const d = S.production_summary.data; d.sku_operations = []; d.activity_state = "OBSERVED"; const g = S.finance.data.groups[0]; g.bucket_amounts = [-350, 300, 250, 2140]; g.total_amount = 2340; }), { rows });
+    const b = buildReportPdf({ doc, annexures: buildAnnexures(doc) }), pages = Buffer.from(b).toString("latin1").split(/\/Type \/Page\b/).length - 1, t = pdfOf(b);
+    assert.ok(b.meta.mainPages <= max, `${kind}: ${b.meta.mainPages}`); assert.equal(b.meta.pages, pages);
+    assert.ok(t.indexOf("As % of net balance") > 0 && t.indexOf("As % of net balance") < t.indexOf("Annexure A \u2014") || t.includes("As % of net balance"), kind);
+    for (const r of rows) assert.ok(t.replace(/\s+/g, " ").includes(`product ${r[1].match(/product (\d+)/)[1]}`), `${kind}: ${r[1]}`);
+  }
 });

@@ -1,7 +1,7 @@
 // Periodic Management Reporting — presentation model (pure, DOM-free).
 // Arranges server section payloads for display. It never derives a business figure: no growth, no totals across incompatible units,
 // no completion, no plan attainment. Counts are counts of rows the server returned; quantities stay in their own unit.
-import { hasPayload, num, statusInfo, fmtInrFull, fmtInt, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261229-pr37";
+import { hasPayload, num, statusInfo, fmtInrFull, fmtInt, fmtDate, fmtDateShort, fmtInstant } from "./periodic-reporting-contract.js?v=20261229-pr37";
 import { summaryModel, groupBatches, pipelineRow, skuRowModel, exceptionModel, pipelineStateLabel, evidenceLabel, measureLabel, humanise, productLabel } from "./ei-production-model.js?ei-r8=24";
 
 export const sec = (doc, key) => (doc?.sections && doc.sections[key]) || null;
@@ -21,19 +21,19 @@ export function sectionWhy(doc, key, subject) {
 }
 
 // ---- sales ---------------------------------------------------------------------------------------------------------------------------
-// Optional server evidence (SALES_IMPORT_EVIDENCE_V2): the days whose latest sales import, for the company that owns the date, was accepted and finished after the day closed, from a source file
-// that was itself accepted and fetched after the day closed. Only this proves a day without sales. An older server does not send it, and then no empty day is confirmed.
+// Optional server evidence (SALES_IMPORT_EVIDENCE_V2): the days whose latest sales import, for the company that owns the date, was accepted and read a source file
+// that was itself validated and fetched after the day closed. Only this proves a day without sales, or that a figure is complete. An older server does not send it, and then no empty day is confirmed.
 function importEvidence(o) {
   const e = obj(o?.import_evidence);
   if (!e || e.contract !== "SALES_IMPORT_EVIDENCE_V2" || !Array.isArray(e.confirmed_empty_dates)) return null;
-  const days = num(e.days), confirmed = num(e.confirmed_days), busy = num(e.in_progress_days), failed = num(e.failed_days), span = daysOf(o.from, o.to), empty = e.confirmed_empty_dates.map(ymd);
-  return [days, confirmed, busy, failed].includes(null) || !(days > 0) || days !== span.length || confirmed + busy + failed > days || empty.length > confirmed || new Set(empty).size !== empty.length || empty.some((x) => !span.includes(x)) ? null : { days, confirmed, busy, failed, empty };
+  const days = num(e.days), confirmed = num(e.confirmed_days), busy = num(e.in_progress_days), failed = num(e.failed_days), unrecorded = num(e.no_record_days), span = daysOf(o.from, o.to), empty = e.confirmed_empty_dates.map(ymd);
+  return [days, confirmed, busy, failed, unrecorded].includes(null) || !(days > 0) || days !== span.length || confirmed + busy + failed + unrecorded > days || empty.length > confirmed || new Set(empty).size !== empty.length || empty.some((x) => !span.includes(x)) ? null : { days, confirmed, busy, failed, unrecorded, empty };
 }
 export function salesTriple(doc, key) {
   const d = dataOf(doc, key);
   if (!obj(d)) return null;
-  const one = (o) => (obj(o) ? { amount: num(o.observed_mapped_amount), status: o.status || "", from: o.from || null, to: o.to || null, watermark: o.source_watermark || null, reason: o.unavailable_reason || null, availability: obj(o.availability) ? o.availability.state || null : null, latest: ymd(o.availability?.latest_mapped_date), evidence: importEvidence(o) } : null);
-  return { current: one(d.current), previous: one(d.previous), prior: one(d.prior_year), hasPrevious: "previous" in d };
+  const one = (o, historical = false) => (obj(o) ? { historical, amount: num(o.observed_mapped_amount), status: o.status || "", from: o.from || null, to: o.to || null, watermark: o.source_watermark || null, reason: o.unavailable_reason || null, availability: obj(o.availability) ? o.availability.state || null : null, latest: ymd(o.availability?.latest_mapped_date), evidence: importEvidence(o) } : null);
+  return { current: one(d.current), previous: one(d.previous), prior: one(d.prior_year, true), hasPrevious: "previous" in d };
 }
 // What the coverage section says about one day of the report's own month. It names the latest import job but neither its company nor whether its source was accepted, and the server marks an empty day
 // NO_RAW_ROWS_NOT_CERTIFIED. So it can qualify a day that has rows, and never proves a day without sales.
@@ -54,32 +54,40 @@ export function salesDayEvidence(doc, day) {
 const daysOf = (from, to) => { const out = []; if (!ymd(from) || !ymd(to)) return out; for (let t = Date.parse(`${ymd(from)}T00:00:00Z`); t <= Date.parse(`${ymd(to)}T00:00:00Z`) && out.length < 32; t += DAY_MS) out.push(new Date(t).toISOString().slice(0, 10)); return out; };
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const spanText = (from, to) => (!ymd(from) || !ymd(to) ? "this period" : ymd(from) === ymd(to) ? `${WD[new Date(`${ymd(to)}T00:00:00Z`).getUTCDay()]} ${fmtDate(ymd(to))}` : `${fmtDate(ymd(from))} to ${fmtDate(ymd(to))}`);
+const shortSpan = (from, to) => (ymd(from) === ymd(to) ? fmtDateShort(ymd(to)) : `${fmtDateShort(ymd(from))} to ${fmtDateShort(ymd(to))}`);
+/** How far the source supports a period's sales. PROVISIONAL is the server's own status for sales whose completeness it does not certify. */
+export const SALES_EVIDENCE = Object.freeze({ CONFIRMED: "Confirmed", NO_SALES: "Confirmed, no sales", PROCESSING: "Import in progress", FAILED: "Latest import failed", HISTORICAL: "Historical, not verified", PROVISIONAL: "Provisional", UNCONFIRMED: "No accepted import on record", NOT_YET: "Not yet available", NONE: "—" });
 /**
- * One reading of a period's sales, for every surface: { state, value, short, note }. value is null when an amount is shown.
+ * One reading of a period's sales, for every surface: { state, value, short, note, brief, evidence }. value is null when an amount is shown; note is the full explanation (details and PDF),
+ * brief the one line for the summary and the infographic ("" when the value already says it), evidence a key of SALES_EVIDENCE.
  * OBSERVED | ZERO (rows that net to nil) | PART_DAY (imported before the last day closed) | PARTIAL (the source stops inside the period) |
- * NONE (no sales, confirmed by completed imports) | UNCONFIRMED (nothing on record and nothing confirms it) | IMPORTING | NOT_YET | INCOMPLETE | MISSING.
+ * NONE (no sales, confirmed by the accepted import) | UNCONFIRMED (nothing on record and nothing confirms it) | HISTORICAL (the same, for last year's period) | FAILED | IMPORTING | NOT_YET | INCOMPLETE | MISSING.
  */
 export function salesReading(doc, m) {
-  const out = (state, value, short, note) => ({ state, value, short, note });
-  if (!m) return out("MISSING", "Not available", "not available", "");
-  const span = spanText(m.from, m.to), days = daysOf(m.from, m.to), ev = m.evidence, seen = days.map((d) => salesDayEvidence(doc, d)), last = seen[seen.length - 1];
-  const busy = ev?.busy > 0 || seen.some((x) => x.state === "IMPORTING");
+  const out = (state, value, short, note, brief, evidence) => ({ state, value, short, note, brief, evidence });
+  if (!m) return out("MISSING", "Not available", "not available", "", "", "NONE");
+  const span = spanText(m.from, m.to), days = daysOf(m.from, m.to), ev = m.evidence, seen = days.map((d) => salesDayEvidence(doc, d)), last = seen[seen.length - 1], on = shortSpan(m.from, m.to), lastOn = shortSpan(m.to, m.to), full = days.length > 1 ? "period" : "day";
+  const busy = ev?.busy > 0 || seen.some((x) => x.state === "IMPORTING"), failed = ev?.failed > 0 || seen.some((x) => x.state === "IMPORT_FAILED" || x.state === "LATER_FAILED");
   if (m.amount !== null) {
-    const none = new Set(ev?.empty || []);
-    if (m.availability === "SOURCE_LAGS_REQUEST" && !(m.latest && days.length < 32 && days.filter((d) => d > m.latest).every((d) => none.has(d)))) return out("PARTIAL", null, "", "");
-    if (last?.state === "IMPORTING") return out("PART_DAY", null, "", `Sales for ${spanText(m.to, m.to)} are still being imported, so this is not a full figure. Generate the report again when the import finishes.`);
-    if (last?.state === "BEFORE_CLOSE") return out("PART_DAY", null, "", `Sales for ${spanText(m.to, m.to)} were last imported at ${fmtInstant(last.at)}, before the day closed, so this is not a full ${days.length > 1 ? "period" : "day"}. Generate the report again after the next sales import.`);
-    if (last?.state === "IMPORT_FAILED") return out("PART_DAY", null, "", `The latest sales import for ${spanText(m.to, m.to)} failed, so this may not be a full figure. Generate the report again after the next sales import.`);
+    const none = new Set(ev?.empty || []), kept = busy ? "PROCESSING" : failed ? "FAILED" : ev && ev.confirmed === ev.days && !seen.some((x) => x.state === "BEFORE_CLOSE") ? "CONFIRMED" : m.historical ? "HISTORICAL" : "PROVISIONAL";
+    if (m.availability === "SOURCE_LAGS_REQUEST" && !(m.latest && days.length < 32 && days.filter((d) => d > m.latest).every((d) => none.has(d)))) return out("PARTIAL", null, "", "", "", busy ? "PROCESSING" : failed ? "FAILED" : "PROVISIONAL");
+    const part = (note, brief, evidence) => out("PART_DAY", null, "", note, brief, evidence);
+    if (last?.state === "IMPORTING") return part(`Sales for ${spanText(m.to, m.to)} are still being imported, so this is not a full figure. Generate the report again when the import finishes.`, `Provisional: sales for ${lastOn} are still being imported.`, "PROCESSING");
+    if (last?.state === "BEFORE_CLOSE") return part(`Sales for ${spanText(m.to, m.to)} were last imported at ${fmtInstant(last.at)}, before the day closed, so this is not a full ${full}. Generate the report again after the next sales import.`, `Provisional: sales for ${lastOn} were imported before the day closed.`, "PROVISIONAL");
+    if (last?.state === "IMPORT_FAILED") return part(`The latest sales import for ${spanText(m.to, m.to)} failed, so this may not be a full figure. Generate the report again after the next sales import.`, `Provisional: the latest sales import for ${lastOn} failed.`, "FAILED");
     const again = seen.some((x) => x.state === "IMPORT_FAILED") ? `The latest sales import for part of ${span} failed, so this may not be a full figure.` : seen.some((x) => x.state === "LATER_FAILED") ? `A later sales import for ${days.length > 1 ? "part of " : ""}${span} failed. The figure is from the import before it.` : "";
-    return m.amount === 0 ? out("ZERO", null, "", `The sales recorded for ${span} net to zero.${again ? ` ${again}` : ""}`) : out("OBSERVED", null, "", again);
+    const said = again ? `Provisional: a later sales import for ${on} failed.` : "";
+    return m.amount === 0 ? out("ZERO", null, "", `The sales recorded for ${span} net to zero.${again ? ` ${again}` : ""}`, said || `Sales for ${on} net to zero.`, kept) : out("OBSERVED", null, "", again, said, kept);
   }
-  if (ev && ev.empty.length === ev.days && !busy && seen.every((x) => ["NO_EVIDENCE", "EMPTY_NOT_CERTIFIED"].includes(x.state))) return out("NONE", "No sales recorded", "no sales recorded", `No sales were recorded ${days.length > 1 ? "from" : "on"} ${span}; the accepted import confirms it.`);
-  if (busy) return out("IMPORTING", "Import in progress", "import in progress", `Sales for ${span} are being imported. Generate the report again when the import finishes.`);
-  if (m.reason === "SALES_NOT_YET_AVAILABLE" || ["NOT_AVAILABLE_FOR_PERIOD", "NO_SALES_DATA"].includes(m.availability)) return out("NOT_YET", "Not yet available", "not yet available", `Sales for ${span} are not yet available${m.latest ? `: the sales records run to ${fmtDate(m.latest)}` : ""}. This is not a zero.`);
-  if (ev?.failed > 0 || seen.some((x) => x.state === "IMPORT_FAILED")) return out("UNCONFIRMED", "Not confirmed", "not confirmed", `The latest sales import for ${span} failed. No sales are on record, and this is not treated as zero.`);
-  if (m.reason === "NO_TRANSACTIONS_RECORDED") return out("UNCONFIRMED", "Not confirmed", "not confirmed", `No sales are on record for ${span}, but this report has no evidence of an accepted import that confirms it, so it is not treated as zero.`);
-  if (m.status === "PARTIAL") return out("INCOMPLETE", "Not fully valued", "not fully valued", `Some sales lines for ${span} have no usable amount, so no total is shown.`);
-  return out("MISSING", "Not available", "not available", "");
+  if (ev && ev.empty.length === ev.days && !busy && !failed && seen.every((x) => ["NO_EVIDENCE", "EMPTY_NOT_CERTIFIED"].includes(x.state))) return out("NONE", "No sales recorded", "no sales recorded", `No sales were recorded ${days.length > 1 ? "from" : "on"} ${span}; the accepted import confirms it.`, "", "NO_SALES");
+  if (busy) return out("IMPORTING", "Import in progress", "import in progress", `Sales for ${span} are being imported. Generate the report again when the import finishes.`, "", "PROCESSING");
+  if (failed) return out("FAILED", "Import failed", "import failed", `The latest sales import for ${span} failed. No sales are on record, and this is not treated as zero.`, "", "FAILED");
+  if (m.reason === "SALES_NOT_YET_AVAILABLE" || ["NOT_AVAILABLE_FOR_PERIOD", "NO_SALES_DATA"].includes(m.availability)) return out("NOT_YET", "Not yet available", "not yet available", `Sales for ${span} are not yet available${m.latest ? `: the sales records run to ${fmtDate(m.latest)}` : ""}. This is not a zero.`, m.latest ? `Sales records run to ${fmtDateShort(m.latest)}.` : "", "NOT_YET");
+  if (m.reason === "NO_TRANSACTIONS_RECORDED") return m.historical
+    ? out("HISTORICAL", "Not verified", "not verified", `No sales are on record for ${span}, and no accepted import confirms it. Historical sales are not verified, so this is not treated as zero.`, "", "HISTORICAL")
+    : out("UNCONFIRMED", "Not confirmed", "not confirmed", `No sales are on record for ${span}, and no accepted import confirms it yet, so this is not treated as zero.`, "", "UNCONFIRMED");
+  if (m.status === "PARTIAL") return out("INCOMPLETE", "Not fully valued", "not fully valued", `Some sales lines for ${span} have no usable amount, so no total is shown.`, "", "PROVISIONAL");
+  return out("MISSING", "Not available", "not available", "", "", "NONE");
 }
 export function salesDaily(doc) {
   const d = dataOf(doc, "sales_daily");
@@ -241,14 +249,21 @@ export const ACTIVITY_STATES = Object.freeze(["OBSERVED", "ESTABLISHED_ZERO", "U
 export const activityStateOf = (d) => (obj(d) && ACTIVITY_STATES.includes(d.activity_state) ? d.activity_state : null);
 /** Wording for "no bulk receipt" that keeps an established zero apart from an unavailable source. */
 export const noReceipts = (x) => { const s = x?.activityState ?? x?.state; return s === "UNAVAILABLE" ? notYet(x) : s === "ESTABLISHED_ZERO" ? "none recorded; source current" : "none recorded"; };
-/** Units packed ("filled") or units moved to finished goods ("transferred"): two separate records, never read for each other. { known, text, note } */
-export function activityReading(a, field, period = "the period") {
-  const what = field === "filled" ? "packing" : "finished-goods transfer", v = a?.[field];
-  if (!a) return { known: false, text: "not available", note: "" };
-  if (v !== null && v !== undefined) return { known: true, text: `${fmtInt(v)} packs`, note: a.state === "ESTABLISHED_ZERO" ? `Nothing is recorded for ${period}, and the work log has moved on to later dates.` : "" };
-  if (a.state === "UNAVAILABLE") return { known: false, text: "not yet confirmed", note: `No packing or transfer is recorded for ${period} yet. The work log has no ${a.latestActivity ? `entry after ${fmtDate(a.latestActivity)}` : "later entry"}, so recording may not be finished. This is not a confirmed zero.` };
-  if (a.state === "OBSERVED") return { known: false, text: "none recorded", note: `Other production is recorded for ${period}, but no ${what} entry.` };
-  return { known: false, text: "not available", note: "" };
+/** Units packed ("filled") or units moved to finished goods ("transferred"): two separate records, never read for each other. { known, text } */
+export function activityReading(a, field) {
+  const v = a?.[field];
+  if (a && v !== null && v !== undefined) return { known: true, text: `${fmtInt(v)} packs` };
+  return { known: false, text: a?.state === "UNAVAILABLE" ? "not yet confirmed" : a?.state === "OBSERVED" ? "none recorded" : "not available" };
+}
+/** One sentence for whatever packing or finished-goods transfer entry is missing, both together when both are; "" when nothing needs saying. Never turns a missing entry into a zero. */
+export function activityNote(a, period = "the period", short = false) {
+  if (!a) return "";
+  const gone = [["filled", "packing"], ["transferred", "FG transfer"]].filter(([f]) => a[f] === null || a[f] === undefined).map((x) => x[1]), what = gone.join(" or ");
+  if (a.state === "ESTABLISHED_ZERO") return `No packing or FG transfer entries for ${period}; the work log has moved on to later dates.`;
+  if (!gone.length) return "";
+  if (a.state === "OBSERVED") return `Other production activity recorded; no ${what} entries for ${period}.`;
+  if (a.state === "UNAVAILABLE" && short) return `No ${what} entries yet; ${a.latestActivity ? `the work log ends on ${fmtDate(a.latestActivity)}` : "the work log has no later entry"}.`;
+  return a.state === "UNAVAILABLE" ? `No ${what} entries yet for ${period}. ${a.latestActivity ? `The work log ends on ${fmtDate(a.latestActivity)}` : "The work log has no later entry"}, so this is not a confirmed zero.` : "";
 }
 /** Nothing recorded and the work log has not moved past the period: neither activity nor a zero is established. */
 export const notYet = (x) => `not yet confirmed${x?.latestActivity ? ` (work log recorded up to ${fmtDate(x.latestActivity)})` : ""}`;

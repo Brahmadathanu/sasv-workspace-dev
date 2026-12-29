@@ -1126,20 +1126,22 @@ body.pr-modal-open { overflow: hidden; }
 
 /* ---- issue #641: the infographic. 540 css px canvas (exported at 2x): report text 13px or more, footer 12.5px. ---- */
 .pr-brief.pb-ig.ig641 { display: grid; gap: 8px; padding: 0 10px 10px; background: #eef4f3; font-size: 13.5px; }
-.ig641 .ig-head { margin: 0 -10px; padding: 14px 18px; background: #0f5a50; color: #fff; display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 0 10px; }
-.ig641 .ig-head span { grid-column: 1 / -1; font-size: 13.5px; color: #c4e3db; } .ig641 .ig-head h1 { margin: 0; font-size: 23px; color: #fff; } .ig641 .ig-head p { margin: 0; font-size: 18px; font-weight: 600; }
-.ig641 .ig-head-weekly h1, .ig641 .ig-head-weekly p { grid-column: 1 / -1; } /* the week range is too long to sit beside the title */
-.ig641 .ig-box { background: #fff; border-radius: 9px; padding: 10px 13px; display: grid; gap: 4px; align-content: start; min-width: 0; }
+.ig641 .ig-head { margin: 0 -10px; padding: 11px 18px; background: #0f5a50; color: #fff; display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 0 10px; }
+.ig641 .ig-head span { grid-column: 1 / -1; font-size: 13.5px; color: #c4e3db; } .ig641 .ig-head h1 { margin: 0; font-size: 22px; color: #fff; white-space: nowrap; } .ig641 .ig-head p { margin: 0; font-size: 15px; font-weight: 600; } .ig641 .ig-head-weekly p, .ig641 .ig-head-monthly p { font-size: 17px; }
+.ig641 .ig-head-weekly h1, .ig641 .ig-head-weekly p, .ig641 .ig-head-monthly h1, .ig641 .ig-head-monthly p { grid-column: 1 / -1; } /* too long to sit beside the title */
+.ig641 .ig-box { background: #fff; border-radius: 9px; padding: 8px 13px; display: grid; gap: 3px; align-content: start; min-width: 0; }
 .ig641 .ig-box header { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; } .ig641 .ig-box h2 { margin: 0; font-size: 15px; color: #157a6e; } .ig641 .ig-box header span { font-size: 13px; color: var(--muted); }
 .ig641 .ig-big { margin: 0; font-size: 27px; font-weight: 700; line-height: 1.15; } .ig641 .ig-t { margin: 0; font-size: 13.5px; color: var(--ink2); } .ig641 .ig-h { margin: 0; font-size: 17px; font-weight: 700; }
 .ig641 .ig-down { color: #b3261e; } .ig641 .ig-up { color: var(--ink); }
-.ig641 .ig-split { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; align-items: center; } .ig641 .mg-bars { font-size: 13px; margin: 0; } .ig641 .mg-bars li { grid-template-columns: minmax(0, 6.5em) minmax(0, 1fr) auto; gap: 6px; }
+.ig641 .ig-split { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; align-items: center; } .ig641 .mg-bars { font-size: 13px; margin: 0; } .ig641 .mg-bars { grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 6px; align-items: center; } .ig641 .mg-bars li { display: contents; } .ig641 .mg-bars span, .ig641 .mg-bars b { white-space: nowrap; } .ig641 .mg-bars b { text-align: right; }
+.ig641 .ig-nobar i { display: none; } .ig641 .ig-nobar b { grid-column: 2 / -1; } .ig641 .ig-figs { grid-template-columns: max-content 1fr; gap: 0 28px; align-items: start; }
 .ig641 .ig-r { margin: 0; display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; } .ig641 .ig-r b { text-align: right; } .ig641 .ig-warn b { color: var(--amber, #b45309); }
 .ig641 .ig-stages { margin: 0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; font-size: 13.5px; }
 .ig641 .ig-count { display: flex; gap: 10px; align-items: center; } .ig641 .ig-count b { font-size: 33px; line-height: 1; } .ig641 .ig-count p { margin: 0; font-size: 14px; }
 .ig641 .mg-seg { height: 15px; } .ig641 .ig-legend { font-size: 13.5px; justify-content: space-between; margin: 2px 0; }
 .ig641 .ig-tbl { font-size: 14px; } .ig641 .ig-tbl thead th { font-size: 13px; } .ig641 .ig-tbl td, .ig641 .ig-tbl .mg-sub { display: table-cell; } .ig641 .ig-tbl .mg-sub { display: none; } .ig641 .ig-tbl thead { display: table-header-group; }
 .ig641 .ig-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .ig641 .ig-fin + .ig-fin { border-top: 1px solid var(--line); padding-top: 4px; }
+.ig641 .ig-end { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; } .ig641 .ig-tbl th, .ig641 .ig-tbl td { padding-top: 3px; padding-bottom: 3px; }
 .ig641 .ig-note, .ig641 .pb-foot { margin: 0; padding: 0 8px; font-size: 12.5px; color: var(--muted); border: 0; }
 /* Export readiness, beside the export buttons */
 .pr-lens .pr-xstate { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; margin: 0 0 8px; font-size: 12.5px; color: var(--muted); } .pr-lens .pr-xstate-warn { color: #8a5a00; }

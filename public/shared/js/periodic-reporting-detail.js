@@ -33,7 +33,7 @@ function sales(doc) {
   const k = doc.kind, out = [];
   const t = M.salesTriple(doc, "sales");
   const labs = { daily: ["The day", "Previous day", "Same day last year"], weekly: ["The week", "Previous week", "Same week last year"], monthly: ["The month", "Previous month", "Same month last year"] }[k];
-  if (t) { const rd = [t.current, t.previous, t.prior].map((x) => [x, M.salesReading(doc, x)]); out.push(kv(rd.map(([x, r], i) => [labs[i], esc(x?.amount != null ? money(x.amount) : r.value || "Not available")]), "Comparison")); for (const [x, r] of rd) if (r.note && (x === t.current || x?.amount == null)) out.push(note(r.note)); }
+  if (t) { const rd = [t.current, t.previous, t.prior].map((x) => [x, M.salesReading(doc, x)]); out.push(kv(rd.map(([x, r], i) => [labs[i], `${esc(x?.amount != null ? money(x.amount) : r.value || "Not available")}${r.evidence === "NONE" ? "" : ` <small>${esc(M.SALES_EVIDENCE[r.evidence])}</small>`}`]), "Comparison and source evidence")); for (const [x, r] of rd) if (r.note && (x === t.current || x?.amount == null)) out.push(note(r.note)); }
   { const so = M.salesObservation(doc); if (so && !so.complete) out.push(note(so.text)); }
   { const ru = M.rawUnmapped(doc); if (ru && ru.unmapped) out.push(kv([["Value not in the mapped figures", esc(money(ru.value))], ["Raw rows not mapped", `${esc(fmtInt(ru.unmapped))} of ${esc(fmtInt(ru.rows))}`], ...(ru.share != null ? [["Share of raw sales value", esc(fmtPct(ru.share))]] : []), ...ru.causes.map((c) => [c.label, `${esc(c.rows === null ? "—" : fmtInt(c.rows))} rows · ${esc(c.value === null ? "—" : money(c.value))}`])], "Sales not mapped (disclosed, never hidden)")); }
   const cumKey = k === "monthly" ? "sales_fytd" : "sales_mtd";
@@ -79,8 +79,8 @@ function production(doc) {
     if (hx) out.push(kv([["Historical transferred-only positions", esc(fmtInt(hx.batches))], ["Treatment", "Kept apart from the active pipeline; listed in Annexure H"]], "Historical record (not in the active pipeline)"));
   }
   if (M.sec(doc, "material_shortages") || M.sec(doc, "pipeline")) out.push(evidenceDetail(doc, E.independentEvidence(doc), E.queueDiagnostic(doc)));
-  if (pw.activity) out.push(kv([["Bulk received", pw.activity.receipts.length ? pw.activity.receipts.map((r) => `${esc(fmtQty(r.qty))} ${esc(uom(r.uom))}`).join(" · ") : M.noReceipts(pw.activity)], ["Units packed", esc(M.activityReading(pw.activity, "filled", noun).text)], ["Units transferred to finished goods", esc(M.activityReading(pw.activity, "transferred", noun).text)]], `Activity during ${noun}`));
-  if (pw.activity) for (const t of new Set(["filled", "transferred"].map((x) => M.activityReading(pw.activity, x, noun).note))) if (t) out.push(note(t));
+  if (pw.activity) out.push(kv([["Bulk received", pw.activity.receipts.length ? pw.activity.receipts.map((r) => `${esc(fmtQty(r.qty))} ${esc(uom(r.uom))}`).join(" · ") : M.noReceipts(pw.activity)], ["Units packed", esc(M.activityReading(pw.activity, "filled").text)], ["Units transferred to finished goods", esc(M.activityReading(pw.activity, "transferred").text)]], `Activity during ${noun}`));
+  { const t = M.activityNote(pw.activity, noun); if (t) out.push(note(t)); }
   const wide = [];
   if (k !== "daily" && p.pct !== undefined && p.applied !== undefined) wide.push(kv([["Plan batches", esc(fmtInt(p.applied))], ["With a recorded receipt", `${esc(fmtInt(p.withReceipt))}${p.pct != null ? ` (${esc(fmtPct(p.pct))})` : ""}`], ...(p.through ? [["Read through", esc(fmtDateShort(p.through))]] : [])], "Monthly plan"));
   const fy = k === "monthly" ? M.prodSummary(doc, "production_fytd") : null;

@@ -543,7 +543,7 @@ test("infographic: five sections, no pills, active batches without transferred h
     for (const h of ["Sales", "Production", "Materials", "Finished goods", "Finance"]) { const i = t.indexOf(h, at + 1); assert.ok(i > at, `${kind}: ${h} in order`); at = i; }
     assert.doesNotMatch(html, /pb-mk|mk-i/, "no card-level pills or badges");
     assert.doesNotMatch(t, /past[ -]due|overdue|attention|Shortage lines|Bulk received|Indirect materials needing|requirement exception/i);
-    assert.ok(t.includes(`${C.fmtInt(mx.total)} active batches now`), "the headline is the ACTIVE batch count");
+    assert.ok(t.includes(`${C.fmtInt(mx.total)} active batches`), "the headline is the ACTIVE batch count");
     assert.ok(!t.includes("Transferred 2,304") && !/2,683/.test(t), "historical transferred-only positions are not counted");
     assert.ok(!t.includes(be.cats.RM.items[0].name), "the queue-ranked material is not in the infographic");
     assert.deepEqual(claims(t), []);
@@ -770,7 +770,7 @@ test("infographic and PDF production: dated pipeline position, no queue diagnost
   const doc = await getWith({ gates: "live" }, "daily"), mx = M.pipelineMatrix(doc), ig = text(briefingHtml(doc));
   assert.doesNotMatch(ig, /queue-matched batches flagged/, "queue diagnostics are not in the infographic");
   assert.ok(mx.either < mx.rm + mx.pm, "overlapping batches are not double counted");
-  assert.match(ig, /Production batches \d+ \w+/);
+  assert.match(ig, /Production \d+ active batches, \d+ \w+/);
   assert.doesNotMatch(ig, /transferred-only|historical|material-blocked|% ready/i); assert.deepEqual(claims(ig), []);
   const pdf = pdfText(doc);
   assert.match(pdf, /Active batches by stage/); assert.match(pdf, /Activity recorded during the day/);

@@ -82,7 +82,7 @@ for (const kind of ["daily", "weekly", "monthly"]) {
     const pz = pdfOf(buildReportPdf({ doc: zero, annexures: buildAnnexures(zero) })), pu = pdfOf(buildReportPdf({ doc: un, annexures: buildAnnexures(un) })), po = pdfOf(buildReportPdf({ doc: obs, annexures: buildAnnexures(obs) }));
     assert.match(text(S(zero)), /none recorded; source current/); assert.match(pz, /none recorded; source current/);
     assert.match(text(D(zero, "production")), /none recorded; source current/);
-    assert.match(text(S(un)), /not yet confirmed/i); assert.match(pu, /not yet confirmed/); assert.match(pu, /This is not a confirmed zero/); assert.doesNotMatch(pu, /none recorded/);
+    assert.match(text(S(un)), /not yet confirmed/i); assert.match(pu, /not yet confirmed/); assert.match(pu, /so this is not a confirmed zero/); assert.doesNotMatch(pu, /none recorded/);
     assert.match(text(D(un, "production")), /not yet confirmed/);
     assert.doesNotMatch(po, /none recorded; source current|Bulk received\s+not available/);
     const cardU = JSON.stringify(briefingCards(un).find((c) => c.id === "production")); assert.match(cardU, /not yet confirmed/); assert.doesNotMatch(cardU, /none recorded/);

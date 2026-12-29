@@ -241,13 +241,21 @@ const TOPN = { daily: 6, weekly: 8, monthly: 10 };
 const covColor = { FULL: "#8fafbb", PART: "#df9f2f", NONE: "#c04030", NOT_ASSESSED: "#8a989c" };
 const matClass = (x) => (x.kind === "PM" ? "Packing" : "Raw");
 
-export function buildReportPdf({ doc, annexures = [], onStep, exportedAt = null }) {
+// When the areas run past the page plan by a little, the pages are set closer and the lists that Annexures A and B carry in full are shortened. No figure, note or annexure is dropped.
+const MAIN_PAGES = { daily: 3, weekly: 4, monthly: 5 };
+export function buildReportPdf(args) {
+  args.onStep?.("Writing the report");
+  const loose = compose(args, false);
+  if (loose.meta.mainPages <= MAIN_PAGES[args.doc.kind]) return loose;
+  const tight = compose(args, true);
+  return tight.meta.mainPages < loose.meta.mainPages ? tight : loose;
+}
+function compose({ doc, annexures = [], exportedAt = null }, tight) {
   const kd = KINDS[doc.kind], period = periodLabel(doc.kind, doc.to), n = TOPN[doc.kind] || 8;
   const noun = { daily: "day", weekly: "week", monthly: "month" }[doc.kind], pnoun = `the ${noun}`;
   const f = new Flow({ title: `${kd.title} · ${period}`, subject: `${ORG_NAME} · ${kd.title} · ${period}` });
   const v = managementView(doc), sd = M.sourceDates(doc), m = v.materials, p = v.production, g = v.fg, fin = v.finance;
   const full = m.state === "ASSESSED" && m.access === "FULL";
-  onStep?.("Writing the report");
 
   // ---- page 1: what needs attention, then the position by area ----------------------------------------------------------------------------
   f.pg.text(ML, f.y + 8, ORG_NAME, { size: 9, color: ACC });
@@ -261,27 +269,27 @@ export function buildReportPdf({ doc, annexures = [], onStep, exportedAt = null 
   if (v.sales.available) { f.h2("Sales against the comparison periods", { keep: 70 }); salesBars(f, doc); }
   if (p.active) { f.h2(`Active batches by stage${p.active.read ? ` — ${p.active.read}` : ""}`, { keep: 60 }); f.stack(p.active.stages.map((x) => ({ label: x.label, n: x.n, color: M.STAGE_HEX[x.state] }))); }
   if (full && m.short.total) { f.h2("Are shortages covered by approved indents?", { keep: 60 }); f.stack(m.coverage.map((c) => ({ label: c.label, n: c.n, color: covColor[c.code] }))); }
-  if (fin.available) { f.h2("Outstanding balances", { keep: 50 }); f.table({ cols: [{ h: "Balance" }, { h: "Total", n: 1 }, { h: "Older than 90 days", n: 1 }], rows: fin.groups.map((x) => [x.kind, x.total, x.over !== null ? `${x.over}${x.share ? ` (${x.shareText})` : ""}` : "not available"]), widths: [200, 120, 180], size: 8 }); for (const x of fin.groups) if (x.note) f.note(`${x.kind}: ${x.note}`); }
+  if (fin.available) { f.h2("Outstanding balances", { keep: 50 }); f.table({ cols: [{ h: "Balance" }, { h: "Net balance", n: 1 }, { h: "Older than 90 days", n: 1 }], rows: fin.groups.map((x) => [x.kind, x.total, x.over !== null ? `${x.over}${x.share ? ` (${x.shareText})` : ""}` : "not available"]), widths: [200, 120, 180], size: 8 }); for (const x of fin.groups) if (x.note) f.note(`${x.kind}: ${x.note}`); }
   if (m.stockValue) f.note(`Materials stock value at known rates: ${m.stockValue.total}${m.stockValue.split ? ` (${m.stockValue.split})` : ""}. ${m.stockValue.note}`);
   if (m.interimText) f.note(m.interimText);
 
   // ---- sales ------------------------------------------------------------------------------------------------------------------------------
   f.h1("1", "Sales Performance", { page: true });
-  salesSection(f, doc, v, n);
+  salesSection(f, doc, v, tight ? 4 : n);
   // ---- production ---------------------------------------------------------------------------------------------------------------------------
-  f.gap(10);
-  f.h1("2", doc.kind === "daily" ? "Production Performance" : "Production and plan", { min: 190 });
+  f.gap(tight ? 2 : 10);
+  f.h1("2", doc.kind === "daily" ? "Production Performance" : "Production and plan", { min: tight ? 90 : 190 });
   productionSection(f, doc, v, pnoun);
   // ---- materials ----------------------------------------------------------------------------------------------------------------------------
-  f.gap(10);
-  f.h1("3", full ? "Materials and procurement" : "Materials", { min: doc.kind === "daily" ? 90 : 190 });
-  materialsSection(f, doc, m, doc.kind !== "monthly");
+  f.gap(tight ? 2 : 10);
+  f.h1("3", full ? "Materials and procurement" : "Materials", { min: tight || doc.kind === "daily" ? 90 : 190 });
+  materialsSection(f, doc, m, doc.kind !== "monthly", tight);
   if (doc.kind === "monthly") procurementSection(f, doc);
   // ---- finished goods and finance -----------------------------------------------------------------------------------------------------------
-  f.gap(10);
-  f.h1("4", "Finished Goods", { min: 160 });
+  f.gap(tight ? 2 : 10);
+  f.h1("4", "Finished Goods", { min: tight ? 70 : 160 });
   finishedSection(f, doc, v);
-  f.gap(10);
+  f.gap(tight ? 2 : 10);
   f.h1("5", "Finance");
   financeSection(f, doc, fin);
   const mainPages = f.pages.length;
@@ -341,9 +349,9 @@ function salesSection(f, doc, v, n) {
   else if (notice) f.p(notice, { size: 8.4, color: INK, bold: true });
   if (s.evidence) f.note(s.evidence);
   const t = M.salesTriple(doc, "sales"), cur = t.current?.amount;
-  const said = (x) => M.salesReading(doc, x).value || "not available", cmp = (label, x) => [label, x?.amount != null ? rs(x.amount) : said(x), x?.amount != null && cur != null ? M.fmtChange(M.pctChange(cur, x.amount)) || "not shown" : "—"];
-  f.table({ cols: [{ h: "Measure" }, { h: "Amount", n: 1 }, { h: "This period against it", n: 1 }], rows: [["This period", cur != null ? rs(cur) : said(t.current), ""], cmp(s.bars[1].label, t.previous), cmp(s.bars[2].label, t.prior),
-    ...(s.toDate ? [[s.toDate.label, s.toDate.value, s.toDate.change ? `${s.toDate.change.text} on last year` : "—"]] : [])], widths: [220, 140, 140], size: 8.4 });
+  const said = (x) => M.salesReading(doc, x).value || "not available", cmp = (label, x, i) => [label, x?.amount != null ? rs(x.amount) : said(x), x?.amount != null && cur != null ? M.fmtChange(M.pctChange(cur, x.amount)) || "not shown" : "—", s.sourced[i]];
+  f.table({ cols: [{ h: "Measure" }, { h: "Amount", n: 1 }, { h: "This period against it", n: 1 }, { h: "Source evidence", n: 1 }], rows: [["This period", cur != null ? rs(cur) : said(t.current), "", s.sourced[0]], cmp(s.bars[1].label, t.previous, 1), cmp(s.bars[2].label, t.prior, 2),
+    ...(s.toDate ? [[s.toDate.label, s.toDate.value, s.toDate.change ? `${s.toDate.change.text} on last year` : "—", "—"]] : [])], widths: [130, 110, 130, 140], size: 8.4 });
   const daily = doc.kind === "weekly" ? M.salesDaily(doc) : [];
   if (daily.length) {
     f.h2("Sales by day (all seven calendar days)");
@@ -379,7 +387,7 @@ function productionSection(f, doc, v, pnoun) {
 }
 
 // compact: daily and weekly share the materials page with finished goods and finance, so they show fewer rows.
-function materialsSection(f, doc, m, compact) {
+function materialsSection(f, doc, m, compact, tight = false) {
   const top = compact ? 4 : 6;
   if (m.state === "D") { if (m.interimText) f.p(m.interimText, { size: 8.6, color: "#8a3a1d", bold: true }); f.p(m.headline, { size: 10, color: INK, bold: true }); f.p([m.lastAssessed, m.why].filter(Boolean).join(" ")); }
   else {
@@ -396,7 +404,8 @@ function materialsSection(f, doc, m, compact) {
         f.table({ cols: [{ h: "Material" }, { h: "Batches", n: 1 }, { h: "Short by", n: 1 }, { h: "Outstanding indents", n: 1 }, { h: "Not covered", n: 1 }], rows: m.notFull.slice(0, top).map((r) => [r.name, fmtInt(r.batches), r.short, r.indent, r.uncovered]), widths: [190, 50, 90, 85, 90], size: 8 });
       }
       const covered = m.rows.filter((r) => r.coverage === "FULL").slice(0, compact ? 2 : 3);
-      if (covered.length) { f.h2("Fully covered by approved indents, still short", { keep: 80 }); f.table({ cols: [{ h: "Material" }, { h: "Batches", n: 1 }, { h: "Short by", n: 1 }, { h: "Outstanding indents", n: 1 }], rows: covered.map((r) => [r.name, fmtInt(r.batches), r.short, r.indent]), widths: [220, 60, 110, 110], size: 8 }); }
+      if (covered.length && tight) f.note(`${fmtInt(m.rows.filter((r) => r.coverage === "FULL").length)} materials are fully covered by approved indents but still short; all are listed in Annexure A.`);
+      else if (covered.length) { f.h2("Fully covered by approved indents, still short", { keep: 80 }); f.table({ cols: [{ h: "Material" }, { h: "Batches", n: 1 }, { h: "Short by", n: 1 }, { h: "Outstanding indents", n: 1 }], rows: covered.map((r) => [r.name, fmtInt(r.batches), r.short, r.indent]), widths: [220, 60, 110, 110], size: 8 }); }
       const x = m.indentValue;
       if (x) { if (!compact) f.h2("Outstanding indent value", { keep: 60 }); f.p(`${compact ? "Outstanding indent value " : ""}${x.known}: approved indents not recorded as received.${x.olderValue ? ` ${x.older} was approved over 180 days ago.` : ""}${x.withoutValue ? ` ${fmtInt(x.withoutValue)} of ${fmtInt(x.lines)} lines have no value yet.` : ""}`, { size: 8.4, color: INK }); }
       const fu = m.further;
@@ -458,7 +467,7 @@ function finishedSection(f, doc, v) {
 
 function financeSection(f, doc, fin) {
   if (!fin.available) { f.p(fin.note); return; }
-  f.table({ keep: 99, cols: [{ h: "Balance" }, { h: "Total", n: 1 }, { h: "Older than 90 days", n: 1 }, { h: "Share", n: 1 }], rows: fin.groups.map((x) => [x.kind, x.total, x.over ?? "not available", x.shareText ?? "—"]), widths: [170, 110, 120, 90], size: 8 });
+  f.table({ keep: 99, cols: [{ h: "Balance" }, { h: "Net balance", n: 1 }, { h: "Older than 90 days", n: 1 }, { h: "As % of net balance", n: 1 }], rows: fin.groups.map((x) => [x.kind, x.total, x.over ?? "not available", x.share ?? "—"]), widths: [170, 110, 120, 90], size: 8 });
   for (const x of fin.groups) if (x.note) f.note(`${x.kind}: ${x.note}`);
   const fv = M.financeVm(doc), bl = fv?.bounds?.length ? M.bandLabels(fv.bounds) : [];
   if (doc.kind === "monthly" && bl.length && fv.groups.every((x) => x.buckets?.length === bl.length)) {

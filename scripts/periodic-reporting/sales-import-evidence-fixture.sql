@@ -3,7 +3,7 @@
 DO $$BEGIN IF NOT EXISTS(SELECT FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated; END IF; END$$;
 CREATE SCHEMA periodic_private;
 CREATE TYPE public.job_status AS ENUM('queued','in_progress','done','error');
-CREATE TABLE public.etl_jobs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),job_type text,params jsonb DEFAULT '{}',status public.job_status,created_at timestamptz,finished_at timestamptz,vreg_date_extracted date);
+CREATE TABLE public.etl_jobs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),job_type text,params jsonb DEFAULT '{}',status public.job_status,created_at timestamptz,started_at timestamptz,finished_at timestamptz,vreg_date_extracted date);
 CREATE TABLE public.tally_sales_vreg_snapshot(voucher_date date,billed_amount_value numeric,inserted_at timestamptz);
 CREATE FUNCTION public.vreg_company_for_date(p_date date) RETURNS text LANGUAGE sql IMMUTABLE AS $$SELECT format('SYN %s',extract(year FROM p_date-interval '3 months')::int)$$;
 CREATE VIEW public.v_sales_daily_normalized AS SELECT voucher_date sales_date FROM public.tally_sales_vreg_snapshot;
@@ -24,12 +24,13 @@ INSERT INTO public.etl_jobs(job_type,params,status,created_at,finished_at,vreg_d
  ('UPSERT_VREG_SALES','{}','queued','2026-12-13 02:30+00',NULL,'2026-12-12'),
  ('UPSERT_VREG_SALES','{"validation_status":"ACCEPTED"}','done','2026-12-14 02:30+00','2026-12-14 03:43+00','2026-12-13');
 UPDATE public.etl_jobs SET params=params||jsonb_build_object('company',public.vreg_company_for_date(vreg_date_extracted));
--- every import above has an accepted fetch one minute before it finished
-INSERT INTO public.etl_jobs(job_type,params,status,created_at,finished_at,vreg_date_extracted)
- SELECT 'FETCH_VREG_LOCAL',jsonb_build_object('validation_status','ACCEPTED','company',public.vreg_company_for_date(vreg_date_extracted)),'done',created_at,coalesce(finished_at,created_at+interval '1 minute'),vreg_date_extracted FROM public.etl_jobs WHERE job_type='UPSERT_VREG_SALES';
--- November cases, each an empty day that must NOT be confirmed, except 1 Nov (the control)
-INSERT INTO public.etl_jobs(job_type,params,status,created_at,finished_at,vreg_date_extracted)
- SELECT x.t,jsonb_strip_nulls(jsonb_build_object('validation_status',x.v,'company',CASE WHEN x.own THEN public.vreg_company_for_date(x.d) ELSE 'SYN 2025' END)),x.st::public.job_status,(x.d+x.n)::timestamp+time '02:00',CASE WHEN x.st IN ('done','error') THEN (x.d+x.n)::timestamp+time '02:00'+x.m*interval '1 minute' END,x.d FROM (VALUES
+-- every import above has an accepted fetch that finished when the import started
+UPDATE public.etl_jobs SET started_at=coalesce(finished_at,created_at);
+INSERT INTO public.etl_jobs(job_type,params,status,created_at,started_at,finished_at,vreg_date_extracted)
+ SELECT 'FETCH_VREG_LOCAL',jsonb_build_object('validation_status','ACCEPTED','fetch_status','SUCCESS','source_hash','synthetic','company',public.vreg_company_for_date(vreg_date_extracted)),'done',created_at,created_at,coalesce(finished_at,created_at+interval '1 minute'),vreg_date_extracted FROM public.etl_jobs WHERE job_type='UPSERT_VREG_SALES';
+-- November cases, each an empty day that must NOT be confirmed, except 1 Nov (the control). Every job starts five minutes before it finishes.
+INSERT INTO public.etl_jobs(job_type,params,status,created_at,started_at,finished_at,vreg_date_extracted)
+ SELECT x.t,jsonb_strip_nulls(jsonb_build_object('validation_status',x.v,'fetch_status',CASE WHEN x.t LIKE 'FETCH%' AND x.v='ACCEPTED' THEN 'SUCCESS' END,'source_hash',CASE WHEN x.t LIKE 'FETCH%' AND x.d<>'2026-11-10' THEN 'synthetic' END,'company',CASE WHEN x.own THEN public.vreg_company_for_date(x.d) ELSE 'SYN 2025' END)),x.st::public.job_status,(x.d+x.n)::timestamp+time '02:00',(x.d+x.n)::timestamp+time '01:55'+x.m*interval '1 minute',CASE WHEN x.st IN ('done','error') THEN (x.d+x.n)::timestamp+time '02:00'+x.m*interval '1 minute' END,x.d FROM (VALUES
  ('FETCH_VREG_LOCAL','ACCEPTED',true,'done',1,10,'2026-11-01'::date),('UPSERT_VREG_SALES','ACCEPTED',true,'done',1,20,'2026-11-01'),
  ('FETCH_VREG_LOCAL','ACCEPTED',true,'done',1,10,'2026-11-02'),('UPSERT_VREG_SALES','ACCEPTED',false,'done',1,20,'2026-11-02'), -- another company's import
  ('UPSERT_VREG_SALES','ACCEPTED',true,'done',1,20,'2026-11-03'), -- no source fetch on record
@@ -39,6 +40,9 @@ INSERT INTO public.etl_jobs(job_type,params,status,created_at,finished_at,vreg_d
  ('FETCH_VREG_LOCAL','ACCEPTED',true,'done',1,10,'2026-11-07'),('UPSERT_VREG_SALES',NULL,true,'done',1,20,'2026-11-07'), -- done without an acceptance mark
  ('FETCH_VREG_LOCAL','ACCEPTED',true,'done',0,10,'2026-11-08'),('UPSERT_VREG_SALES','ACCEPTED',true,'done',1,20,'2026-11-08'), -- source fetched before the day closed
  ('FETCH_VREG_LOCAL','ACCEPTED',true,'done',1,30,'2026-11-09'),('UPSERT_VREG_SALES','ACCEPTED',true,'done',1,20,'2026-11-09'), -- fetched after the import
+ ('FETCH_VREG_LOCAL','ACCEPTED',true,'done',1,10,'2026-11-10'),('UPSERT_VREG_SALES','ACCEPTED',true,'done',1,20,'2026-11-10'), -- no source hash on the fetch
+ ('FETCH_VREG_LOCAL','ACCEPTED',true,'done',1,18,'2026-11-11'),('UPSERT_VREG_SALES','ACCEPTED',true,'done',1,20,'2026-11-11'), -- the import had already started when the fetch finished
+ ('FETCH_VREG_LOCAL','ACCEPTED',true,'done',1,10,'2026-11-12'),('UPSERT_VREG_SALES','ACCEPTED',true,'done',1,20,'2026-11-12'),('FETCH_VREG_LOCAL',NULL,true,'error',2,20,'2026-11-12'), -- a later fetch failed
  ('UPSERT_VREG_SALES','ACCEPTED',false,'error',2,20,'2026-11-01') -- another company's later failure does not matter
  ) x(t,v,own,st,n,m,d);
 \ir sales-import-evidence-preimage.sql

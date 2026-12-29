@@ -84,7 +84,9 @@ function stockValueView(value, cats) {
   const all = cols.length > 0 && total !== null && cols.every((c) => c.value !== null), diff = all ? cols.reduce((a, c) => a + c.value, 0) - total : null, noRate = cols.reduce((a, c) => a + (c.noRate || 0), 0);
   const note = [!classes.length ? "The split by RM, PM and IND was not supplied." : !all ? "One or more parts have no value, so the split is incomplete." : Math.abs(diff) >= 0.5 ? `The parts differ from the total by ${money(Math.abs(diff))}.` : "Rounded; the parts add up to the total before rounding.",
     noRate ? `${fmtInt(noRate)} ${noRate === 1 ? "item has" : "items have"} no usable rate and ${noRate === 1 ? "is" : "are"} not valued.` : ""].filter(Boolean).join(" ");
-  return { total: money(total), classes, split: classes.map((c) => `${c.label} ${c.value}`).join(" · "), note, reconciled: all && Math.abs(diff) < 0.5 };
+  // gap: what the short surfaces must still say when the parts do not make up the total; unvalued: lines outside the value
+  const gap = !classes.length ? "Split by RM, PM and IND not supplied." : !all ? "Split incomplete: a part has no value." : Math.abs(diff) >= 0.5 ? `Parts differ from the total by ${money(Math.abs(diff))}.` : "";
+  return { total: money(total), gap, unvalued: noRate, classes, split: classes.map((c) => `${c.label} ${c.value}`).join(" · "), note, reconciled: all && Math.abs(diff) < 0.5 };
 }
 function readMaterials(doc) {
   const value = M.dataOf(doc, "materials") ? M.inventoryVm(doc, "materials") : null, cats = M.materialsByCategory(doc);
@@ -163,11 +165,15 @@ function salesView(doc) {
   const cum = M.dataOf(doc, k === "monthly" ? "sales_fytd" : "sales_mtd") ? M.salesTriple(doc, k === "monthly" ? "sales_fytd" : "sales_mtd") : null;
   const terr = M.dataOf(doc, "sales_territory") ? M.rankRows(doc, "sales_territory") : null, tl = terr ? M.territoryLeaders(terr.rows) : null;
   const prod = M.dataOf(doc, "sales_products") ? M.topByCurrent(M.rankRows(doc, "sales_products").rows, 1)[0] : null;
+  // periods with nothing on record and nothing that confirms it are named once, together; their values already read "Not confirmed" or "Not verified"
+  const open = [t.current, t.previous, t.prior].map((x, i) => (["UNCONFIRMED", "HISTORICAL"].includes(reads[i].state) ? (x.from === x.to || !x.from ? "" : `${fmtDateShort(x.from)} to `) + (i === 2 ? fmtDate(x.to) : fmtDateShort(x.to)) : "")).filter(Boolean);
   const so = M.salesObservation(doc), dPrev = change(cur, prev), dPrior = change(cur, prior);
   return {
     available: true, value: has(cur) ? money(cur) : reads[0].value, reading: reads[0].state, bars: [bar(periodName(doc), cur, reads[0]), bar(PERIOD[k][0], prev, reads[1]), bar(PERIOD[k][1], prior, reads[2])],
     // why a figure or a comparison is missing: the selected period first, then the comparisons; nothing when every figure is there
+    // notes explain in full (details and PDF); briefs are the one-line wording for the summary and the infographic
     notes: [reads[0].note, has(prev) ? "" : reads[1].note, has(prior) ? "" : reads[2].note].filter(Boolean),
+    briefs: [reads[0].brief, has(prev) ? "" : reads[1].brief, has(prior) ? "" : reads[2].brief, open.length ? `No sales or accepted import on record for ${open.join(" or ")}.` : ""].filter(Boolean), sourced: reads.map((r) => M.SALES_EVIDENCE[r.evidence]),
     against: [dPrev ? "" : has(prev) ? `previous ${NOUN[k]} ${money(prev)}` : t.previous ? `previous ${NOUN[k]}: ${reads[1].short}` : "", dPrior ? "" : has(prior) ? `last year ${money(prior)}` : t.prior ? `last year: ${reads[2].short}` : ""], previous: dPrev, lastYear: dPrior,
     toDate: cum?.current?.amount != null ? { label: k === "monthly" ? "Year to date" : "Month to date", value: money(cum.current.amount), change: change(cum.current.amount, cum.prior?.amount) } : null,
     territory: tl?.lead ? { label: tl.lead.label, value: money(tl.lead.current) } : null,
@@ -180,11 +186,11 @@ function salesView(doc) {
 function productionViewModel(doc) {
   const pw = M.productionView(doc), mx = pw.matrix, a = pw.activity;
   const pl = doc.kind !== "daily" ? M.planVm(doc) : null, pc = pl ? M.planCounts(pl) : null;
-  const span = doc.kind === "daily" ? fmtDate(doc.to) : pw.noun, packed = M.activityReading(a, "filled", span), moved = M.activityReading(a, "transferred", span);
+  const span = doc.kind === "daily" ? fmtDate(doc.to) : pw.noun, packed = M.activityReading(a, "filled"), moved = M.activityReading(a, "transferred");
   return {
     available: !!(pw.known || a), note: M.sectionWhy(doc, "production_summary", "Production figures"), activityWhy: a ? "" : M.sectionWhy(doc, "production_summary", "Production activity figures"),
     active: pw.known ? { total: mx.total, read: mx.read ? fmtDateShort(mx.read) : "", stages: mx.rows.map((r) => ({ state: r.state, label: r.label, n: r.batches })) } : null,
-    packed: packed.text, packedKnown: packed.known, transferred: moved.text, transferredKnown: moved.known, notes: [...new Set([packed.note, moved.note])].filter(Boolean),
+    packed: packed.text, packedKnown: packed.known, transferred: moved.text, transferredKnown: moved.known, notes: [M.activityNote(a, span)].filter(Boolean), brief: M.activityNote(a, span, true),
     received: a ? (a.receipts.length ? a.receipts.map((x) => `${fmtQty(x.qty)} ${x.uom}`).join(" · ") : M.noReceipts(a)) : "not available",
     plan: pc && has(pc.applied) && has(pc.commenced) ? { month: monthName(pl.month), applied: Number(pc.applied), commenced: Number(pc.commenced), withReceipt: pc.withReceipt, cutoff: pc.cutoff ? fmtDateShort(pc.cutoff) : "" } : null,
   };
@@ -202,8 +208,10 @@ function financeViewModel(doc) {
   const aged = M.finAged90(f);
   const groups = f.groups.slice(0, 2).map((g) => {
     const a = aged.find((x) => x.key === g.key), kind = /receiv|debtor/i.test(g.label) ? "Receivables" : /payab|creditor/i.test(g.label) ? "Payables" : g.label;
-    return { kind, total: money(g.total), over: a && a.over !== null ? money(a.over) : null, share: a && a.share !== null ? fmtPct(a.share) : null, shareText: a && a.share !== null ? `${fmtPct(a.share)}${a.recentCredit ? " of net" : ""}` : null, overShare: a && a.share !== null ? a.share / 100 : null, credit: a?.recentCredit ? money(a.recentCredit) : "",
-      note: a?.recentCredit && a.share !== null ? `The percentage is of the net balance. A ${money(a.recentCredit)} net credit in the last 90 days (payments or advances not matched to bills) reduces that balance, so the share reads higher.` : "" };
+    const shown = !!a && a.share !== null, credit = a?.recentCredit ? money(a.recentCredit) : "";
+    // The percentage always names its denominator. The net balance is the server's; a recent net credit inside it is said beside it, never removed from it.
+    return { kind, total: money(g.total), over: a && a.over !== null ? money(a.over) : null, share: shown ? fmtPct(a.share) : null, shareText: shown ? `${fmtPct(a.share)} of net` : null, overShare: shown ? a.share / 100 : null, credit,
+      note: credit && shown ? `The net balance is after ${credit} of recent payments or advances not yet matched to bills, so the older share reads higher.` : "" };
   });
   const d = M.sourceDates(doc).finance;
   return { available: true, groups, asOf: d ? fmtDateShort(d) : "" };
@@ -219,7 +227,7 @@ function headlines(doc, v) {
     out.push({ id: "sales", label: sLabel, value: s.value, sub: s.reading === "PART_DAY" ? `not a full ${NOUN[k]} yet` : sub.charAt(0).toUpperCase() + sub.slice(1) });
   } else out.push({ id: "sales", ...na(sLabel) });
   if (p.plan) out.push({ id: "production", label: `${p.plan.month} plan`, value: `${fmtInt(p.plan.commenced)} of ${batchWord(p.plan.applied)}`, sub: `commenced${p.plan.cutoff ? ` by ${p.plan.cutoff}` : ""}${has(p.plan.withReceipt) ? `; ${fmtInt(p.plan.withReceipt)} have a recorded receipt` : ""}` });
-  else if (p.active) out.push({ id: "production", label: "Production", value: `${fmtInt(p.active.total)} active batches`, sub: p.packedKnown ? `${p.packed} packed` : `packing ${p.packed}` });
+  else if (p.active) out.push({ id: "production", label: "Production", value: `${fmtInt(p.active.total)} active batches`, sub: p.packedKnown ? `${p.packed} packed` : `packing: ${p.packed}` });
   else out.push({ id: "production", ...na("Production") });
   if (m.access === "WITHHELD") out.push({ id: "materials", label: "Materials", value: "Access restricted", sub: "shortages are not shown", missing: true });
   else if (m.state === "D") out.push({ id: "materials", label: "Materials", value: "Not assessed", sub: "shortages could not be assessed", missing: true });
