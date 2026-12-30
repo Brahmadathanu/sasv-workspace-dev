@@ -941,7 +941,7 @@ export const EI_MANAGEMENT_BLOBS = Object.freeze({
   "public/shared/js/executive-mis-dashboard.js": "65b7b593e0b1b3f57fa01a21ea6603d2ed4bfba8",
   "public/shared/js/periodic-reporting-annex.js": "e2e0b06ca0ae43d320a88c3e99889d706c3ee2bb",
   "public/shared/js/periodic-reporting-api.js": "4c8a675b4a2979f44c15de6203d0d0408db9097b",
-  "public/shared/js/periodic-reporting-brief.js": "7794c9864a6ced2de430e2196ca88ace5c243cbc",
+  "public/shared/js/periodic-reporting-brief.js": "100a87a30861d2b3f960c5841af2cef180fbdbba",
   "public/shared/js/periodic-reporting-charts.js": "52768762e02be748809419683f66a7148783b012",
   "public/shared/js/periodic-reporting-contract.js": "d2e98d29b018224df9ed5749113ed6e2f3bc6c82",
   "public/shared/js/periodic-reporting-detail.js": "17b4a08878272d2aa49da22b8f2a243b7f252fce",
