@@ -57,6 +57,8 @@ if (mainJs) {
     // S5 (issue #508): installed server contract 20261122191542 (SQL pinned on the merged server PR #509).
     "proc_pec_s5_review_plan", "proc_pec_s5_generate_pr",
     "proc_pec_ind_list_planned_requirements", "proc_pec_ind_set_planned_requirement",
+    // PR #732: read-only item search by Tally alias, live as 20261230085033 (SQL pinned in pec-protected-path-guard).
+    "proc_pec_item_ids_by_alias",
   ]);
   const unexpected = added.filter((x) => !ALLOWED_NEW.has(x));
   ok(unexpected.length === 0, `no unexpected RPC names introduced (${unexpected.join(",") || "none"}; paged contract names allowed: ${added.filter((x) => ALLOWED_NEW.has(x)).length})`);

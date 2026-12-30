@@ -2020,7 +2020,7 @@
         #ccfPreviewModalBackdrop .pec-ccf-table td:first-child { padding-bottom: 5px; margin-bottom: 3px; }
         #ccfPreviewModalBackdrop .pec-ccf-table td:first-child strong { font-size: 13px; line-height: 1.25; }
         #ccfPreviewModalBackdrop .pec-ccf-desktop-evidence { display: none !important; }
-        #ccfPreviewModalBackdrop .pec-ccf-item-evidence { display: block; margin-top: 2px; font-size: 10px; color: var(--muted,#64748b); }
+        #ccfPreviewModalBackdrop .pec-ccf-item-evidence { display: block; margin-top: 2px; font-size: 10px; }
         #ccfPreviewModalBackdrop .pec-ccf-item-evidence summary { display: list-item; cursor: pointer; padding: 2px 0; }
         #ccfPreviewModalBackdrop .pec-ccf-item-evidence span { display: block; line-height: 1.3; margin-bottom: 3px; }
         #ccfPreviewModalBackdrop .pec-ccf-table td:nth-child(7) .muted { font-size: 10px; margin-top: 1px; }
@@ -2218,7 +2218,7 @@
       .pec-s4-item { padding:6px 2px; border-bottom:1px solid var(--border,#e4e7ed); }
       .pec-s4-item-top { display:flex; align-items:baseline; justify-content:space-between; gap:10px; }
       .pec-s4-item-name { font-weight:600; overflow-wrap:anywhere; min-width:0; }
-      .pec-s4-item-uom { font-weight:400; color:var(--muted,#64748b); font-size:12px; }
+      .pec-s4-item-uom { font-weight:400; font-size:12px; }
       .pec-s4-item-qty { font-variant-numeric:tabular-nums; font-weight:700; white-space:nowrap; text-align:right; }
       .pec-s4-item-qty small { display:block; font-weight:400; font-size:10px; color:var(--muted,#64748b); }
       .pec-s4-item-sub { display:flex; flex-wrap:wrap; gap:6px; margin-top:3px; align-items:center; }
@@ -2228,7 +2228,7 @@
       }
       .pec-s4-badge.is-review { border-color:rgba(180,83,9,.5); background:rgba(245,158,11,.14); }
       .pec-s4-badge.is-auto { border-color:rgba(16,112,100,.45); background:rgba(16,112,100,.10); }
-      .pec-s4-item details { margin-top:2px; font-size:12px; color:var(--muted,#64748b); }
+      .pec-s4-item details { margin-top:2px; font-size:12px; }
       .pec-s4-item summary { cursor:pointer; padding:2px 0; color:var(--primary,#0b605a); }
       .pec-s4-item details p { margin:3px 0; line-height:1.4; overflow-wrap:anywhere; }
       .pec-s4-review-foot {
@@ -2256,7 +2256,7 @@
       }
       #ccfPreviewModalBackdrop .pec-ccf-compact-main .lbl { font-size:11px; color:var(--muted,#64748b); }
       #ccfPreviewModalBackdrop .pec-ccf-compact-main .val { font-weight:700; font-variant-numeric:tabular-nums; font-size:15px; }
-      #ccfPreviewModalBackdrop .pec-ccf-compact-main .uom { font-weight:400; font-size:11px; color:var(--muted,#64748b); margin-left:3px; }
+      #ccfPreviewModalBackdrop .pec-ccf-compact-main .uom { font-weight:400; font-size:11px; margin-left:3px; }
       #ccfPreviewModalBackdrop .pec-ccf-compact-dl { display:grid; grid-template-columns:1fr auto; gap:2px 12px; margin:4px 0; }
       #ccfPreviewModalBackdrop .pec-ccf-compact-dl dt { color:var(--muted,#64748b); }
       #ccfPreviewModalBackdrop .pec-ccf-compact-dl dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; }
@@ -2373,7 +2373,7 @@
       }
 </style>
     <!-- PEC-ERP-C1: SASV Workspace specialisation after inline legacy styles so token rules win the cascade -->
-    <link rel="stylesheet" href="../shared/css/sasv-procurement-execution-console.css?v=20261222-cleanup" />
+    <link rel="stylesheet" href="../shared/css/sasv-procurement-execution-console.css?v=20261230-names3" />
   </head>
 
   <body class="sasv-pec" data-theme="system">
@@ -2799,12 +2799,15 @@
                 </div>
               </div>
             </div>
+            <button id="aqNameBtn" class="pec-filter-btn" type="button" title="Item names" aria-label="Item names: showing Name (Alias)" aria-haspopup="dialog" aria-expanded="false" aria-controls="pecNameViewDrawer">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></svg>
+            </button>
             <div class="pec-search-wrap">
               <input
                 id="fSearch"
                 class="pec-search-input"
                 type="text"
-                placeholder="Search item / indent / vendor…"
+                placeholder="Search item / alias / indent / vendor…"
                 aria-label="Search action queue"
               />
               <button
@@ -3168,12 +3171,15 @@
               </div>
             </div>
 
+            <button id="vwlNameBtn" class="pec-filter-btn icon-btn ghost" type="button" title="Item names" aria-label="Item names: showing Name (Alias)" aria-haspopup="dialog" aria-expanded="false" aria-controls="pecNameViewDrawer">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></svg>
+            </button>
             <div class="pec-search-wrap">
               <input
                 id="vwlSearch"
                 class="pec-search-input"
                 type="text"
-                placeholder="Search vendor / item / code..."
+                placeholder="Search vendor / item / alias..."
                 aria-label="Search vendor-wise buying list"
               />
               <button
@@ -3343,8 +3349,11 @@
                 </div>
               </div>
             </div>
+            <button id="paNameBtn" class="pec-filter-btn" type="button" title="Item names" aria-label="Item names: showing Name (Alias)" aria-haspopup="dialog" aria-expanded="false" aria-controls="pecNameViewDrawer">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></svg>
+            </button>
             <div class="pec-search-wrap">
-              <input id="paSearch" class="pec-search-input" type="text" placeholder="Search material…" aria-label="Search purchase allocations by material" />
+              <input id="paSearch" class="pec-search-input" type="text" placeholder="Search material or alias…" aria-label="Search purchase allocations by material" />
               <button id="paSearchClear" type="button" class="pec-input-clear" title="Clear search" aria-label="Clear search" style="display: none">
                 <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" /><line x1="6" y1="6" x2="18" y2="18" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" /></svg>
               </button>
@@ -3499,7 +3508,7 @@
                     id="eFItemQ"
                     class="pec-filter-input"
                     type="text"
-                    placeholder="Search item or code"
+                    placeholder="Search item, alias or code"
                   />
                 </div>
                 <div class="pec-filter-section">
@@ -3510,12 +3519,15 @@
                 </div>
               </div>
             </div>
+            <button id="eNameBtn" class="pec-filter-btn" type="button" title="Item names" aria-label="Item names: showing Name (Alias)" aria-haspopup="dialog" aria-expanded="false" aria-controls="pecNameViewDrawer">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></svg>
+            </button>
             <div class="pec-search-wrap">
               <input
                 id="eSearch"
                 class="pec-search-input"
                 type="text"
-                placeholder="Search item…"
+                placeholder="Search item or alias…"
                 aria-label="Search excess purchases"
               />
               <button
@@ -4420,12 +4432,15 @@
                   </select>
                 </div>
               </div>
+              <button id="iLineNameBtn" class="pec-filter-btn" type="button" title="Item names" aria-label="Item names: showing Name (Alias)" aria-haspopup="dialog" aria-expanded="false" aria-controls="pecNameViewDrawer">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></svg>
+              </button>
               <div class="pec-search-wrap">
                 <input
                   id="iLineSearch"
                   class="pec-search-input"
                   type="text"
-                  placeholder="Search items (name/code/category)..."
+                  placeholder="Search items (name/alias/code)..."
                   aria-label="Search indent lines"
                 />
                 <button
@@ -5568,12 +5583,15 @@
                   </select>
                 </div>
               </div>
+              <button id="prLineNameBtn" class="pec-filter-btn" type="button" title="Item names" aria-label="Item names: showing Name (Alias)" aria-haspopup="dialog" aria-expanded="false" aria-controls="pecNameViewDrawer">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></svg>
+              </button>
               <div class="pec-search-wrap">
                 <input
                   id="prLineSearch"
                   class="pec-search-input"
                   type="text"
-                  placeholder="Search items (name/code/category)..."
+                  placeholder="Search items (name/alias/code)..."
                   aria-label="Search PR lines"
                 />
                 <button
@@ -6642,21 +6660,43 @@
               <label for="expReqType">Requisition Type</label>
               <input id="expReqType" type="text" readonly />
             </div>
-            <div class="form-group">
+            <div class="form-group inline-item-search-wrap">
               <label for="expRequestedBy">Requested By</label>
               <input
                 id="expRequestedBy"
                 type="text"
                 placeholder="Name&hellip;"
+                autocomplete="off"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-controls="expRequestedByRecent"
+                aria-expanded="false"
               />
+              <ul
+                id="expRequestedByRecent"
+                class="inline-item-results pec-recent-list"
+                role="listbox"
+                aria-label="Recent entries for Requested By"
+              ></ul>
             </div>
-            <div class="form-group">
+            <div class="form-group inline-item-search-wrap">
               <label for="expContactDetails">Contact Details</label>
               <input
                 id="expContactDetails"
                 type="text"
                 placeholder="Phone / Email&hellip;"
+                autocomplete="off"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-controls="expContactDetailsRecent"
+                aria-expanded="false"
               />
+              <ul
+                id="expContactDetailsRecent"
+                class="inline-item-results pec-recent-list"
+                role="listbox"
+                aria-label="Recent entries for Contact Details"
+              ></ul>
             </div>
           </div>
         </div>
@@ -6684,8 +6724,14 @@
       </div>
     </div>
 
+    <!-- Item names: one panel for every "Item names" button (lens toolbars, PR and indent dialogs) -->
+    <div id="pecNameViewDrawer" class="pec-filter-drawer" role="dialog" aria-label="Item names" data-pec-footer="view">
+      <div class="pa-seg" role="group" aria-label="Show items as" id="pecNameViewSeg"></div>
+      <button id="pecNameViewReset" type="button" class="pec-filter-clear-btn">Reset</button>
+    </div>
+
     <script type="module" src="js/supabaseClient.js"></script>
-    <script type="module" src="js/procurement-execution-console.js?v=20261222-cleanup"></script>
+    <script type="module" src="js/procurement-execution-console.js?v=20261230-names3"></script>
     <script>
       /* ── PEC filter badges and mobile tab selector ──── */
       (function () {

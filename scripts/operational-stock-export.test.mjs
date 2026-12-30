@@ -39,6 +39,7 @@ test("indent export uses one stock quantity and the same quality evidence in PDF
     rpcPecSourcingDecisions: async () => [],
     compareNumAsc: (a, b) => a - b,
     canonicalMaterialClassText: () => "",
+    itemNames: { ensure: async () => false, text: (id, name) => String(name ?? "") },
   };
   const { rows, pdfLines } = await vm.runInNewContext(
     [stock, functionBody("fmtFixed"), functionBody("buildIndentRequisitionRows"), "buildIndentRequisitionRows(1)"].join("\n"),

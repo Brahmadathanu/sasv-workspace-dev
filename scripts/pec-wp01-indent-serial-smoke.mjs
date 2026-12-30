@@ -128,6 +128,7 @@ const state = {
 const iLinePageSize = 1;
 let iLineVisibleCount = 0;
 let iLineFilteredRows = [];
+const itemNames = { html: (id, name) => esc(name) };
 function resetTbody() {
   nodes.iLinesTbody = new FakeEl("tbody");
 }
@@ -144,7 +145,7 @@ try {
 
 function firstCell(rowEl) {
   const match = String(rowEl?.innerHTML || "").match(
-    /<td class="muted" style="text-align:center">([^<]*)<\/td>/,
+    /<td style="text-align:center">([^<]*)<\/td>/,
   );
   return match ? match[1] : "";
 }

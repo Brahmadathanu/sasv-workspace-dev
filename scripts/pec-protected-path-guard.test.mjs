@@ -535,6 +535,7 @@ for (const [file, expectedSha] of wp10) {
 }
 // R8 registrations: exact branch + LF SHA-256, no dirty or unrelated exemption.
 const eiR8 = [
+  ["supabase/migrations/20261230085033_pec_search_by_tally_alias.sql", "747777cfa10dee8f47ea08baea7fd7eb72720ec4b9aac4b1299c752907c002e0", "claude/pec-name-display"],
   ["supabase/migrations/20261229150000_periodic_sales_import_evidence.sql", "6f50715c1a59ce397201287f7f3b963d347c90313a3fa24e51458a7ac2a9f17f", "claude/ei-periodic-reliability"],
   ["supabase/migrations/20261228175553_spe_server_sort_and_name_mode.sql", "f7e6b3a858db143c46a2b3801e4ebc7f14924e64372318ab0ee1ce1261755e67", "claude/trusting-ptolemy-ruo5w4"],
   ["supabase/migrations/20261208052044_ei_r8_materials_finished_goods_canonical_analytics.sql", "76aaa8525c211e58eef10d61756c20ac5b4677b3a69a4da147bd7feef448e661", "claude/sasv-inventory-finished-goods-r8-nlz6vn"],

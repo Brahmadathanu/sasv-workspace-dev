@@ -416,6 +416,13 @@ body.sasv-pec tbody tr:hover td {
 body.sasv-pec .muted {
   color: var(--sasv-text-muted);
 }
+/* Table data always reads in the normal text colour. Grey stays for card labels, hints and
+   "no rows" messages (their cell spans the table). */
+body.sasv-pec tbody td:not([colspan]) .muted,
+body.sasv-pec tbody td.muted:not([colspan]) {
+  color: inherit;
+  opacity: 1;
+}
 /* Empty / error / loading rows (rendered by renderTableStateRow) */
 body.sasv-pec td.pec-table-state {
   padding: 20px 12px;
@@ -573,6 +580,11 @@ body.sasv-pec .pec-refresh-warning .icon-btn {
 /* ── 11. Responsive geometry ─────────────────────────────────────────────── */
 body.sasv-pec {
   padding: 20px;
+}
+/* Phone browsers must not enlarge long lines (such as a PR horizon) on their own. */
+body.sasv-pec {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 @media (max-width: 1080px) {
   body.sasv-pec {
@@ -894,7 +906,7 @@ body.sasv-pec table.pec-card-table td .pill {
   body.sasv-pec table.pec-card-table thead {
     display: none;
   }
-  /* title · status · key on the primary line, then muted sub line, then inline "label value" pairs */
+  /* title · status · key on the primary line, then the sub line, then inline "label value" pairs */
   body.sasv-pec table.pec-card-table tbody > tr {
     display: flex;
     flex-wrap: wrap;
@@ -921,6 +933,7 @@ body.sasv-pec table.pec-card-table td .pill {
     border: 0;
     text-align: left;
     white-space: normal;
+    font-size: var(--sasv-text-xs, 0.75rem);
     order: 5;
   }
   body.sasv-pec table.pec-card-table tbody > tr > td:empty {
@@ -943,7 +956,7 @@ body.sasv-pec table.pec-card-table td .pill {
     order: 1;
     flex: 1 1 0;
     min-width: 40%;
-    font-size: var(--sasv-text-md, 0.875rem);
+    font-size: 0.8125rem;
     font-weight: var(--sasv-fw-semibold, 600);
     color: var(--sasv-text);
   }
@@ -959,16 +972,16 @@ body.sasv-pec table.pec-card-table td .pill {
   body.sasv-pec table.pec-card-table tbody > tr > td[data-role="sub"] {
     order: 4;
     flex: 1 1 100%;
-    color: var(--sasv-text-secondary);
+    color: var(--sasv-text);
   }
   body.sasv-pec table.pec-card-table tbody > tr > td[data-role="aux"] {
     order: 6;
-    color: var(--sasv-text-muted);
+    color: var(--sasv-text);
   }
   body.sasv-pec table.pec-card-table tbody > tr > td[data-role="note"] {
     order: 7;
     flex: 1 1 100%;
-    color: var(--sasv-text-secondary);
+    color: var(--sasv-text);
   }
   /* cells that hold controls keep their label above the control */
   body.sasv-pec table.pec-card-table tbody > tr > td[data-role="field"] {
@@ -1057,6 +1070,8 @@ body.sasv-pec .pec-detail > .modal-header h3 {
   overflow-wrap: anywhere;
 }
 body.sasv-pec .pec-detail > .modal-header .muted {
+  color: var(--sasv-text-secondary);
+  opacity: 1;
   font-size: var(--sasv-text-xs, 0.75rem);
   margin-top: 2px;
 }
@@ -1689,8 +1704,8 @@ body.sasv-pec .pa-indent-toggle {
 }
 body.sasv-pec .pa-indent-line1 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; min-width: 0; }
 body.sasv-pec .pa-indent-title { font-weight: var(--sasv-fw-semibold, 600); }
-body.sasv-pec .pa-indent-alloc { font-size: var(--sasv-text-sm, 0.8125rem); color: var(--sasv-text-secondary); font-variant-numeric: tabular-nums; }
-body.sasv-pec .pa-indent-meta { color: var(--sasv-text-muted); font-size: var(--sasv-text-xs, 0.75rem); padding-left: 16px; }
+body.sasv-pec .pa-indent-alloc { font-size: var(--sasv-text-sm, 0.8125rem); color: var(--sasv-text); font-variant-numeric: tabular-nums; }
+body.sasv-pec .pa-indent-meta { color: var(--sasv-text); font-size: var(--sasv-text-xs, 0.75rem); padding-left: 16px; }
 body.sasv-pec .pa-indent-head .pa-link-btn { flex: 0 0 auto; }
 body.sasv-pec .pa-chev { transition: transform 0.12s; display: inline-block; }
 body.sasv-pec .pa-indent-toggle[aria-expanded="true"] .pa-chev { transform: rotate(90deg); }
@@ -1723,4 +1738,112 @@ body.sasv-pec .pa-drill-material { margin: 14px 0 6px; font-weight: var(--sasv-f
   body.sasv-pec .pa-strip { width: 100%; }
   body.sasv-pec .pa-digest { display: none; }
   body.sasv-pec .pa-scroll { max-height: none; }
+}
+
+/* ══ Item names: Name / Name (Alias) / Alias ═══════════════════════════════
+   Name and alias are one text, so they wrap together in cells and phone cards. */
+body.sasv-pec .pec-item-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+body.sasv-pec .pec-item-alias {
+  font-weight: var(--sasv-fw-regular, 400);
+}
+/* Alias view, item without an alias: its name, in italics */
+body.sasv-pec .pec-item-name-fallback {
+  font-style: italic;
+}
+body.sasv-pec .pec-item-info-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  min-width: 0;
+  min-height: 0;
+  margin: -4px 0 -4px 6px; /* never makes the row taller */
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--sasv-text-muted);
+  vertical-align: middle;
+  cursor: pointer;
+}
+body.sasv-pec .pec-item-info-btn:hover,
+body.sasv-pec .pec-item-info-btn:focus-visible,
+body.sasv-pec .pec-item-info-btn[aria-expanded="true"] {
+  border-color: var(--sasv-info-border, var(--sasv-border));
+  background: var(--sasv-info-bg, var(--sasv-surface-soft));
+  color: var(--sasv-info, var(--sasv-action-primary));
+}
+body.sasv-pec .pec-item-info {
+  position: fixed;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 12rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 10px;
+  border: 1px solid var(--sasv-border);
+  border-radius: var(--sasv-radius-md, 8px);
+  background: var(--sasv-surface);
+  box-shadow: var(--sasv-shadow-lg);
+  color: var(--sasv-text);
+  font-size: var(--sasv-text-sm, 0.8125rem);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+body.sasv-pec .pec-item-info[hidden] {
+  display: none;
+}
+body.sasv-pec .pec-item-info-k {
+  display: block;
+  color: var(--sasv-text-muted);
+  font-size: var(--sasv-text-xs, 0.75rem);
+  font-weight: var(--sasv-fw-semibold, 600);
+}
+body.sasv-pec .pec-item-info ul {
+  margin: 2px 0 0;
+  padding: 0 0 0 16px;
+}
+body.sasv-pec #pecNameViewDrawer {
+  width: 280px;
+}
+body.sasv-pec #pecNameViewDrawer .pa-seg {
+  display: flex;
+  width: 100%;
+}
+body.sasv-pec #pecNameViewDrawer .pa-seg-btn {
+  flex: 1 1 auto;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+/* Export Purchase Requisition: recent entries */
+body.sasv-pec .pec-recent-list {
+  max-height: 240px;
+}
+body.sasv-pec .pec-recent-list.opens-up {
+  top: auto;
+}
+body.sasv-pec .pec-recent-list li {
+  overflow-wrap: anywhere;
+}
+body.sasv-pec .pec-recent-list .pec-recent-clear {
+  color: var(--sasv-text-muted);
+  font-size: var(--sasv-text-xs, 0.75rem);
+}
+
+@media (max-width: 640px) {
+  /* a finger-sized target without changing the row height */
+  body.sasv-pec .pec-item-info-btn::after {
+    content: "";
+    position: absolute;
+    inset: -13px;
+  }
+  body.sasv-pec #pecNameViewDrawer {
+    width: 100%;
+  }
 }
