@@ -7,7 +7,7 @@ import { createMock } from "./mock-server.mjs";
 import { createReportApi } from "../../../public/shared/js/periodic-reporting-api.js";
 import * as C from "../../../public/shared/js/periodic-reporting-contract.js";
 import * as M from "../../../public/shared/js/periodic-reporting-model.js";
-import { briefingCards, briefingHtml, narrative, materialsMatrix, priorityMaterialLine, criticalLine } from "../../../public/shared/js/periodic-reporting-brief.js";
+import { briefingCards, briefingHtml, narrative, materialsMatrix, priorityMaterialLine } from "../../../public/shared/js/periodic-reporting-brief.js";
 import { buildAnnexures } from "../../../public/shared/js/periodic-reporting-annex.js";
 import { detailHtml, DETAIL_IDS } from "../../../public/shared/js/periodic-reporting-detail.js";
 import { buildReportPdf } from "../../../public/shared/js/periodic-reporting-report.js";
@@ -248,35 +248,18 @@ test("the FG card puts the actionable conditions first and keeps stock value and
   assert.equal(card.actionFirst, true);
   assert.equal(card.groups[0].title, "Priority items");
   assert.deepEqual(card.groups[0].rows.slice(0, 3).map((r) => r.label), ["SKUs with zero stock", "SKUs under one month of stock cover", "SKUs with negative stock"]);
-  assert.ok(card.groups[0].rows.some((r) => r.label === "Zero-stock positions with recorded demand" && r.value === "17"), "demand-evidenced stock-outs from the governed FG alert");
   assert.equal(card.lead.label, "Stock value");
   assert.ok(card.groups[1].rows.some((r) => r.label === "SKUs with stock" && r.value === "402 of 584"));
   const html = briefingHtml(doc);
-  assert.match(text(html), /Head Office – Inside Kerala[^]*Kozhikode Depot[^]*Out-of-stock and low-stock SKU counts by godown are not available in this report/, "without the godown counts the value by godown still shows and the gap is said");
-  assert.equal(M.managementMarkers(doc).fg.tone, "urgent");
+  assert.match(text(html), /Head Office – Inside Kerala[^]*Kozhikode Depot[^]*Named SKU shortages are not available in this report/, "without the named SKUs the value by godown still shows and the gap is said");
+  assert.equal(M.managementMarkers(doc).fg.tone, "watch"); assert.equal(M.managementMarkers(withIndicators(doc)).fg.tone, "urgent");
 });
 const getWith = async (o, kind = "daily") => { const m = createMock(o); return (await createReportApi({ getToken: async () => "t", transport: m.transport }).document(kind, C.defaultEnd(kind))).doc; };
-test("critical stock item: none without named evidence (counts only); a server-ranked item is a critical stock item with name, pack size, cover, quantity, demand and godown; an unranked one is only a relevant item", async () => {
-  const doc = await get("daily");
-  assert.equal(M.fgCritical(doc).critical, null);
-  assert.ok(!briefingCards(doc).find((c) => c.id === "fg").rows.some((r) => /Critical stock item/i.test(r.label)), "nothing is invented");
-  assert.match(text(detailHtml(doc, "fg")), /Named SKU evidence is not part of this report yet/);
-  for (const mode of ["ranked", "unranked"]) {
-    const d = await getWith({ namedSku: mode });
-    const cr = M.fgCritical(d);
-    assert.equal(cr.critical.name, "Kottamchukkadi Thailam Classical Preparation, 450 ml", "the sku_name already carries the pack size");
-    assert.equal(cr.ranked, mode === "ranked", "ranked only when the server returned a rank");
-    const card = briefingCards(d).find((c) => c.id === "fg"), r = card.rows.concat(...card.groups.map((g) => g.rows)).find((x) => x.label === "Critical stock item");
-    assert.ok(r && r.value.includes("450 ml"), "name and pack size shown whole");
-    assert.match(r.sub, /0 months of cover|Out of stock|zero/i); assert.match(r.sub, /demand 850 a month/); assert.match(r.sub, /KKD MAIN/);
-    const all = text(briefingHtml(d)) + " " + text(detailHtml(d, "fg")) + " " + pdfText(d);
-    assert.doesNotMatch(all, /Listed SKU|Priority SKU|Most critical/, "no claim of a single most critical SKU, no 'Listed SKU'");
-    assert.ok(all.includes("Critical stock item"));
+test("a stock alert for one SKU at one godown is never shown as a shortage: a zero at one godown can be ordinary storage", async () => {
+  for (const kind of ["daily", "weekly", "monthly"]) for (const mode of ["ranked", "unranked"]) {
+    const d = await getWith({ namedSku: mode }, kind);
+    for (const t of [text(briefingHtml(d)), text(detailHtml(d, "fg")), pdfText(d), JSON.stringify(briefingCards(d)), narrative(d).fg]) assert.doesNotMatch(t, /Kottamchukkadi Thailam Classical Preparation|KKD MAIN|SKU.and.godown|critical stock/i);
   }
-  const d2 = await getWith({ namedSku: "unranked" }); // withholding the Alerts lens: no demand evidence, no invented item
-  d2.sections.alerts = { ...d2.sections.alerts, status: "WITHHELD", data: null };
-  assert.equal(M.fgCritical(d2).assessed, false);
-  assert.match(text(detailHtml(d2, "fg")), /not part of this report for your access/);
 });
 test("a long material name is shown whole in the infographic, never truncated", async () => {
   const LONG = "Mahanarayana Thailam base, sesame oil cold pressed food grade bulk drum of 190 litres";
@@ -523,13 +506,6 @@ test("incomplete evidence never reads as reassurance: partial FG coverage, incom
   for (const k of ["finished_goods", "material_shortages"]) doc.sections[k] = { ...doc.sections[k], status: "UNAVAILABLE", data: null };
   assert.equal(M.managementMarkers(doc).fg.tone, "unknown"); assert.equal(M.managementMarkers(doc).materials.tone, "unknown");
 });
-test("a named critical finished-goods item is supporting detail: in the detail and the PDF, never in the infographic, and never invented", async () => {
-  for (const mode of ["ranked", "unranked"]) {
-    const d = await getWith({ namedSku: mode }), name = "Kottamchukkadi Thailam Classical Preparation, 450 ml";
-    assert.ok(text(detailHtml(d, "fg")).includes(name)); assert.ok(pdfText(d).includes(name)); assert.ok(!text(briefingHtml(d)).includes(name));
-  }
-  assert.doesNotMatch(pdfText(await get("daily")), /Critical SKU.godown positions/);
-});
 test("infographic: five sections, no pills, active batches without transferred history, no queue ranking and no overdue wording", async () => {
   for (const kind of KINDS) {
     const doc = await getWith({ categoryEvidence: true, namedSku: "ranked" }, kind), be = M.blockerEvidence(doc), mx = M.pipelineMatrix(doc);
@@ -611,16 +587,6 @@ test("the PDF carries the active pipeline, the independent planning evidence, th
 });
 
 // ---- finished goods: honest cover wording -------------------------------------------------------------------------------------------------------
-test("critical stock item: a small positive stock never reads as zero cover; a true stock-out stays a stock-out", () => {
-  const base = { name: "Sample 450 ml", location: "KKD_MAIN", demand: 900 };
-  assert.match(criticalLine({ ...base, stock: 4, cover: 0.004 }), /^Less than 1 day of cover · 4 available · demand 900 a month · KKD MAIN$/);
-  assert.doesNotMatch(criticalLine({ ...base, stock: 4, cover: 0.004 }), /0 months|Out of stock/);
-  assert.match(criticalLine({ ...base, stock: 60, cover: 0.07 }), /^2 days of cover/);
-  assert.match(criticalLine({ ...base, stock: 450, cover: 0.5 }), /^15 days of cover/);
-  assert.match(criticalLine({ ...base, stock: 900, cover: 1 }), /^1 months of cover|^1 month/);
-  assert.match(criticalLine({ ...base, stock: 0, cover: 0 }), /^Out of stock/);
-  assert.match(criticalLine({ name: "x", stock: 4, cover: 0.001 }), /^Less than 1 day of cover/, "supported by cover alone when demand is not stated");
-});
 
 // ---- concise management PDF (package 3): structure, lengths, wording, populations, source dates ------------------------------------------------------
 const pageCount = (doc) => (Buffer.from(buildReportPdf({ doc, annexures: buildAnnexures(doc) })).toString("latin1").match(/\/Type \/Page\b/g) || []).length;
@@ -652,7 +618,7 @@ test("the infographic and PDF use period-specific comparison labels, 'Stock cove
     const doc = await get(kind), h = text(briefingHtml(doc));
     assert.ok(h.includes(label), `${kind}: ${label}`);
     assert.doesNotMatch(h, /\bLast year\b/);
-    assert.match(text(briefingHtml(withIndicators(doc))), /Low stock: under a month of cover, not out of stock/);
+    assert.match(text(briefingHtml(withIndicators(doc))), /18 out of stock, 27 low/);
   }
   assert.equal(priorityMaterialLine({ source: "inventory", stock: 0, monthly: 27, uom: "Nos", cover: 0 }), "Out of stock · Monthly consumption: 27 units");
   assert.doesNotMatch(priorityMaterialLine({ source: "inventory", stock: 0, monthly: 27, uom: "Nos", cover: 0 }), /0 months of cover|0 nos in stock/);
@@ -676,16 +642,6 @@ test("the PDF explains that queue allocation flags, planning evidence and book-s
   assert.doesNotMatch(t, /does not rank individual materials|scheduling diagnostics/);
   assert.doesNotMatch(t, /Dated book-stock deficits recorded against manufacturing/);
   assert.deepEqual(claims(t), []);
-});
-test("critical finished goods: named positions are listed as selected evidence; stock-outs never claim cover; none without evidence", async () => {
-  const doc = await getWith({ namedSku: "ranked" }, "daily"), t = pdfText(doc);
-  assert.match(t, /Critical SKU.{1,3}godown positions.{1,8}selected \d+ from the governed alerts/);
-  assert.match(t, /Out of stock/);
-  const unranked = await getWith({ namedSku: "unranked" }, "daily");
-  assert.doesNotMatch(pdfText(unranked), /in priority order/, "no ranking is claimed without a server ranking");
-  const none = await get("daily");
-  for (const k of Object.keys(none.sections)) if (/finished_goods/.test(k)) none.sections[k].data && (none.sections[k].data.alert_rows = []);
-  assert.doesNotThrow(() => pdfText(none));
 });
 test("the PDF survives missing data and very long names, and never prints the technical report id or an exhaustive population", async () => {
   const doc = await getWith({ categoryEvidence: true }, "weekly");

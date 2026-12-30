@@ -2,12 +2,12 @@
 // A compact, plain-language one-page summary: one small card per Executive Intelligence lens (Sales Performance, Production Performance, Finished Goods,
 // Materials Inventory, Finance). Management Alerts are deliberately not part of it. Every figure carries its description and unit; nothing here is
 // derived beyond what the server returned. The same briefing is the WhatsApp infographic and the opening page of the PDF.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, materialClass } from "./periodic-reporting-contract.js?v=20261230-pr40";
-import { esc } from "./periodic-reporting-charts.js?v=20261230-pr40";
-import * as M from "./periodic-reporting-model.js?v=20261230-pr40";
-import * as E from "./periodic-reporting-evidence.js?v=20261230-pr40";
-import { footerText } from "./periodic-reporting-footer.js?v=20261230-pr40";
-import { managementView, money, PACKED_LABEL, ACTIVITY_BASIS } from "./periodic-reporting-management.js?v=20261230-pr40";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, materialClass } from "./periodic-reporting-contract.js?v=20261230-pr41";
+import { esc } from "./periodic-reporting-charts.js?v=20261230-pr41";
+import * as M from "./periodic-reporting-model.js?v=20261230-pr41";
+import * as E from "./periodic-reporting-evidence.js?v=20261230-pr41";
+import { footerText } from "./periodic-reporting-footer.js?v=20261230-pr41";
+import { managementView, money, PACKED_LABEL, ACTIVITY_BASIS, FG_NO_PRIORITY } from "./periodic-reporting-management.js?v=20261230-pr41";
 
 export const ORG_NAME = "Santhigiri Ayurveda Siddha Vaidyasala";
 const hasV = (v) => v !== null && v !== undefined && v !== "" && !Number.isNaN(Number(v));
@@ -105,18 +105,15 @@ function fgCard(doc, mk) {
   if (!M.sec(doc, "finished_goods")) return null;
   const f = M.dataOf(doc, "finished_goods") ? M.inventoryVm(doc, "finished_goods") : null;
   if (!f) return { id: "fg", title: "Finished Goods", note: "Finished-goods stock is not available for this report." };
-  const s = f.scope || {}, cov = M.fgCoverage(doc), cr = M.fgCritical(doc), src = M.sourceDates(doc);
+  const s = f.scope || {}, cov = M.fgCoverage(doc), src = M.sourceDates(doc);
   const act = [];
   if (cov) {
     if (cov.zero != null) act.push(row("SKUs with zero stock", fmtInt(cov.zero), cov.zero ? "warn" : ""));
     if (cov.below1 != null) act.push(row("SKUs under one month of stock cover", fmtInt(cov.below1), cov.below1 ? "warn" : "", "stock above zero"));
     if (cov.negative) act.push(row("SKUs with negative stock", fmtInt(cov.negative), "warn"));
   } else act.push(row("Stock cover", "not available"));
-  // A stock-out with demonstrated demand is more actionable than a zero-stock SKU without demand evidence.
-  const zd = cr.zeroDemand;
-  if (zd && zd.findings != null) act.push(row("Zero-stock positions with recorded demand", fmtInt(zd.findings), zd.findings ? "warn" : "", zd.denominator != null ? `of ${fmtInt(zd.denominator)} assessed SKU-and-godown positions` : "SKU-and-godown positions"));
-  const c = cr.critical;
-  if (c) act.push(row("Critical stock item", c.name, "warn", criticalLine(c)));
+  const pk = M.fgPriority(doc);
+  if (pk) act.push(row("Out of stock against demand", `${fmtInt(pk.out)} SKUs`, pk.out ? "warn" : ""), row("Low against demand", `${fmtInt(pk.low)} SKUs`, pk.low ? "warn" : "", "under one month"));
   const pos = [], hc = doc.kind !== "daily" ? M.fgHighCover(doc) : null;
   if (hc) pos.push(row("Stock cover over 6 months", `${fmtInt(hc.skus)} SKUs${hc.skuShare !== null ? ` (${fmtPct(hc.skuShare)})` : ""}`, "", hc.value !== null ? `${inrWords(hc.value)}${hc.valueShare !== null ? ` · ${fmtPct(hc.valueShare)} of stock value` : ""}. High cover is not obsolete stock.` : "High cover is not obsolete stock."));
   if (s.skus_with_stock != null && s.skus != null) pos.push(row("SKUs with stock", `${fmtInt(s.skus_with_stock)} of ${fmtInt(s.skus)}`));
@@ -124,20 +121,6 @@ function fgCard(doc, mk) {
   const dates = src.fg.asOf ? [`Stock as at ${dated(src.fg.asOf)}.`] : src.fg.read ? [`Read on ${dated(src.fg.read)}; the stock source records no as-at date.`] : [];
   return { id: "fg", title: "Finished Goods", marker: mk.fg, actionFirst: true, lead: { label: "Stock value", value: inrWords(s.stock_value?.overall) }, groups: [{ title: "Priority items", rows: act, urgent: true }, { title: "Stock position", rows: pos }], rows: [...act, ...pos], dates };
 }
-// The supporting line of a critical stock item: status or cover, quantity, demand and godown, from the governed named evidence only.
-export function coverStatus(c) {
-  // Cover is stated in days below one month: a rounded 0.00 months must never read as a stock-out when units are in stock.
-  const days = c.stock > 0 && c.demand > 0 ? (c.stock / c.demand) * 30 : c.stock > 0 && c.cover != null ? c.cover * 30 : null;
-  return c.stock === 0 ? "Out of stock"
-    : days !== null && days < 1 ? "Less than 1 day of cover"
-    : days !== null && days < 30 ? `${fmtInt(Math.round(days))} ${Math.round(days) === 1 ? "day" : "days"} of cover`
-    : c.cover != null ? `${fmtQty(c.cover)} months of cover` : c.stock != null ? `${fmtPkg(c.stock)} units in stock` : "Low stock cover";
-}
-export function criticalLine(c) {
-  const where = c.location ? String(c.location).replace(/_/g, " ") : null;
-  return [coverStatus(c), c.stock != null && c.stock !== 0 ? `${fmtPkg(c.stock)} available` : null, c.demand != null ? `demand ${fmtPkg(c.demand)} a month` : null, where].filter(Boolean).join(" · ");
-}
-
 // Category matrix (RM, PM, IND and, only when it holds rows, Unclassified): rows are the measures the document supports; "—" is "not available", never zero.
 export function materialsMatrix(mc) {
   const cols = mc.cols.filter((c) => c.code !== "UNCLASSIFIED" || (c.rows || 0) > 0);
@@ -256,12 +239,12 @@ function productionCardMi(p, { more, ig }) {
     + (ig ? miNote(p.brief) : p.notes.map((t) => miNote(t)).join("") + (p.packedKnown && p.transferredKnown ? miNote(ACTIVITY_BASIS) : "")) + miNote(p.activityWhy));
 }
 const miShare = (x) => (x === null ? "" : fmtPct(x * 100));
-/** The stock value: the parts as one bar, then one row for each class, by its full name. */
-function valuationHtml(sv) {
-  if (!sv.classes.length) return "";
-  const bar = sv.classes.every((c) => c.share !== null), t = (c) => `mi-v-${c.code.toLowerCase()}`;
-  return (bar ? `<div class="mi-stk mi-vbar" role="img" aria-label="${esc(`Stock value by class: ${sv.classes.map((c) => `${c.label} ${miShare(c.share)}`).join(", ")}`)}">${sv.classes.map((c) => `<i class="${t(c)}" style="width:${pct(c.share)}"></i>`).join("")}</div>` : "")
-    + `<table class="mi-tbl mi-val"><tbody>${sv.classes.map((c) => `<tr><th>${bar ? `<i class="${t(c)}"></i>` : ""}${esc(c.name)}</th><td class="n"><b>${esc(c.value)}</b></td><td class="n mi-pc">${esc(miShare(c.share))}</td></tr>`).join("")}</tbody></table>`;
+/** A stock value: its parts as one bar, then one row for each part, by its full name. The bar shows only when every share is known. */
+function valuationHtml(parts) {
+  if (!parts.length) return "";
+  const bar = parts.every((c) => c.share !== null), t = (c) => `mi-v-${c.code.toLowerCase().replace(/[^a-z]/g, "")}`;
+  return (bar ? `<div class="mi-stk mi-vbar" role="img" aria-label="${esc(`Stock value: ${parts.map((c) => `${c.name} ${miShare(c.share)}`).join(", ")}`)}">${parts.map((c) => `<i class="${t(c)}" style="width:${pct(c.share)}"></i>`).join("")}</div>` : "")
+    + `<table class="mi-tbl mi-val"><tbody>${parts.map((c) => `<tr><th>${bar ? `<i class="${t(c)}"></i>` : ""}${esc(c.name)}</th><td class="n"><b>${esc(c.value)}</b></td><td class="n mi-pc">${esc(miShare(c.share))}</td></tr>`).join("")}</tbody></table>`;
 }
 /** One class of shortages: its whole count beside the title, then the first materials in the shared order, full width. */
 function priorityHtml(c, n, { full, ig }) {
@@ -270,7 +253,7 @@ function priorityHtml(c, n, { full, ig }) {
 }
 function materialsCardMi(m, { ig, more, extra = "" }) {
   const sv = m.stockValue, full = m.access === "FULL", top = { big: sv ? sv.total : "", unit: sv ? "stock value at known rates" : "", asOf: m.dateLabel, more };
-  const value = sv ? valuationHtml(sv) + miNote([sv.gap, sv.unvalued ? `${fmtInt(sv.unvalued)} ${sv.unvalued === 1 ? "item has" : "items have"} no rate and ${sv.unvalued === 1 ? "is" : "are"} not valued.` : ""].filter(Boolean).join(" ")) : miNote(m.stockWhy);
+  const value = sv ? valuationHtml(sv.classes) + miNote([sv.gap, sv.unvalued ? `${fmtInt(sv.unvalued)} ${sv.unvalued === 1 ? "item has" : "items have"} no rate and ${sv.unvalued === 1 ? "is" : "are"} not valued.` : ""].filter(Boolean).join(" ")) : miNote(m.stockWhy);
   const state = m.interimText ? `<p class="mi-interim" role="note">${esc(m.interimText)}</p>` : "", stale = m.stale.map((t) => miNote(t)).join("");
   if (m.state === "D") return miCard("materials", top, `${value}${state}<p class="mi-h">${esc(m.headline)}</p>${miNote([m.lastAssessed, m.why].filter(Boolean).join(" "))}${stale}${extra}`);
   const none = m.short.total === 0, list = none ? miNote(m.headline) : m.critical.map((c) => priorityHtml(c, ig ? 3 : 5, { full, ig })).join("");
@@ -281,11 +264,16 @@ function materialsCardMi(m, { ig, more, extra = "" }) {
   const notes = ig ? miNote([m.verify, m.note, ...m.stale].filter(Boolean).join(" ")) : miNote(m.verify) + miNote(m.note) + stale + m.notices.map((t) => miNote(t)).join("");
   return miCard("materials", top, value + state + list + (ig ? "" : miNote(basis)) + ind + (ig ? miNote(basis) : "") + notes + (ig || none || !more ? "" : `<p class="mi-links">${detailBtn("materials", `All ${fmtInt(m.short.total)} shortages, with indent cover`)}</p>`) + extra);
 }
+/** The SKU name with its pack size kept on one line. */
+const skuName = (n) => { const i = n.lastIndexOf(", "); return i < 0 ? esc(n) : `${esc(n.slice(0, i))}, <span class="mi-nw">${esc(n.slice(i + 2))}</span>`; };
 function fgCardMi(g, { more, ig }) {
   if (!g.available) return miCard("fg", { more }, miNote(g.note));
-  const d = g.godowns, c = d?.counted;
-  const body = d ? `<table class="mi-tbl mi-gd"><thead><tr><th>Godown</th><th class="n">Value</th><th class="n mi-sh">Share</th>${c ? '<th class="n"><span class="mi-nw">Out-of-stock</span> SKUs</th><th class="n"><span class="mi-nw">Low-stock</span> SKUs</th>' : ""}</tr></thead><tbody>${d.rows.map((r) => `<tr><th>${esc(r.name)}</th><td class="n"><b>${esc(r.value)}</b></td><td class="n mi-sh">${esc(miShare(r.share))}</td>${c ? `<td class="n${r.out > 0 ? " mi-red" : ""}">${esc(fmtInt(r.out))}</td><td class="n${r.low > 0 ? " mi-amb" : ""}">${esc(fmtInt(r.low))}</td>` : ""}</tr>`).join("")}</tbody></table>` + miNote(d.gap) + miNote([ig && c ? "SKUs with forecast demand at that godown. Low stock: under a month of cover, not out of stock." : d.basis, d.extra].filter(Boolean).join(" ")) : miNote("The value by godown is not available.");
-  return miCard("fg", { big: g.value, unit: "stock value", asOf: g.asOf ? `stock ${g.asOf}` : "", more }, body);
+  const d = g.godowns, p = g.priority, n = ig ? 3 : 8;
+  const value = d ? valuationHtml(d.rows) + miNote(d.gap) : miNote("The value by godown is not available.");
+  const head = !p ? miNote(FG_NO_PRIORITY) : `<p class="mi-ph"><b>Priority SKU Shortages</b><span>${p.positions ? `<b class="mi-red">${esc(fmtInt(p.out))}</b> out of stock, <b class="mi-amb">${esc(fmtInt(p.low))}</b> low` : "No SKU short"}</span></p>`;
+  const list = p?.rows.length ? `<table class="mi-tbl mi-pr"><thead><tr><th>SKU</th><th class="n">In stock</th><th class="n mi-q">Monthly demand</th></tr></thead><tbody>${p.rows.slice(0, n).map((r) => `<tr><th>${skuName(r.name)}${r.market ? ` <span class="mi-mk">${esc(r.market)}</span>` : ""}</th><td class="n${r.out ? " mi-red" : ""}">${esc(r.stockText)}</td><td class="n mi-q"><b>${esc(r.demandText)}</b></td></tr>`).join("")}</tbody></table>` : "";
+  const basis = !p ? "" : ig ? "Packs against monthly demand. SKUs with one MRP: all godowns together." : `${p.rows.length ? "Largest shortfall against one month of demand first, in packs. " : ""}SKUs with one MRP are counted over all godowns together.`;
+  return miCard("fg", { big: g.value, unit: "stock value", asOf: g.asOf ? `stock ${g.asOf}` : "", more }, value + head + list + (miNote(basis) + (ig ? "" : miNote(p?.apart))));
 }
 function financeCardMi(f, { more }) {
   if (!f.available) return miCard("finance", { more }, miNote(f.note));
@@ -359,12 +347,11 @@ export function narrative(doc) {
   }
   const f = M.dataOf(doc, "finished_goods") ? M.inventoryVm(doc, "finished_goods") : null;
   if (f) {
-    const sc = f.scope || {}, cov = M.fgCoverage(doc), cr = M.fgCritical(doc), sd = M.sourceDates(doc).fg;
+    const sc = f.scope || {}, cov = M.fgCoverage(doc), sd = M.sourceDates(doc).fg;
     let s = `Finished-goods stock is valued at ${inrWords(sc.stock_value?.overall)}${sc.skus != null ? `; ${fmtInt(sc.skus_with_stock)} of ${fmtInt(sc.skus)} SKUs are in stock` : ""}`;
-    if (cov) s += `. ${fmtInt(cov.zero)} SKUs have no stock and ${fmtInt(cov.below1)} have stock covering less than one month`;
-    if (cr.zeroDemand?.findings != null) s += `; ${fmtInt(cr.zeroDemand.findings)} zero-stock SKU-and-godown positions have recorded demand`;
+    if (cov) s += `. ${fmtInt(cov.zero)} SKUs have no stock in any godown and ${fmtInt(cov.below1)} have stock covering less than one month`;
+    const pk = M.fgPriority(doc); if (pk) s += `; against forecast demand, ${fmtInt(pk.out)} SKUs are out of stock and ${fmtInt(pk.low)} are low`;
     s += ".";
-    if (cr.critical) s += ` A critical stock item needing attention is ${cr.critical.name} (${criticalLine(cr.critical)}).`;
     s += sd.asOf ? ` Stock as at ${fmtDate(sd.asOf)}.` : "";
     out.fg = s;
   }

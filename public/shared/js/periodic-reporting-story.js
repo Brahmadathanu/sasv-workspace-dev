@@ -1,14 +1,14 @@
 // Periodic Management Reporting — the report as a short story of the functional areas.
 // One summary per Executive Intelligence area (Sales Performance, Production Performance, Finished Goods, Materials Inventory, Finance, Alerts),
 // each led by its headline figure and ONE distinctive visual (comparison dots, tile mosaic, flow, rings, donuts, heat tiles). Server figures only.
-import { statusInfo, fmtDate, fmtDateShort, fmtInt, fmtQty, fmtPct, periodLabel, fiscalLabel } from "./periodic-reporting-contract.js?v=20261230-pr40";
-import { esc, dumbbell, flow, ring, TONES } from "./periodic-reporting-charts.js?v=20261230-pr40";
-import * as M from "./periodic-reporting-model.js?v=20261230-pr40";
-import * as E from "./periodic-reporting-evidence.js?v=20261230-pr40";
+import { statusInfo, fmtDate, fmtDateShort, fmtInt, fmtQty, fmtPct, periodLabel, fiscalLabel } from "./periodic-reporting-contract.js?v=20261230-pr41";
+import { esc, dumbbell, flow, ring, TONES } from "./periodic-reporting-charts.js?v=20261230-pr41";
+import * as M from "./periodic-reporting-model.js?v=20261230-pr41";
+import * as E from "./periodic-reporting-evidence.js?v=20261230-pr41";
 import { humanise } from "./ei-production-model.js?ei-r8=24";
-import { STAGE_LABEL, narrative, inrWords } from "./periodic-reporting-brief.js?v=20261230-pr40";
+import { STAGE_LABEL, narrative, inrWords } from "./periodic-reporting-brief.js?v=20261230-pr41";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
-import { matrixModel, numericCol } from "./periodic-reporting-matrix.js?v=20261230-pr40";
+import { matrixModel, numericCol } from "./periodic-reporting-matrix.js?v=20261230-pr41";
 import { alertsPresentation } from "./ei-alerts-model.js?ei-r8=24";
 
 const T = (t) => TONES[t] || t;
@@ -121,12 +121,11 @@ function finishedGoods(doc, ctx) {
   if (!M.sec(doc, "finished_goods")) return "";
   const bad = need(doc, ctx, ["finished_goods"], "Finished goods");
   if (bad !== null) return area("fg", "Finished Goods", "", bad);
-  const f = M.inventoryVm(doc, "finished_goods"), s = f.scope || {}, sv = s.stock_value || {}, cov = M.fgCoverage(doc), cr = M.fgCritical(doc), sd = M.sourceDates(doc).fg;
+  const f = M.inventoryVm(doc, "finished_goods"), s = f.scope || {}, sv = s.stock_value || {}, cov = M.fgCoverage(doc), pk = M.fgPriority(doc), sd = M.sourceDates(doc).fg;
   const segs = cov ? cov.rows.filter((r) => r.skus).map((r) => ({ label: r.label, value: r.skus, text: fmtInt(r.skus), tone: r.tone })) : [];
-  const act = cov ? `<ul class="pr-badges"><li style="--t:${T("rust")}"><b>${esc(fmtInt(cov.zero))}</b><span>SKUs with zero stock</span></li><li style="--t:${T("amber")}"><b>${esc(fmtInt(cov.below1))}</b><span>SKUs under one month of cover</span></li>${cr.zeroDemand?.findings != null ? `<li style="--t:${T("rust")}"><b>${esc(fmtInt(cr.zeroDemand.findings))}</b><span>zero-stock positions with demand</span></li>` : ""}</ul>` : "";
-  const crit = cr.critical ? `<p class="pr-callout pr-callout-rust"><b>${esc(cr.critical.name)}</b> is a critical stock item needing attention${cr.critical.location ? ` (${esc(String(cr.critical.location).replace(/_/g, " "))})` : ""}${cr.critical.stock != null ? `; ${esc(fmtQty(cr.critical.stock))} packs in stock` : ""}${cr.critical.demand != null ? `, demand ${esc(fmtQty(cr.critical.demand))} packs a month` : ""}.</p>` : "";
+  const act = cov ? `<ul class="pr-badges"><li style="--t:${T("rust")}"><b>${esc(fmtInt(cov.zero))}</b><span>SKUs with zero stock</span></li><li style="--t:${T("amber")}"><b>${esc(fmtInt(cov.below1))}</b><span>SKUs under one month of cover</span></li>${pk ? `<li style="--t:${T("rust")}"><b>${esc(fmtInt(pk.out))}</b><span>out of stock against demand</span></li>` : ""}</ul>` : "";
   const when = sd.asOf ? `Stock as at ${fmtDate(sd.asOf)}` : sd.read ? `Read on ${fmtDate(sd.read)}; the stock source records no as-at date` : "";
-  return area("fg", "Finished Goods", when, `${act}${crit}<div class="pr-lead"><div class="pr-hero-n"><span>Stock value</span><b>${esc(inrWords(sv.overall))}</b></div>${stat("SKUs with stock", esc(fmtInt(s.skus_with_stock)), `of ${esc(fmtInt(s.skus))} SKUs`, "teal")}${((fo) => (fo ? stat("Held traded stock", esc(fo.traded !== null ? inrWords(fo.traded) : "not available"), "included · no manufacturing cover", "blue") : ""))(M.fgOrigin(doc))}</div>${segs.length ? `<div class="pr-donutrow">${donut(segs, { centre: fmtInt(s.skus), sub: "SKUs" })}${key(segs)}</div>` : ""}`);
+  return area("fg", "Finished Goods", when, `${act}<div class="pr-lead"><div class="pr-hero-n"><span>Stock value</span><b>${esc(inrWords(sv.overall))}</b></div>${stat("SKUs with stock", esc(fmtInt(s.skus_with_stock)), `of ${esc(fmtInt(s.skus))} SKUs`, "teal")}${((fo) => (fo ? stat("Held traded stock", esc(fo.traded !== null ? inrWords(fo.traded) : "not available"), "included · no manufacturing cover", "blue") : ""))(M.fgOrigin(doc))}</div>${segs.length ? `<div class="pr-donutrow">${donut(segs, { centre: fmtInt(s.skus), sub: "SKUs" })}${key(segs)}</div>` : ""}`);
 }
 
 const matrixTable = (m) => `<div class="ps-tw pr-mtx-wrap"><table class="ps-tb pr-mtx" data-matrix="${esc(m.kind)}"><thead><tr>${m.cols.map((c) => `<th${numericCol(c) ? ' class="n"' : ""}>${esc(c)}</th>`).join("")}</tr></thead><tbody>${m.rows.map((r) => `<tr${r.provisional ? ' class="pr-mtx-prov"' : ""}>${r.cells.map((c, i) => `<td${numericCol(m.cols[i]) ? ' class="n"' : ""} data-l="${esc(m.cols[i])}">${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div><p class="pr-fine">${esc(m.basis)}${m.note ? " " + esc(m.note) : ""}</p>`;

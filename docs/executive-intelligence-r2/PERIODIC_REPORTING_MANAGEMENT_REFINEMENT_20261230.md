@@ -1,6 +1,6 @@
 # Periodic Reporting: management refinement (30 December 2026)
 
-Status: **draft for owner acceptance.** Nothing here is merged, published or applied to production. Every figure below comes from synthetic fixtures.
+Status: **draft for owner acceptance.** Not merged and not published. The first migration (`20261231090000`) was applied to production on 30 December 2026 with the owner's approval; the second (`20261231100000`) is not applied. Every figure below comes from synthetic fixtures.
 
 The daily, weekly and monthly reports keep one reading, `managementView`, for the screen, the infographic and the PDF. This work changes which indicators lead, how they are defined and how they look. It does not change any safeguard on access, export, sales evidence or material readiness.
 
@@ -10,14 +10,15 @@ The daily, weekly and monthly reports keep one reading, `managementView`, for th
 |---|---|---|
 | Sales | Period value, change on the previous period and on last year, period to date, purchasing customers. | Existing sales sections |
 | Leading product | Highest sales value in the period, with its share. | `sales_products` |
-| Leading district | Highest sales value by the customer's district, with its share. "(mapped sales)" is added when the unmapped sales are larger than the lead over the next district. If the server sends no districts, or they do not cover the same sales as the region list, the region is shown and named as a region. | `sales_territory.districts` (proposed), else `sales_territory` |
+| Leading district | Highest sales value by the customer's district, with its share. "(mapped sales)" is added when the unmapped sales are larger than the lead over the next district. If the server sends no districts, or they do not cover the same sales as the region list, the region is shown and named as a region. | `sales_territory.districts`, else `sales_territory` |
 | Unmapped sales | Sales without a district (or region), as one figure with its causes: incomplete debtor KYC, customer not linked to a debtor, debtor not yet classified, none recorded. Hidden under 0.05% of sales. Never ranked as a territory. | `sales_territory.unassigned_reasons` |
 | Active batches | Current batches by stage. A snapshot, kept apart from the period's activity. | `pipeline` |
 | Bottling/packing completed | Packs filled in the period, across the distinct SKUs on the FILLING lines. "Completed" is supported: the server writes these lines only from work-log entries marked Done, on their completion date, and removes them if the entry leaves Done. Final packing and labelling-only steps after bottling are not counted again. | `production_summary`, `filling_packing` |
 | Transferred to FG stores | Packs in the period, across the distinct SKUs on the transfer lines. The SKU count is shown only when those lines are complete and add up to the packs; the same rule applies to the packing count. The two activities are separate and need not match in a period. | `production_summary`, `filling_packing` |
 | Materials stock value | Total at known rates, split into Raw Materials (RM), Packing Materials (PM) and Indirect Materials & Utilities (IND). A share is shown only when the parts make up the total. | `materials` |
 | Priority RM and PM shortages | See below. | `material_shortages`, `material_quantities` |
-| Finished goods by godown | Value and share at each godown; out-of-stock SKUs; low-stock SKUs. Only SKUs with forecast demand at that godown count. Low is under one month of cover and excludes out of stock. Negative stock and missing evidence are counted apart. | `finished_goods.by_godown` (proposed), else the value only |
+| Finished goods by godown | Value and share at each godown, as one bar and one row each. No stock-out count is given for a godown. | `finished_goods.by_godown`, else the value only |
+| Priority SKU shortages | A SKU with the same MRP inside and outside Kerala is kept at one godown and moved when needed, so its stock and forecast demand are taken over all godowns together. A SKU with a separate Outside Kerala MRP is judged there on its own, and Head Office Inside Kerala with Kozhikode together. A SKU without both MRPs is judged over all godowns. Out of stock: no stock against forecast demand. Low: stock above zero and under one month of that demand. Order: largest shortfall against one month of demand, in packs. SKUs are counted once. Negative stock and missing evidence are counted apart. Batches in production are not counted. | `finished_goods.priority_skus` (proposed), else "not available" |
 | Finance position | Net payables, net receivables, receivables as a percentage of payables, and which is higher by how much, from the exact balances. No percentage when payables are not above zero or receivables are negative. It says nothing about cash. | `finance` |
 
 ### Priority RM and PM shortages
@@ -57,18 +58,29 @@ The Materials card gives the total value, one stacked bar and one row for each c
 
 Five cards with light fills: Sales, Production, Materials, Finished Goods, Finance Position. Red and amber mark adverse figures only. Stages use one teal scale that darkens as a batch advances, with mixed stages in violet, on all formats. Indent coverage, stock cover over six months, ageing and unmatched payments moved to the details and the PDF. The dark headline band and the earlier card styles were removed.
 
-Synthetic infographics are 2,416 px (daily), 2,464 px (weekly) and 2,458 px (monthly) high at 1,080 px wide. Main PDF pages: 3, 4 and 4, within the limits of 3, 4 and 5.
+Synthetic infographics are 2,612 px (daily), 2,658 px (weekly) and 2,654 px (monthly) high at 1,080 px wide. Main PDF pages: 3, 4 and 4, within the limits of 3, 4 and 5.
 
-The release token is `20261230-pr40`, so an installed app cannot serve older files.
+The release token is `20261230-pr41`, so an installed app cannot serve older files.
 
-## Server package (proposed, not applied)
+## Second server package (proposed, not applied)
+
+| File | SHA-256 (LF) |
+| --- | --- |
+| `supabase/migrations/20261231100000_periodic_fg_priority_skus.sql` | `563e7dd6a48736ace0f9317d4efe5dbe6ecefc053ab19cfdb5503511887b0ad3` |
+| `scripts/periodic-reporting/fg-priority-rollback.sql` | `8613a65069c151c067b20e252584a433ace2d76cc433d05804999f2f187533a7` |
+
+It adds one key, `priority_skus`, to the same read-only function. It adds no request, table, index, grant or timeout, and every existing key keeps its value. Both files check the function's fingerprint before and after. The acceptance compares the list with an independent count from the source tables, and covers second apply, rollback, re-apply, and rollback in the wrong order. On 650 synthetic SKUs the function took 92 and 90 ms before and 95 and 94 ms after.
+
+The earlier alert counts for one SKU at one godown (`zero_demand_stock`, `low_demand_cover`) are no longer shown as shortages on any output: a zero at one godown can be ordinary storage.
+
+## First server package (applied 30 December 2026)
 
 | File | SHA-256 |
 |---|---|
 | `supabase/migrations/20261231090000_periodic_management_indicators.sql` | `698554cc07a7177eb01f7c9298bee49a34010e2e74435eadeb142498009d2e8c` |
 | `scripts/periodic-reporting/management-indicators-rollback.sql` | `0f8d133dcc3779e7be458561d35f1740c4e1881312a95a117ecb82a5a17f0668` |
 
-It adds one key to each of two read-only functions and one private helper. It refuses to run on any definition other than the reviewed one. Existing keys, grants, timeouts and the admission lock are unchanged. The client works with or without it.
+It added one key to each of two read-only functions and one private helper. It refuses to run on any definition other than the reviewed one. Existing keys, grants, timeouts and the admission lock are unchanged. The client works with or without it.
 
 Acceptance: `scripts/periodic-reporting/management-indicators-run.sh` (apply, 17 checks, second apply refused, rollback to the exact earlier definitions, re-apply, cost). It runs on PostgreSQL 16 and 17 in the hosted workflow.
 
@@ -85,7 +97,7 @@ The district figures use 240 districts that all sold, more than the reader's pag
 
 ## Limits and separate follow-ups
 
-- Production cost of the additions is not measured. That needs the approved deployment.
+- Production cost of the second package is not measured. That needs the approved deployment.
 - With more than 200 selling districts in a period, the unmapped figure comes from the region list.
 - The monthly region read could use the faster reader the districts use (about 160 ms in place of 610 ms), but it would lose two evidence fields. Left unchanged.
 - **IND:** decide which items are stock-maintained, which are consumed on purchase and which are managed otherwise; then agree monitoring and replenishment rules. No minimum level, mapping or replenishment assumption was added here.

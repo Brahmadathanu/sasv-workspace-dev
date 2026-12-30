@@ -86,19 +86,30 @@ test("shortage quantity: every surface says it is the need beyond stock before i
   }
 });
 
-test("finished goods by godown: values add up to the total; low excludes out of stock; negative and unassessed are apart; an older server gives values and no invented count", () => {
+test("finished goods: the value, its split by godown, then named SKU shortages; no godown is given an out-of-stock count on any output", () => {
   for (const kind of KINDS) {
-    const doc = get(kind), g = managementView(doc).fg.godowns;
-    near(g.rows.reduce((a, r) => a + r.amount, 0), M.dataOf(doc, "finished_goods").scope.stock_value.overall, 0.5); near(g.rows.reduce((a, r) => a + r.share, 0), 1, 1e-9);
-    for (const r of g.rows) assert.ok(r.out + r.low + r.negative <= r.applicable, "the classes do not overlap");
-    for (const [k, t] of Object.entries(surfaces(doc))) { assert.match(t, /Out-of-stock SKUs Low-stock SKUs/, k); assert.match(t, /Synthetic Godown North[^A-Z]*21[^A-Z]*44/, k); }
-    assert.match(g.basis, /excludes SKUs that are out of stock/); assert.match(surfaces(doc).pdf, /counts are not added across godowns/);
-    const old = get(kind, { godowns: false }), og = managementView(old).fg.godowns; assert.equal(og.counted, false); assert.equal(og.rows[0].out, null);
-    for (const [k, t] of Object.entries(surfaces(old))) { assert.match(t, /Head Office . Inside Kerala/, k); assert.match(t, /Out-of-stock and low-stock SKU counts by godown are not available/, k); }
+    const doc = get(kind), { godowns: g, priority: p } = managementView(doc).fg, src = M.dataOf(doc, "finished_goods"), all = surfaces(doc), detail = text(detailHtml(doc, "fg"));
+    near(g.rows.reduce((a, r) => a + r.amount, 0), src.scope.stock_value.overall, 0.5); near(g.rows.reduce((a, r) => a + r.share, 0), 1, 1e-9);
+    assert.deepEqual([p.out, p.low, p.rows.length], [18, 27, 9]); assert.deepEqual(p.rows.map((r) => r.name), src.priority_skus.rows.map((r) => `${r.item}, ${r.pack_size} ${r.uom === "Nos" ? "nos" : r.uom}`), "the server's order is kept");
+    for (const [k, t] of Object.entries({ ...all, detail })) {
+      assert.match(t, /Synthetic Godown North[^]*Synthetic Depot East[^]*Synthetic Rasayanam A, 100 g[^]*Synthetic Thailam B, 200 mL[^]*Synthetic Choornam C, 50 g/, k);
+      assert.match(t, /18 (SKUs )?out of stock, 27 low/, k); assert.match(t, /Outside Kerala/, k); assert.doesNotMatch(t, /Out-of-stock SKUs|Low-stock SKUs|Critical SKU|critical stock item|SKU.and.godown|KKD MAIN/i, k);
+      for (const r of src.by_godown.rows) assert.doesNotMatch(t, new RegExp(`${r.name}[^A-Z]*\\b${r.out_of_stock_skus}\\b[^A-Z]*\\b${r.low_skus}\\b`), `${k}: no count beside a godown`);
+    }
+    for (const t of [all.pdf, detail]) { assert.match(t, /same MRP inside and outside Kerala is kept at one godown and moved when needed/); assert.match(t, /batches in production are not counted/); }
+    const old = get(kind, { priority: false, godowns: false }); assert.equal(managementView(old).fg.priority, null);
+    for (const [k, t] of Object.entries(surfaces(old))) { assert.match(t, /Head Office . Inside Kerala/, k); assert.match(t, /Named SKU shortages are not available in this report/, k); }
   }
   const off = managementView(get("daily", { change: (S) => { S.finished_goods.data.by_godown.rows[0].stock_value += 5000; } })).fg.godowns;
   assert.match(off.gap, /differ from the total/); assert.equal(off.rows[0].share, null, "no share of a total the parts do not make up");
   const zero = managementView(get("daily", { change: (S) => { S.finished_goods.data.by_godown.rows[2].stock_value = null; } })).fg.godowns; assert.equal(zero.rows[2].value, "not available"); assert.match(zero.gap, /no value/);
+});
+test("named SKU shortages that do not hold together are withheld whole; an empty list is said plainly", () => {
+  const pr = (change) => managementView(get("daily", { change: (S) => change(S.finished_goods.data.priority_skus) })).fg.priority;
+  for (const [why, c] of [["another contract", (p) => { p.contract = "X"; }], ["a missing count", (p) => { p.low_skus = null; }], ["more SKUs than positions", (p) => { p.positions = 3; }], ["positions without rows", (p) => { p.rows = []; }], ["an unknown market", (p) => { p.rows[0].market = "NORTH"; }],
+    ["out of stock with stock", (p) => { p.rows[1].stock = 5; }], ["a shortage without demand", (p) => { p.rows[2].monthly_demand = 0; }], ["no name", (p) => { p.rows[0].item = ""; }]]) assert.equal(pr(c), null, why);
+  const none = get("daily", { change: (S) => { Object.assign(S.finished_goods.data.priority_skus, { out_of_stock_skus: 0, no_stock_anywhere_skus: 0, low_skus: 0, negative_skus: 0, not_assessed_skus: 4, positions: 0, rows: [] }); } });
+  assert.match(surfaces(none).screen, /No SKU short/); assert.match(surfaces(none).screen, /4 SKUs lack stock or forecast records and are not assessed/);
 });
 
 test("sales territory: the district leads when it covers the same sales; otherwise the region stands and is named as a region; unmapped sales are one figure with causes that add up", () => {
@@ -179,7 +190,7 @@ test("layout: long names and large figures stay inside the cards at every width,
         const split = [...host.querySelectorAll(".mi-tbl td.n, .mi-bars b")].filter((x) => getComputedStyle(x).display !== "none" && /^₹/.test(x.textContent) && x.getClientRects().length && (() => { const g = document.createRange(); g.selectNodeContents(x); return new Set([...g.getClientRects()].map((q) => Math.round(q.top / 6))).size > 1; })()).map((x) => x.textContent), narrow = [...host.querySelectorAll(".mi-pr")].filter((x) => x.getBoundingClientRect().width < x.closest(".mi-card").getBoundingClientRect().width - 48).length;
         const out = { over, split, narrow, cards: host.querySelectorAll(".mi-card").length, h: host.firstElementChild.getBoundingClientRect().height }; host.remove(); return out; }, [mode, w, html]);
       assert.deepEqual(r.over, [], name); assert.deepEqual(r.split, [], name); assert.equal(r.narrow, 0, name); assert.equal(r.cards, 5, name);
-      if (KINDS.includes(name)) assert.ok(r.h >= 1050 && r.h <= 1250, `${name}: ${r.h} css px`);
+      if (KINDS.includes(name)) assert.ok(r.h >= 1050 && r.h <= 1360, `${name}: ${r.h} css px`);
     }
   } finally { await app.close(); await browser.close(); server.close(); }
 });

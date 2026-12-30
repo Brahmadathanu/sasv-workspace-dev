@@ -2,13 +2,13 @@
 // A concise, designed management report built entirely as vector graphics and text: headline tiles, charts, short narratives and selected schedules.
 // It is not an extract: exhaustive evidence stays in the on-screen report. The only arithmetic here is adding or counting rows already in the document,
 // used for an internal reconciliation that is reported as a short note (and any difference), never as pages of assertions.
-import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261230-pr40";
-import * as M from "./periodic-reporting-model.js?v=20261230-pr40";
-import * as E from "./periodic-reporting-evidence.js?v=20261230-pr40";
-import { managementView, money, COVERAGE_LABEL, SHORTAGE_BASIS, QUANTITY_BASIS, INDIRECT_BASIS, PACKED_LABEL, ACTIVITY_BASIS } from "./periodic-reporting-management.js?v=20261230-pr40";
-import { footerText } from "./periodic-reporting-footer.js?v=20261230-pr40";
-import { KINDS, fmtDate, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261230-pr40";
-import { briefingDate, ORG_NAME, inrWords, criticalLine } from "./periodic-reporting-brief.js?v=20261230-pr40";
+import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261230-pr41";
+import * as M from "./periodic-reporting-model.js?v=20261230-pr41";
+import * as E from "./periodic-reporting-evidence.js?v=20261230-pr41";
+import { managementView, money, COVERAGE_LABEL, SHORTAGE_BASIS, QUANTITY_BASIS, INDIRECT_BASIS, PACKED_LABEL, ACTIVITY_BASIS, FG_SHORTAGE_BASIS, FG_NO_PRIORITY } from "./periodic-reporting-management.js?v=20261230-pr41";
+import { footerText } from "./periodic-reporting-footer.js?v=20261230-pr41";
+import { KINDS, fmtDate, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261230-pr41";
+import { briefingDate, ORG_NAME, inrWords } from "./periodic-reporting-brief.js?v=20261230-pr41";
 
 const PW = 595.28, PH = 841.89, ML = 36, W = PW - 2 * ML, TOP = 62, BOT = PH - 48;
 const INK = "#1b2428", MUTE = "#5d6b70", RULE = "#b9c4c7", HAIR = "#dde4e6", HEAD = "#eceff0", ZEBRA = "#f6f8f8", ACC = "#0f5f54";
@@ -117,6 +117,7 @@ Flow.prototype.tiles = function (items, { perRow = 3, h = 46 } = {}) {
 export const AREA = Object.freeze({ sales: ["#e9f2fb", "#1d4f7c", "#2f6da3"], production: ["#e6f4ef", "#0f5f54", "#2a897d"], materials: ["#fdf3e0", "#7a4a0a", "#b98a45"], fg: ["#f0ecf9", "#553f8c", "#7a62b3"], finance: ["#e9edf1", "#37474f", "#5d727d"] });
 /** The materials classes: one amber scale, dark to light, so the parts also read in black and white. The same values are in the stylesheet. */
 export const VALUE_TONE = Object.freeze({ RM: "#85540f", PM: "#c08d42", IND: "#e2c48f", UNCLASSIFIED: "#a7b6ba" });
+export const FG_TONE = Object.freeze({ HO_IK: "#553f8c", HO_OK: "#8c76c2", KKD: "#c6b9e4" });
 Flow.prototype.strip = function (items) {
   const gap = 5, w = (W - gap * (items.length - 1)) / items.length, subs = items.map((t) => wrap(t.sub, w - 14, 6.9).slice(0, 3)), h = 38 + 8.6 * Math.max(1, ...subs.map((l) => l.length));
   this.need(h + 6);
@@ -477,20 +478,25 @@ function finishedSection(f, doc, v) {
   const g = v.fg;
   if (!g.available) { f.p(g.note); return; }
   f.p(`Stock value ${g.value}${g.asOf ? ` as at ${g.asOf}` : ""}.`, { size: 9, color: INK });
-  const gd = g.godowns, cnt = (x) => (x === null ? "—" : fmtInt(x));
+  const gd = g.godowns, p = g.priority, shown = compact ? 5 : 8;
   if (gd) {
-    f.table({ keep: 99, cols: [{ h: "Godown" }, { h: "Stock value", n: 1 }, { h: "Share", n: 1 }, ...(gd.counted ? [{ h: "SKUs with demand", n: 1 }, { h: "Out-of-stock SKUs", n: 1 }, { h: "Low-stock SKUs", n: 1 }] : [])], rows: gd.rows.map((r) => [r.name, r.value, r.share === null ? "—" : fmtPct(r.share * 100), ...(gd.counted ? [cnt(r.applicable), cnt(r.out), cnt(r.low)] : [])]), widths: gd.counted ? [160, 85, 50, 75, 75, 65] : [260, 130, 90], size: 8 });
-    f.note([gd.basis, gd.extra, gd.gap, gd.counted ? "One SKU can be low in more than one godown, so the counts are not added across godowns." : ""].filter(Boolean).join(" "));
+    const tone = gd.rows.map((r) => FG_TONE[r.code] || "#a7b6ba"), bar = gd.rows.every((r) => r.share !== null);
+    if (bar) f.valueBar(gd.rows.map((r, i) => ({ n: r.share, color: tone[i] })));
+    f.table({ keep: 99, cols: [{ h: "Godown" }, { h: "Stock value", n: 1 }, { h: "Share", n: 1 }], swatch: bar ? tone : null, rows: gd.rows.map((r) => [r.name, r.value, r.share === null ? "—" : fmtPct(r.share * 100)]), widths: [260, 130, 90], size: 8 });
+    if (gd.gap) f.note(gd.gap);
+  }
+  if (!p) f.note(FG_NO_PRIORITY);
+  else {
+    f.h2(`Priority SKU Shortages: ${fmtInt(p.out)} SKUs out of stock, ${fmtInt(p.low)} low`, { keep: 90 });
+    if (p.rows.length) f.table({ cols: [{ h: "SKU" }, { h: "Market" }, { h: "In stock", n: 1 }, { h: "Monthly demand", n: 1 }, { h: "Short of one month", n: 1 }], rows: p.rows.slice(0, shown).map((r) => [r.name, r.market || "All", r.stockText, r.demandText, r.gapText]), widths: [200, 80, 60, 80, 85], size: 7.8, maxLines: 2 });
+    f.note([p.rows.length ? `In packs, largest shortfall first.${p.positions > shown ? ` The first ${Math.min(shown, p.rows.length)} of ${fmtInt(p.positions)} are shown; one SKU can be short in both markets.` : ""}` : "", p.apart, FG_SHORTAGE_BASIS].filter(Boolean).join(" "));
   }
   const cov = M.fgCoverage(doc);
-  if (cov && compact) f.p(`All godowns together: ${fmtInt(g.zero)} SKUs out of stock, ${fmtInt(g.below1)} SKUs under one month of cover.${g.negative ? ` Negative stock: ${fmtInt(g.negative)} SKUs.` : ""}`, { size: 8.4, color: INK });
-  else if (cov) { f.h2("Stock cover, all godowns together", { keep: 110 }); f.bars(cov.rows.filter((r) => r.skus !== null).map((r) => ({ label: r.label, value: r.skus, text: `${fmtInt(r.skus)} SKUs`, color: r.tone === "grey" ? "#a7b6ba" : AREA.fg[2] })), { labelW: 170 }); }
+  if (cov && compact) { if (!p) f.p(`All godowns together: ${fmtInt(g.zero)} SKUs with no stock, ${fmtInt(g.below1)} SKUs under one month of cover.${g.negative ? ` Negative stock: ${fmtInt(g.negative)} SKUs.` : ""}`, { size: 8.4, color: INK }); }
+  else if (cov) { f.h2("Stock cover, all godowns together, with or without demand", { keep: 110 }); f.bars(cov.rows.filter((r) => r.skus !== null).map((r) => ({ label: r.label, value: r.skus, text: `${fmtInt(r.skus)} SKUs`, color: r.tone === "grey" ? "#a7b6ba" : AREA.fg[2] })), { labelW: 170 }); }
   if (g.high) f.p(`Stock cover over 6 months: ${fmtInt(g.high.skus)} SKUs${g.high.value ? `, ${g.high.value}` : ""}. It is not a finding that the stock is obsolete or unusable. These readings count distinct SKUs, not SKU–godown combinations.`, { size: 8.4, color: INK });
   const fo = M.fgOrigin(doc);
   if (fo && fo.traded !== null) f.p(`Held traded stock ${inrWords(fo.traded)}, included in the stock value. No manufacturing cover applies.`, { size: 8.4, color: INK });
-  const cr = M.fgCritical(doc);
-  const shown = compact ? 3 : 5;
-  if (cr.entities.length) { f.h2(`Critical SKU–godown positions — selected ${Math.min(shown, cr.entities.length)} from the governed alerts${cr.ranked ? ", in priority order" : ""}`, { keep: 80 }); f.table({ cols: [{ h: "SKU" }, { h: "Position" }], rows: cr.entities.slice(0, shown).map((e) => [e.name, criticalLine(e)]), widths: [210, 290], size: 7.8, maxLines: 2 }); }
 }
 
 function financeSection(f, doc, fin) {

@@ -1,12 +1,12 @@
 // Periodic Management Reporting — the "More detail" overlay of each on-screen card.
 // Compact ERP tables and plain figures only (no charts, no tiles). Every number is a server figure; nothing is derived beyond shares the server returned.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, periodLabel } from "./periodic-reporting-contract.js?v=20261230-pr40";
-import { esc } from "./periodic-reporting-charts.js?v=20261230-pr40";
-import * as M from "./periodic-reporting-model.js?v=20261230-pr40";
-import * as E from "./periodic-reporting-evidence.js?v=20261230-pr40";
-import { matrixModel, numericCol } from "./periodic-reporting-matrix.js?v=20261230-pr40";
-import { materialsView, managementView, SHORTAGE_BASIS, QUANTITY_BASIS, INDIRECT_BASIS, COVERAGE_LABEL, PACKED_LABEL, ACTIVITY_BASIS } from "./periodic-reporting-management.js?v=20261230-pr40";
-import { inrWords, longDate, pipelineTable, coverStatus, materialsMatrix, priorityMaterialLine } from "./periodic-reporting-brief.js?v=20261230-pr40";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, periodLabel } from "./periodic-reporting-contract.js?v=20261230-pr41";
+import { esc } from "./periodic-reporting-charts.js?v=20261230-pr41";
+import * as M from "./periodic-reporting-model.js?v=20261230-pr41";
+import * as E from "./periodic-reporting-evidence.js?v=20261230-pr41";
+import { matrixModel, numericCol } from "./periodic-reporting-matrix.js?v=20261230-pr41";
+import { materialsView, managementView, SHORTAGE_BASIS, QUANTITY_BASIS, INDIRECT_BASIS, COVERAGE_LABEL, PACKED_LABEL, ACTIVITY_BASIS, FG_SHORTAGE_BASIS, FG_NO_PRIORITY } from "./periodic-reporting-management.js?v=20261230-pr41";
+import { inrWords, longDate, pipelineTable, materialsMatrix, priorityMaterialLine } from "./periodic-reporting-brief.js?v=20261230-pr41";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation, STATUS_TEXT } from "./ei-alerts-model.js?ei-r8=24";
 
@@ -95,20 +95,16 @@ function production(doc) {
 function fg(doc) {
   const f = M.dataOf(doc, "finished_goods") ? M.inventoryVm(doc, "finished_goods") : null;
   if (!f) return { title: "Finished Goods", sub: "", body: "" };
-  const s = f.scope || {}, cov = M.fgCoverage(doc), cr = M.fgCritical(doc), sd = M.sourceDates(doc).fg;
+  const s = f.scope || {}, cov = M.fgCoverage(doc), sd = M.sourceDates(doc).fg;
   const dateRow = sd.asOf ? [["Stock as at", esc(fmtDate(sd.asOf))]] : sd.read ? [["Read on", `${esc(fmtDate(sd.read))} (the stock source records no as-at date)`]] : [];
   const rows = [["SKUs with stock", `${esc(fmtInt(s.skus_with_stock))} of ${esc(fmtInt(s.skus))}`], ["Stock value", esc(money(s.stock_value?.overall))], ...((fo) => (fo ? [["Held traded stock (included)", `${esc(fo.traded !== null ? money(fo.traded) : "not available")}${fo.skus !== null ? ` · ${esc(fmtInt(fo.skus))} SKUs` : ""}${fo.manufactured !== null ? ` · manufactured ${esc(money(fo.manufactured))}` : ""}`]] : []))(M.fgOrigin(doc)), ...dateRow];
   const act = [];
   if (cov) act.push(["SKUs with zero stock", esc(fmtInt(cov.zero))], ["SKUs under one month of cover (stock above zero)", esc(fmtInt(cov.below1))], ["SKUs with negative stock", esc(fmtInt(cov.negative))]);
-  if (cr.zeroDemand?.findings != null) act.push(["Zero-stock positions with recorded demand", `${esc(fmtInt(cr.zeroDemand.findings))}${cr.zeroDemand.denominator != null ? ` of ${esc(fmtInt(cr.zeroDemand.denominator))} assessed SKU-and-godown positions` : ""}`]);
-  if (cr.lowCover?.findings != null) act.push(["Under-one-month positions with recorded demand", esc(fmtInt(cr.lowCover.findings))]);
-  const c = cr.critical;
-  if (c) act.push(["Critical stock item", `${esc(c.name)}${c.location ? `, ${esc(String(c.location).replace(/_/g, " "))}` : ""}${c.stock != null ? `; ${esc(fmtPkg(c.stock))} packs in stock` : ""}${c.demand != null ? `; demand ${esc(fmtPkg(c.demand))} packs a month` : ""}; ${esc(coverStatus(c).toLowerCase().replace(/^out of stock$/, "out of stock"))}`]);
-  const gd = managementView(doc).fg.godowns, cnt = (v) => esc(v === null ? "—" : fmtInt(v));
-  const godowns = gd ? table(["Godown", { h: "Stock value", n: 1 }, ...(gd.counted ? [{ h: "SKUs with demand", n: 1 }, { h: "Out of stock", n: 1 }, { h: "Low", n: 1 }, { h: "Negative", n: 1 }, { h: "Not assessed", n: 1 }] : [])], gd.rows.map((r) => [esc(r.name), esc(r.value), ...(gd.counted ? [cnt(r.applicable), cnt(r.out), cnt(r.low), cnt(r.negative), cnt(r.missing)] : [])]), "By godown") + note([gd.basis, gd.gap, gd.counted ? "One SKU can be low in more than one godown, so the counts are not added across godowns." : ""].filter(Boolean).join(" ")) : "";
+  const { godowns: gd, priority: pk } = managementView(doc).fg;
+  const godowns = (gd ? table(["Godown", { h: "Stock value", n: 1 }, { h: "Share", n: 1 }], gd.rows.map((r) => [esc(r.name), esc(r.value), esc(r.share === null ? "—" : fmtPct(r.share * 100))]), "Stock value by godown") + (gd.gap ? note(gd.gap) : "") : "")
+    + (pk ? (pk.rows.length ? table(["SKU", "Market", "State", { h: "In stock", n: 1 }, { h: "Monthly demand", n: 1 }, { h: "Short of one month", n: 1 }], pk.rows.map((r) => [esc(r.name), esc(r.market || "All"), r.out ? "Out of stock" : "Low", esc(r.stockText), esc(r.demandText), esc(r.gapText)]), `Priority SKU shortages, in packs${pk.positions > pk.rows.length ? ` (first ${fmtInt(pk.rows.length)} of ${fmtInt(pk.positions)})` : ""}`) : note("No SKU is short.")) + note(`${fmtInt(pk.out)} SKUs out of stock, ${fmtInt(pk.low)} low. ${pk.apart}`.trim()) + note(FG_SHORTAGE_BASIS) : note(FG_NO_PRIORITY));
   const statusTbl = cov ? table(["Stock cover (every SKU in exactly one status)", { h: "SKUs", n: 1 }, { h: "Stock value", n: 1 }], cov.rows.map((r) => [esc(r.label), esc(fmtInt(r.skus)), esc(r.value === null ? (r.skus === 0 ? "—" : "n/a") : money(r.value))]).concat([[`<b>All SKUs</b>`, `<b>${esc(fmtInt(cov.sum))}</b>`, `<b>${esc(cov.valueSum === null ? "n/a" : money(cov.valueSum))}</b>`]]), "Items by stock cover") : "";
-  const gap = c ? "" : note(cr.assessed ? "Named SKU evidence is not part of this report yet: the governed finished-goods alerts return counts but no listed items. A named most-critical SKU needs a server addition (see the on-demand reporting documentation)." : "Named SKU evidence comes from the governed finished-goods alerts, which are not part of this report for your access.");
-  return { title: "Finished Goods", sub: sd.asOf ? `Stock as at ${fmtDate(sd.asOf)}` : "Latest stock position", body: `<div class="ps-two">${act.length ? kv(act, "Priority items") : ""}${kv(rows, "Position")}</div>${godowns}${statusTbl}${gap}`, fine: "A stock-out with recorded demand is more actionable than a zero-stock SKU without demand evidence. Positions are SKU-and-godown pairs; SKUs are counted once in exactly one cover status." };
+  return { title: "Finished Goods", sub: sd.asOf ? `Stock as at ${fmtDate(sd.asOf)}` : "Latest stock position", body: `<div class="ps-two">${act.length ? kv(act, "All godowns together") : ""}${kv(rows, "Position")}</div>${godowns}${statusTbl}`, fine: "Items by stock cover take every SKU over all godowns together, with or without demand, so their zero-stock count differs from the shortages above." };
 }
 
 function materials(doc) {

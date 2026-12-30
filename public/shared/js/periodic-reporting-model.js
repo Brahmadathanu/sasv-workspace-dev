@@ -1,7 +1,7 @@
 // Periodic Management Reporting — presentation model (pure, DOM-free).
 // Arranges server section payloads for display. It never derives a business figure: no growth, no totals across incompatible units,
 // no completion, no plan attainment. Counts are counts of rows the server returned; quantities stay in their own unit.
-import { hasPayload, num, statusInfo, fmtInrFull, fmtInt, fmtDate, fmtDateShort, fmtInstant, MATERIAL_CLASS } from "./periodic-reporting-contract.js?v=20261230-pr40";
+import { hasPayload, num, statusInfo, fmtInrFull, fmtInt, fmtPkg, fmtDate, fmtDateShort, fmtInstant, MATERIAL_CLASS } from "./periodic-reporting-contract.js?v=20261230-pr41";
 import { summaryModel, groupBatches, pipelineRow, skuRowModel, exceptionModel, pipelineStateLabel, evidenceLabel, measureLabel, humanise, productLabel } from "./ei-production-model.js?ei-r8=24";
 
 export const sec = (doc, key) => (doc?.sections && doc.sections[key]) || null;
@@ -579,12 +579,23 @@ const FG_GODOWNS = [["HO_IK", "ik", "Head Office – Inside Kerala"], ["HO_OK", 
 export function fgGodowns(doc) {
   const d = dataOf(doc, "finished_goods"), g = obj(d?.by_godown), sv = obj(d?.scope?.stock_value);
   if (!sv) return null;
-  const known = g?.contract === "FG_BY_GODOWN_V1" && Array.isArray(g.rows) && g.rows.length > 0, n = (r, k) => (known ? num(r[k]) : null);
-  const rows = known ? g.rows.filter(obj).map((r) => ({ code: String(r.code || ""), name: String(r.name || r.code || "Name not recorded"), value: num(r.stock_value), applicable: n(r, "applicable_skus"), out: n(r, "out_of_stock_skus"), low: n(r, "low_skus"), negative: n(r, "negative_skus"), missing: n(r, "not_assessed_skus") }))
-    : FG_GODOWNS.filter(([, k]) => k in sv).map(([code, k, name]) => ({ code, name, value: num(sv[k]), applicable: null, out: null, low: null, negative: null, missing: null }));
+  const known = g?.contract === "FG_BY_GODOWN_V1" && Array.isArray(g.rows) && g.rows.length > 0;
+  const rows = known ? g.rows.filter(obj).map((r) => ({ code: String(r.code || ""), name: String(r.name || r.code || "Name not recorded"), value: num(r.stock_value) }))
+    : FG_GODOWNS.filter(([, k]) => k in sv).map(([code, k, name]) => ({ code, name, value: num(sv[k]) }));
   if (!rows.length) return null;
   const total = num(sv.overall), all = total !== null && rows.every((r) => r.value !== null), sum = all ? rows.reduce((a, r) => a + r.value, 0) : null;
-  return { rows, total, sum, counted: known && rows.every((r) => r.out !== null && r.low !== null), reconciled: sum !== null && Math.abs(sum - total) < 0.5, lowMonths: known ? num(g.low_cover_months) ?? 1 : 1 };
+  return { rows, total, sum, reconciled: sum !== null && Math.abs(sum - total) < 0.5 };
+}
+const FG_STATE = new Set(["OUT_OF_STOCK", "LOW"]), FG_MARKET = { ALL: "", KERALA: "Kerala", OUTSIDE_KERALA: "Outside Kerala" };
+/** The server's named SKU shortages (FG_PRIORITY_SKUS_V1), in its own order. A count or a row that does not hold together withholds the whole block; nothing is recounted here. */
+export function fgPriority(doc) {
+  const p = obj(dataOf(doc, "finished_goods")?.priority_skus);
+  if (p?.contract !== "FG_PRIORITY_SKUS_V1" || !Array.isArray(p.rows)) return null;
+  const n = Object.fromEntries([["out", "out_of_stock_skus"], ["nowhere", "no_stock_anywhere_skus"], ["low", "low_skus"], ["negative", "negative_skus"], ["missing", "not_assessed_skus"], ["positions", "positions"]].map(([k, c]) => [k, num(p[c])]));
+  const rows = p.rows.map((r) => ({ name: r?.item ? `${r.item}${num(r.pack_size) !== null ? `, ${fmtPkg(r.pack_size)} ${r.uom === "Nos" ? "nos" : r.uom || ""}`.trimEnd() : ""}` : "", market: FG_MARKET[r?.market], out: r?.state === "OUT_OF_STOCK", state: r?.state, stock: num(r?.stock), demand: num(r?.monthly_demand) }));
+  if (Object.values(n).some((v) => v === null || v < 0) || n.nowhere > n.out || n.out + n.low > n.positions || rows.length > n.positions || (n.positions > 0 && !rows.length)
+    || rows.some((r) => !r.name || r.market === undefined || !FG_STATE.has(r.state) || r.stock === null || !(r.demand > r.stock) || r.out !== (r.stock === 0))) return null;
+  return { ...n, rows };
 }
 /** Sales by the customer's district (SALES_DISTRICTS_V1), only when it covers the same sales as the territory ranking beside it; otherwise null and the region ranking stands. */
 export function salesDistricts(doc) {
@@ -605,29 +616,6 @@ export function fgOrigin(doc) {
   if (skus === 0 && (traded === null || traded === 0)) return null; // nothing traded is held: nothing to add
   return { traded, manufactured, skus };
 }
-// Named SKU evidence comes only from the governed FG alert rows already in the document (zero_demand_stock: positive forecast and explicitly recorded zero
-// stock; low_demand_cover: positive stock under one month of forecast), via their server-listed affected entities, which are SKU-and-godown positions.
-// The deployed alert catalogue returns counts and no entities for these rules, so `critical` stays null until the server lists them (see the server
-// dependency in PERIODIC_REPORTING_ON_DEMAND.md). When entities are listed, a stock-out with demonstrated demand outranks everything else, and the item is
-// called "most critical" only when the server itself ranked it (a numeric rank); otherwise it is one listed example, chosen deterministically.
-const pick1 = (o, keys) => { for (const k of keys) if (o[k] !== undefined && o[k] !== null && o[k] !== "") return o[k]; return null; };
-const fgAlertRow = (doc, rule) => { const d = dataOf(doc, "alerts"); return arr(d?.rows).find((r) => new RegExp(`(^|[._])${rule}$`).test(String(r.key || ""))) || null; };
-function fgEntity(e, rule) {
-  const o = obj(e) ? e : {};
-  const name = pick1(o, ["sku_name", "name", "label", "item", "product_name", "entity_name"]);
-  return { name: name === null ? null : String(name), rule, stock: num(pick1(o, ["stock_packs", "stock", "stock_qty", "available"])), demand: num(pick1(o, ["monthly_packs", "monthly_forecast", "forecast", "demand"])), cover: num(pick1(o, ["months_of_cover", "cover_months", "mos"])), location: pick1(o, ["godown_name", "godown", "godown_code", "location"]), rank: num(pick1(o, ["rank", "criticality_rank"])), id: pick1(o, ["sku_id", "entity_id", "id"]) };
-}
-export function fgCritical(doc) {
-  const zr = fgAlertRow(doc, "zero_demand_stock"), lr = fgAlertRow(doc, "low_demand_cover");
-  const head = (r) => (r ? { findings: num(r.findings), denominator: num(r.denominator), evidenceDate: r.evidence_date || null, state: r.state || null } : null);
-  const ents = [...arr(zr?.affected_entities).map((e) => fgEntity(e, "zero_demand_stock")), ...arr(lr?.affected_entities).map((e) => fgEntity(e, "low_demand_cover"))].filter((e) => e.name);
-  const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-  const order = (a, b) => (a.rule === b.rule ? 0 : a.rule === "zero_demand_stock" ? -1 : 1) || ((a.rank ?? Infinity) - (b.rank ?? Infinity) || 0) || ((b.demand ?? -Infinity) - (a.demand ?? -Infinity) || 0) || cmp(a.name, b.name) || cmp(String(a.id ?? ""), String(b.id ?? ""));
-  ents.sort(order);
-  const top = ents[0] || null;
-  return { zeroDemand: head(zr), lowCover: head(lr), entities: ents, critical: top, ranked: !!(top && top.rank !== null && ents.filter((e) => e.rule === top.rule).every((e) => e.rank !== null) && fgCoverage(doc)?.complete && head(top.rule === "zero_demand_stock" ? zr : lr)?.findings !== null), assessed: !!(zr || lr) };
-}
-
 // Stock cover above six months, from the seven governed coverage statuses: distinct SKUs and the stock value they hold, with their share of all SKUs and of
 // the overall stock value. It is a cover measure only: high cover is never evidence of obsolete or unusable stock. Null when the document does not carry it.
 export function fgHighCover(doc) {
@@ -712,13 +700,12 @@ export function managementMarkers(doc) {
   // Production and Materials markers come from the independent stage-aware evidence (periodic-reporting-evidence.js evidenceMarkers); this model states no blocked or shortage reading.
   out.production = { tone: "unknown", text: "Material evidence not assessed", short: "Not assessed" };
   out.materials = out.production;
-  // Finished goods: stock-outs with demonstrated demand are the most urgent; zero or low cover without demand evidence is a watch item.
-  const cov = fgCoverage(doc), crit = fgCritical(doc);
-  const zd = crit.zeroDemand?.findings;
+  // Finished goods: a stock-out with forecast demand, judged over the godowns that supply the SKU, is the most urgent; zero or low cover alone is a watch item.
+  const cov = fgCoverage(doc), so = fgPriority(doc)?.out ?? 0;
   // Absence is asserted only from complete evidence: partial evidence can name what it observed but never proves that nothing else is wrong.
   const obs = cov ? [cov.zero > 0 ? `${cov.zero} with no stock` : null, cov.below1 > 0 ? `${cov.below1} under 1 month` : null].filter(Boolean).join(", ") : "";
   out.fg = !cov ? { tone: "unknown", text: "Stock cover not assessed", short: "Not assessed" }
-    : zd > 0 ? { tone: "urgent", text: `${zd} stock-out${zd === 1 ? "" : "s"} with demand`, short: "Stock-outs with demand" }
+    : so > 0 ? { tone: "urgent", text: `${so} stock-out${so === 1 ? "" : "s"} with demand`, short: "Stock-outs with demand" }
     : cov.zero > 0 || cov.below1 > 0 || cov.negative > 0 ? { tone: "watch", text: obs || "Negative stock recorded", short: "Low or zero stock" }
     : !cov.complete || cov.unavailable > 0 ? { tone: "unknown", text: cov.complete ? `Cover not available for ${cov.unavailable} SKU${cov.unavailable === 1 ? "" : "s"}` : "Stock cover not fully assessed", short: "Not fully assessed" }
     : { tone: "ok", text: "No stock-outs or low cover", short: "No stock-outs or low cover" };

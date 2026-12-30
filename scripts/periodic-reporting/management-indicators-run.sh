@@ -32,6 +32,17 @@ q -f "$RB"; test "$(defs)" = "$PRE"
 if q -f "$RB" 2>/dev/null; then echo "FAIL: a second rollback was not refused" >&2; exit 1; fi
 q -f "$MIG"; test "$(defs)" = "$POST"
 echo MANAGEMENT_INDICATORS_ROLLBACK_AND_REAPPLY_PASS
+# priority SKUs: a second migration on top of the first; both files run unmodified, because the Finished Goods function is the production one
+PMIG="$ROOT/supabase/migrations/20261231100000_periodic_fg_priority_skus.sql"; PRB="$HERE/fg-priority-rollback.sql"
+q -f "$HERE/fg-priority-fixture.sql"
+q -c "CREATE TABLE public.fgp_before AS SELECT public.t_as('00000000-0000-0000-0000-0000000000a5','authenticated','SELECT public.get_mis_finished_goods_scope_analytics() a')->0->'a' a"
+if q -f "$PRB" 2>/dev/null; then echo "FAIL: a rollback before the change was not refused" >&2; exit 1; fi
+q -f "$PMIG"; PPOST="$(defs)"; test "$PPOST" != "$POST"
+q -f "$HERE/fg-priority-acceptance.sql" 2>&1 | grep -E 'ok - |FAIL|ERROR|PASS' | sed 's/^psql:.*NOTICE:  //'
+if q -f "$PMIG" 2>/dev/null; then echo "FAIL: a second apply was not refused" >&2; exit 1; fi
+if q -f "$RB" 2>/dev/null; then echo "FAIL: the first rollback ran beneath the second change" >&2; exit 1; fi
+test "$(defs)" = "$PPOST"; q -f "$PRB"; test "$(defs)" = "$POST"; q -f "$PMIG"; test "$(defs)" = "$PPOST"; q -f "$PRB"
+echo FG_PRIORITY_ROLLBACK_AND_REAPPLY_PASS
 # cost: 650 SKUs at three godowns; same database, before and after, alternating
 q -c "SET session_replication_role=replica; INSERT INTO public.products(id,item,sub_group_id,status,uom_base,conversion_to_base,is_traded_product) SELECT i,'Synthetic Scale '||i,1,'Active','g',1,false FROM generate_series(5000,5649) i;
  INSERT INTO public.product_skus(id,product_id,pack_size,uom,is_active) SELECT i+10000,i,100,'g',true FROM generate_series(5000,5649) i;" \
@@ -41,5 +52,9 @@ time_fg() { PGOPTIONS="-c jit=off" psql -X -At -d $DB -c "SET request.jwt.claim.
 A1="$(time_fg)"; q -f "$RB"; B1="$(time_fg)"; q -f "$MIG"; A2="$(time_fg)"; q -f "$RB"; B2="$(time_fg)"
 echo "MANAGEMENT_INDICATORS_FG_COST median ms, before: $B1 / $B2, after: $A1 / $A2"
 python3 -c "import sys; b,a=min($B1,$B2),min($A1,$A2); sys.exit(0 if a<=b*1.25+20 else 1)" || { echo "FAIL: the added Finished Goods cost is above the limit" >&2; exit 1; }
+q -c "INSERT INTO public.fixture_mrp SELECT i+10000,50,50+(i%4)*10 FROM generate_series(5000,5649) i; ANALYZE"; q -f "$MIG"; C1="$(time_fg)"; q -f "$PMIG"; D1="$(time_fg)"; q -f "$PRB"; C2="$(time_fg)"; q -f "$PMIG"; D2="$(time_fg)"
+echo "FG_PRIORITY_COST median ms, before: $C1 / $C2, after: $D1 / $D2"
+python3 -c "import sys; b,a=min($C1,$C2),min($D1,$D2); sys.exit(0 if a<=b*1.25+20 else 1)" || { echo "FAIL: the added priority SKU cost is above the limit" >&2; exit 1; }
 psql -X -q -d postgres -c "DROP DATABASE $DB"
 echo MANAGEMENT_INDICATORS_COST_PASS
+echo FG_PRIORITY_COST_PASS
