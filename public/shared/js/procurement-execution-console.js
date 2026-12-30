@@ -7,7 +7,9 @@ import { mountModuleHome } from "./sasv-module-chrome.js";
 // cache-first path for a new module is made safe by bumping this suffix on every edit.
 import { createModalStack } from "./pec-modal-stack.js?v=20261124b";
 // Purchase Allocations lens (core + V1 adapter + controller). Versioned for the same reason as above.
-import { initPurchaseAllocationsLens } from "./pec-purchase-allocations.js?v=20261125a";
+import { initPurchaseAllocationsLens } from "./pec-purchase-allocations.js?v=20261230-names";
+import { createItemNames, DEFAULT_NAME_MODE, NAME_MODES } from "./pec-item-names.js?v=20261230-names";
+import { rememberRecent, wireRecentEntries } from "./pec-recent-entries.js?v=20261230-names";
 
 // Single owner of dialog stacking + Escape dismissal (see pec-modal-stack.js).
 const modalStack = createModalStack();
@@ -15,6 +17,12 @@ const modalStack = createModalStack();
 // ─── Module access (direct URL + read-only) ─────────────────────────────────
 const MODULE_ID = "procurement-execution-console";
 const MODULE_TARGET = `module:${MODULE_ID}`;
+// One item-name view for the whole console: Name / Name (Alias) / Alias (display only).
+const itemNames = createItemNames({
+  moduleId: MODULE_ID,
+  esc: (s) => esc(s),
+  transientZ: (el) => modalStack.transientZ(el),
+});
 const inventoryPreviewMode = new URLSearchParams(window.location.search).get("inventoryPreview");
 // Explicit read-only preview (?inventoryPreview=canonical): writers are disabled.
 const canonicalInventoryPreview = inventoryPreviewMode === "canonical";
@@ -1084,6 +1092,52 @@ function wireFilterTriggers() {
   ].forEach(([b, d, f]) => bindFilterTrigger(b, d, f));
 }
 
+// ── Item names: one panel and one setting, opened from every lens or dialog that lists items ──
+const ITEM_NAME_BTN_IDS = ["vwlNameBtn", "aqNameBtn", "paNameBtn", "eNameBtn", "prLineNameBtn", "iLineNameBtn"];
+
+function syncItemNameControls() {
+  const mode = itemNames.mode();
+  qs("pecNameViewSeg")?.querySelectorAll("[data-pec-name-mode]").forEach((b) => {
+    b.setAttribute("aria-pressed", String(b.dataset.pecNameMode === mode));
+  });
+  ITEM_NAME_BTN_IDS.map(qs).forEach((btn) => {
+    if (!btn) return;
+    btn.setAttribute("aria-label", `Item names: showing ${itemNames.modeLabel()}`);
+    btn.classList.toggle("pec-filter-btn--active", mode !== DEFAULT_NAME_MODE);
+  });
+}
+
+function wireItemNameView() {
+  itemNames.install();
+  modalStack.registerTransientSource(() => [itemNames.openInfo()].filter(Boolean));
+  const drawer = qs("pecNameViewDrawer");
+  const seg = qs("pecNameViewSeg");
+  if (!drawer || !seg) return;
+  seg.innerHTML = NAME_MODES.map(([mode, label]) =>
+    `<button type="button" class="pa-seg-btn" data-pec-name-mode="${mode}" aria-pressed="false">${esc(label)}</button>`).join("");
+  seg.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-pec-name-mode]");
+    if (b) itemNames.setMode(b.dataset.pecNameMode);
+  });
+  qs("pecNameViewReset")?.addEventListener("click", () => itemNames.setMode(DEFAULT_NAME_MODE));
+  ITEM_NAME_BTN_IDS.map(qs).forEach((btn) => btn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    toggleFilterDrawerFrom(btn, drawer, seg.querySelector('[aria-pressed="true"]'));
+  }));
+  itemNames.onChange(() => {
+    syncItemNameControls();
+    refreshIndPlanNames();
+  });
+  syncItemNameControls();
+}
+
+/** On-device search also matches aliases: if they arrive while a search is active, filter once more. */
+function refilterWhenAliasesArrive(rows, refilter) {
+  void itemNames.ensure((rows || []).map((r) => r.stock_item_id)).then((learned) => {
+    if (learned) refilter();
+  });
+}
+
 function wireRowKeyboardActivation() {
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" && e.key !== " ") return;
@@ -1208,6 +1262,7 @@ function getPurchaseAllocationsLens() {
       pageSize: () => state.pageSize,
       toggleFilterDrawer: (btn, drawer, focusEl) => toggleFilterDrawerFrom(btn, drawer, focusEl),
       openIndent: (id, number) => jumpToIndent(id, number),
+      itemNames,
     });
   }
   return purchaseAllocationsLens;
@@ -1854,7 +1909,9 @@ function enhanceFilterDrawer(drawer) {
   // Draft-and-apply panels (data-pec-footer="apply"): footer is Reset + Apply filters. Apply fires a cancelable
   // "pec-filter-apply" event (the owner validates and commits); close / Escape / outside click discard the draft.
   const applyMode = drawer.dataset.pecFooter === "apply";
-  if (applyMode) clear.textContent = "Reset";
+  const viewMode = drawer.dataset.pecFooter === "view"; // a display setting, not a filter: applies at once
+  if (applyMode || viewMode) clear.textContent = "Reset";
+  if (viewMode) head.querySelector(".pec-filter-close").setAttribute("aria-label", "Close");
   const done = document.createElement("button");
   done.type = "button";
   done.className = "pec-filter-done-btn";
@@ -2353,12 +2410,19 @@ function fmtValue(v) {
   return esc(String(v));
 }
 
+/** Markup built by this module (never server data) that a key/value table may show unescaped. */
+class PecHtml {
+  constructor(html) {
+    this.html = html;
+  }
+}
+
 function toHtmlTableFromPairs(pairs) {
   if (!pairs.length) return '<span class="muted">—</span>';
   const rows = pairs
     .map(
       ([k, v]) =>
-        `<tr><td class="key">${esc(k)}</td><td>${fmtValue(v)}</td></tr>`,
+        `<tr><td class="key">${esc(k)}</td><td>${v instanceof PecHtml ? v.html : fmtValue(v)}</td></tr>`,
     )
     .join("");
   return `<table class="kv-table">${rows}</table>`;
@@ -2459,8 +2523,8 @@ function openDetailModal(row) {
   state.selected = row;
 
   // header
-  qs("detailModalTitle").textContent =
-    `${row.indent_number ?? ""} — ${row.stock_item_name ?? ""}`;
+  qs("detailModalTitle").innerHTML =
+    `${esc(row.indent_number ?? "")} — ${itemNames.html(row.stock_item_id, row.stock_item_name)}`;
   qs("detailBand").textContent = `Band: ${row.priority_band_final ?? "-"}`;
   qs("detailBand").style.display = row.priority_band_final ? "" : "none";
   setPillVariant(
@@ -2512,7 +2576,7 @@ function openDetailModal(row) {
   qs("detailSummary").innerHTML = toHtmlTableFromPairs(
     [
       ["Indent #", row.indent_number],
-      ["Item", row.stock_item_name],
+      ["Item", row.stock_item_name ? new PecHtml(itemNames.html(row.stock_item_id, row.stock_item_name)) : null],
       ["Class", canonicalMaterialClassCode(row.material_class_code)],
       ["UOM", row.uom_code],
       ["Requested Qty", row.requested_qty ?? row.indent_qty],
@@ -2807,7 +2871,7 @@ function renderRows() {
     tr.style.cursor = "pointer";
     tr.innerHTML = `
       <td title="Indent ID: ${esc(row.indent_id ?? "")}">${esc(row.indent_number ?? "")}</td>
-      <td title="${esc(canonicalMaterialClassCode(row.material_class_code ?? ""))} | ${esc(row.uom_code ?? "")}">${esc(row.stock_item_name ?? "")}</td>
+      <td title="${esc(canonicalMaterialClassCode(row.material_class_code ?? ""))} | ${esc(row.uom_code ?? "")}">${itemNames.html(row.stock_item_id, row.stock_item_name)}</td>
       <td>${fmt(row.remaining_qty)}</td>
       <td><span class="pill ${priorityBandPillClass(row.priority_band_final)}">${esc(row.priority_band_final ?? "-")}</span></td>
       <td>${fmt(row.priority_score_system)}</td>
@@ -3907,8 +3971,8 @@ function openVendorModal(row, { origin = "action-queue" } = {}) {
   backdrop.classList.add("show");
   backdrop.setAttribute("aria-hidden", "false");
 
-  qs("vendorModalItem").textContent =
-    `${row.stock_item_name} (${row.indent_number})`;
+  qs("vendorModalItem").innerHTML =
+    `${itemNames.html(row.stock_item_id, row.stock_item_name)} (${esc(row.indent_number)})`;
 
   resetVendorModalTransientUi();
   renderVendorSuggestedList();
@@ -4856,7 +4920,7 @@ function renderIndentResyncPreview() {
       html += `<div class="pec-resync-note"><strong>${list.length} conflicting manual line${list.length === 1 ? "" : "s"}.</strong> ${full ? "Full reset ignores these and replaces every line." : "Safe resync will be rejected until each is resolved. Nothing is changed."}</div>`;
       html += `<div class="pec-resync-table-wrap"><table class="pec-resync-table"><thead><tr><th>Item</th><th>Indent</th><th>Source PR</th></tr></thead><tbody>`;
       for (const c of list) {
-        html += `<tr><td>${esc(c.item_name ?? `#${c.stock_item_id}`)} <span class="muted">${esc(c.uom_code ?? "")}</span></td>` +
+        html += `<tr><td>${itemNames.html(c.stock_item_id, c.item_name ?? `#${c.stock_item_id}`)} <span class="muted">${esc(c.uom_code ?? "")}</span></td>` +
           `<td class="${c.differs_qty ? "pec-diff" : ""}">${esc(fmtQty(c.indent_qty))}<br><span class="muted ${c.differs_reason ? "pec-diff" : ""}">${esc(c.indent_reason ?? "— no reason")}</span></td>` +
           `<td>${esc(fmtQty(c.pr_qty))}<br><span class="muted">${esc(c.pr_reason ?? "— no reason")}</span></td></tr>`;
       }
@@ -5401,7 +5465,7 @@ function createIndentLineRow(row) {
     row.resolved_rate != null ? fmt(row.resolved_rate) : "&mdash;";
   tr.innerHTML = `
       <td class="muted" style="text-align:center">${esc(formatIndentLineSortLabel(row.indent_line_sort_no))}</td>
-      <td>${esc(row.stock_item_name)}</td>
+      <td>${itemNames.html(row.stock_item_id, row.stock_item_name)}</td>
       <td>${esc(displayMaterialClassCode(row.material_class_code ?? ""))}</td>
       <td>${esc(row.uom_code ?? "")}</td>
       <td>${fmt(row.requested_qty)}</td>
@@ -5556,6 +5620,7 @@ function applyIndentLineFiltersAndRender() {
     rows = rows.filter((r) => {
       const hay = [
         r.stock_item_name,
+        itemNames.aliasText(r.stock_item_id),
         r.stock_item_code,
         r.source_stock_item_code,
         r.code,
@@ -5621,6 +5686,10 @@ async function loadIndentLines(
   }
   setIndentLinesRefreshWarning(false);
   state.indentLinesRows = data || [];
+  const loadedIndentLines = state.indentLinesRows;
+  refilterWhenAliasesArrive(loadedIndentLines, () => {
+    if (iLineQuery && state.indentLinesRows === loadedIndentLines) applyIndentLineFiltersAndRender();
+  });
   if (selectLineId != null) {
     state.selectedIndentLine =
       state.indentLinesRows.find(
@@ -6597,6 +6666,7 @@ function wireIndentControls() {
     if (e.target.id === "exportIndentModalBackdrop") closeExportIndentModal();
   });
   qs("btnExpExportPdf").addEventListener("click", exportIndentToPdf);
+  wireExportRecentEntries();
 }
 
 function openWorkflowGuideModal() {
@@ -6724,6 +6794,7 @@ async function buildIndentRequisitionRows(indentId) {
   }
 
   const operationalStock = await fetchOperationalStock("procurement-execution-console", itemIds);
+  await itemNames.ensure(itemIds);
 
   // Build canonical pdfLines (named props for PDF renderer)
   const pdfLines = lines.map((l) => {
@@ -6740,7 +6811,7 @@ async function buildIndentRequisitionRows(indentId) {
         cat.category ||
         canonicalMaterialClassText(l.material_class_label) ||
         "",
-      materialDescription: l.stock_item_name ?? "",
+      materialDescription: itemNames.text(l.stock_item_id, l.stock_item_name ?? ""),
       uom: l.uom_code ?? String(l.uom_id ?? ""),
       qtyRequested: fmtFixed(l.requested_qty ?? "", 2),
       qtyInStock: stock.qty == null ? "" : fmtFixed(stock.qty, 3),
@@ -6802,6 +6873,14 @@ function openExportIndentModal() {
 
 function closeExportIndentModal() {
   hideModalBackdrop(qs("exportIndentModalBackdrop"), [qs("btnIExportMenu")]);
+}
+
+/** Recent "Requested By" / "Contact Details" entries: this device only, per signed-in user. */
+const recentEntryKey = (field) => `pec.recent.${field}.${accessState.userId || "unknown"}`;
+
+function wireExportRecentEntries() {
+  wireRecentEntries(qs("expRequestedBy"), qs("expRequestedByRecent"), () => recentEntryKey("requestedBy"));
+  wireRecentEntries(qs("expContactDetails"), qs("expContactDetailsRecent"), () => recentEntryKey("contactDetails"));
 }
 
 /** Soft-fail logo loader for PR PDF (white matte avoids transparent PNG → black). */
@@ -7408,6 +7487,8 @@ async function exportIndentToPdf() {
 
     // Save PDF
     doc.save(`${indentNumber || "PR"}.pdf`);
+    rememberRecent(recentEntryKey("requestedBy"), requestedBy);
+    rememberRecent(recentEntryKey("contactDetails"), contactDetails);
 
     toast("PDF exported successfully", "success");
     closeExportIndentModal();
@@ -7661,7 +7742,7 @@ async function runStockPickerSearch(query) {
             : String(item.category_id ?? ""));
     const tr = document.createElement("tr");
     tr.style.cursor = "pointer";
-    tr.innerHTML = `<td><b>${esc(item.code ?? "")}</b></td><td>${esc(item.name ?? "")}</td><td>${esc(classLabel)}</td>`;
+    tr.innerHTML = `<td><b>${esc(item.code ?? "")}</b></td><td>${itemNames.html(item.stock_item_id, item.name)}</td><td>${esc(classLabel)}</td>`;
     tr.addEventListener("click", () => {
       closeStockItemPicker();
       if (_pickerOnSelect)
@@ -7686,6 +7767,7 @@ function wireAddPrLineItemSearch() {
   if (!input || !results || !backdrop) return;
 
   let _timer = null;
+  let searchSeq = 0;
   let currentItems = [];
   let highlighted = -1;
 
@@ -7708,9 +7790,10 @@ function wireAddPrLineItemSearch() {
   }
 
   async function selectItem(item) {
+    searchSeq += 1;
     backdrop.dataset.stockItemId = String(item.stock_item_id);
     backdrop.dataset.uomId = String(item.default_uom_id ?? "");
-    input.value = `${item.code} — ${item.name}`;
+    input.value = `${item.code} — ${itemNames.text(item.stock_item_id, item.name)}`;
     currentItems = [];
     highlighted = -1;
     results.innerHTML = "";
@@ -7731,6 +7814,7 @@ function wireAddPrLineItemSearch() {
       input.setAttribute("aria-expanded", "false");
       return;
     }
+    const seq = searchSeq;
     const classVal = qs("prAddLineClass").value || null;
     let req = supabase
       .from("v_inv_stock_item_with_class")
@@ -7743,6 +7827,8 @@ function wireAddPrLineItemSearch() {
       .limit(50);
     if (classVal) req = req.eq("category_id", Number(classVal));
     const { data, error } = await req;
+    await itemNames.ensure((data || []).map((r) => r.stock_item_id));
+    if (seq !== searchSeq) return; // a newer search, a choice or a class change has started
     results.innerHTML = "";
     if (error) {
       const li = document.createElement("li");
@@ -7771,7 +7857,7 @@ function wireAddPrLineItemSearch() {
       const li = document.createElement("li");
       li.setAttribute("role", "option");
       li.dataset.idx = String(idx);
-      li.innerHTML = `<b>${esc(item.code ?? "")}</b> \u2014 ${esc(item.name ?? "")} <span style="opacity:0.5;font-size:11px">${esc(classLabel)}</span>`;
+      li.innerHTML = `<b>${esc(item.code ?? "")}</b> \u2014 ${esc(itemNames.text(item.stock_item_id, item.name))} <span style="opacity:0.5;font-size:11px">${esc(classLabel)}</span>`;
       li.addEventListener("mousedown", (e) => {
         e.preventDefault();
         selectItem(item);
@@ -7784,6 +7870,7 @@ function wireAddPrLineItemSearch() {
 
   input.addEventListener("input", (e) => {
     clearTimeout(_timer);
+    searchSeq += 1;
     backdrop.dataset.stockItemId = "";
     backdrop.dataset.uomId = "";
     qs("prAddLineUomText").textContent = "\u2014";
@@ -7827,6 +7914,7 @@ function wireAddPrLineItemSearch() {
   });
 
   qs("prAddLineClass")?.addEventListener("change", () => {
+    searchSeq += 1;
     backdrop.dataset.stockItemId = "";
     backdrop.dataset.uomId = "";
     input.value = "";
@@ -7846,6 +7934,7 @@ function wireAddIndentLineItemSearch() {
   if (!input || !results || !backdrop) return;
 
   let timer = null;
+  let searchSeq = 0;
   let currentItems = [];
   let highlighted = -1;
 
@@ -7873,12 +7962,13 @@ function wireAddIndentLineItemSearch() {
       return;
     }
 
+    searchSeq += 1;
     backdrop.dataset.stockItemId = String(item.stock_item_id);
     backdrop.dataset.uomId = String(item.default_uom_id);
     backdrop.dataset.uomCode = item.default_uom_code || "";
 
     const code = item.stock_item_code ?? "";
-    const name = item.stock_item_name ?? "";
+    const name = itemNames.text(item.stock_item_id, item.stock_item_name);
     input.value = code ? `${code} — ${name}` : name;
 
     currentItems = [];
@@ -7950,7 +8040,10 @@ function wireAddIndentLineItemSearch() {
     const classFilter = getIndentMaterialClassPickerFilter(classVal);
     if (classFilter) req = req.eq(classFilter.column, classFilter.value);
 
+    const seq = searchSeq;
     const { data, error } = await req;
+    await itemNames.ensure((data || []).map((r) => r.stock_item_id));
+    if (seq !== searchSeq) return; // a newer search, a choice or a class change has started
     results.innerHTML = "";
     if (error) {
       const li = document.createElement("li");
@@ -7977,7 +8070,7 @@ function wireAddIndentLineItemSearch() {
       const li = document.createElement("li");
       li.setAttribute("role", "option");
       li.dataset.idx = String(idx);
-      li.innerHTML = `<b>${esc(item.stock_item_code ?? "")}</b> — ${esc(item.stock_item_name ?? "")} <span style="opacity:0.5;font-size:11px">${esc(classLabel)}</span>`;
+      li.innerHTML = `<b>${esc(item.stock_item_code ?? "")}</b> — ${esc(itemNames.text(item.stock_item_id, item.stock_item_name))} <span style="opacity:0.5;font-size:11px">${esc(classLabel)}</span>`;
       li.addEventListener("mousedown", (e) => {
         e.preventDefault();
         selectItem(item);
@@ -7991,6 +8084,7 @@ function wireAddIndentLineItemSearch() {
   input.addEventListener("input", (e) => {
     if (input.disabled) return;
     clearTimeout(timer);
+    searchSeq += 1;
     backdrop.dataset.stockItemId = "";
     backdrop.dataset.uomId = "";
     backdrop.dataset.uomCode = "";
@@ -8038,6 +8132,7 @@ function wireAddIndentLineItemSearch() {
 
   qs("ialMaterialClass")?.addEventListener("change", () => {
     if (input.disabled) return;
+    searchSeq += 1;
     backdrop.dataset.stockItemId = "";
     backdrop.dataset.uomId = "";
     backdrop.dataset.uomCode = "";
@@ -8134,7 +8229,7 @@ function openIndentAddLineModal(existingLine) {
     );
     backdrop.dataset.existingLineId = String(existingLine.indent_line_id ?? "");
     const itemCode = existingLine.stock_item_code ?? existingLine.code ?? "";
-    const itemName = existingLine.stock_item_name ?? "";
+    const itemName = itemNames.text(existingLine.stock_item_id, existingLine.stock_item_name);
     itemInput.value = itemCode
       ? `${itemCode} — ${itemName}`
       : itemName || `Item #${existingLine.stock_item_id}`;
@@ -8324,7 +8419,7 @@ function renderPrLineRowHtml(row, isDraft) {
   const reasonText = row.manual_reason ?? "";
   return `
     <tr data-pr-line-id="${esc(row.pr_line_id)}" ${isEditable ? "" : 'class="locked-row"'}>
-      <td>${esc(row.stock_item_name ?? row.stock_item_code ?? row.code ?? String(row.stock_item_id ?? ""))}</td>
+      <td>${itemNames.html(row.stock_item_id, row.stock_item_name ?? row.stock_item_code ?? row.code ?? String(row.stock_item_id ?? ""))}</td>
       <td>${esc(
         displayMaterialClassCode(row.material_class_code) ||
           row.category_label ||
@@ -8732,6 +8827,7 @@ function applyPrLineFiltersAndRender() {
     if (searchRaw) {
       const haystack = [
         row.stock_item_name ?? "",
+        itemNames.aliasText(row.stock_item_id),
         row.stock_item_code ?? "",
         displayMaterialClassCode(row.material_class_code ?? ""),
         row.category_label ?? "",
@@ -8786,6 +8882,12 @@ async function loadPrLines(prId) {
   setLoading(false);
   prLineAll = data || [];
   state.prLinesRows = prLineAll;
+  const loadedPrLines = prLineAll;
+  refilterWhenAliasesArrive(loadedPrLines, () => {
+    // never redraw under a quantity that is being typed
+    const editing = qs("prLinesTbody")?.contains(document.activeElement);
+    if (qs("prLineSearch")?.value.trim() && prLineAll === loadedPrLines && !editing) applyPrLineFiltersAndRender();
+  });
   resetPrLinesInfiniteScroll(true);
   applyPrLineFiltersAndRender();
 }
@@ -8979,7 +9081,7 @@ function buildPrFormExportRows(pr) {
 
   const tableRows = lines.map((row, i) => ({
     sn: i + 1,
-    item: row.stock_item_name ?? String(row.stock_item_id ?? ""),
+    item: itemNames.text(row.stock_item_id, row.stock_item_name ?? String(row.stock_item_id ?? "")),
     materialClass: canonicalMaterialClassCode(row.material_class_code ?? ""),
     uom: row.uom_code ?? "",
     systemSuggested: fmtQty(row.system_suggested_qty),
@@ -8996,6 +9098,14 @@ function buildPrFormExportRows(pr) {
     tableRows,
     generatedAt: new Date().toLocaleString(),
   };
+}
+
+/** Aliases first, then the (synchronous) export of the PR that is still open. */
+async function exportPrFormWithNames(exportForm) {
+  const pr = state.selectedPr;
+  if (!pr) return;
+  await itemNames.ensure((prLineFiltered || []).map((row) => row.stock_item_id));
+  if (state.selectedPr === pr) exportForm(pr);
 }
 
 function exportPrFormCsv(pr) {
@@ -9224,7 +9334,7 @@ function renderCcfPreview() {
   // expanded table columns. Full numeric provenance remains accessible.
   if (window.matchMedia("(max-width: 680px)").matches) {
     tbody.innerHTML = rows.map(row => {
-      const itemName = esc(row.stock_item_name || String(row.stock_item_id));
+      const itemName = itemNames.html(row.stock_item_id, row.stock_item_name || String(row.stock_item_id));
       const gate = esc(row.review_state || "REVIEW_REQUIRED");
       const n = (value) => esc(ccfPreviewNumber(value));
       const detailAction = "Review only";
@@ -9258,7 +9368,7 @@ function renderCcfPreview() {
       : `12m recorded in ${Number(row.months_with_usage || 0)} months · average ${ccfPreviewNumber(row.calendar_monthly_average)}/month · last ${row.latest_usage_month || "none"} · stock as-of ${row.stock_as_of || "unknown"}`;
     const action = "Review only";
     return `<tr>
-      <td><strong>${esc(row.stock_item_name || String(row.stock_item_id))}</strong>
+      <td><strong>${itemNames.html(row.stock_item_id, row.stock_item_name || String(row.stock_item_id))}</strong>
         <span class="muted pec-ccf-desktop-evidence">${esc(row.uom_code || "—")} · ${esc(evidence)}</span>
         <details class="pec-ccf-item-evidence"><summary>${esc(row.uom_code || "—")} · Evidence</summary><span>${esc(evidence)}</span></details></td>
       <td>${esc(ccfPreviewNumber(row.mrp_suggested_qty))}</td>
@@ -9566,7 +9676,7 @@ function s4RenderExceptions(rows, targetId) {
   const target=qs(targetId);if(!target)return;
   const searchId=targetId==="genS4PreviewExceptions" ? "genS4ItemSearch":"s4ReconcileItemSearch";
   const query=(qs(searchId)?.value||"").toLocaleLowerCase().trim();
-  const toSearch=(r)=>[` ${r.stock_item_name || ""} ${r.stock_item_id || ""} ${r.uom_code || ""} ${r.gate || ""} ${s4GateLabel(r)}`]
+  const toSearch=(r)=>[` ${r.stock_item_name || ""} ${itemNames.aliasText(r.stock_item_id)} ${r.stock_item_id || ""} ${r.uom_code || ""} ${r.gate || ""} ${s4GateLabel(r)}`]
     .join(" ").toLocaleLowerCase();
   const matched=rows.filter(r=>!query || toSearch(r).includes(query))
     .sort((a,b)=>{
@@ -9594,7 +9704,7 @@ function s4RenderExceptions(rows, targetId) {
       ].join("");
       return `<div class="pec-s4-item">
         <div class="pec-s4-item-top">
-          <span class="pec-s4-item-name">${esc(r.stock_item_name||String(r.stock_item_id))}
+          <span class="pec-s4-item-name">${itemNames.html(r.stock_item_id, r.stock_item_name||String(r.stock_item_id))}
             <span class="pec-s4-item-uom">· ${esc(r.uom_code||"—")}</span></span>
           <span class="pec-s4-item-qty">${esc(suggested)}<small>Suggested</small></span>
         </div>
@@ -9749,6 +9859,9 @@ async function s4PreviewForGenerate() {
     `<div><b>${netted}</b><span>Netted vs open indents</span></div>`+
     `<div><b>${(hybrid||params.p_compare_history)?raised:"—"}</b><span>${hybrid?"Raised by history":params.p_compare_history?"Above plan in history":"Comparison off"}</span></div>`;
   s4RenderExceptions(rows,"genS4PreviewExceptions");
+  refilterWhenAliasesArrive(rows,()=>{
+    if(qs("genS4ItemSearch")?.value.trim() && s4PlanRows===rows)s4RenderExceptions(rows,"genS4PreviewExceptions");
+  });
   s4UpdateReviewReady();
   s4UpdateGenerateReady();
 }
@@ -9814,7 +9927,7 @@ function indPlanRender() {
   }
   list.innerHTML = [...byItem.entries()]
     .sort((a, b) => String(a[1].name).localeCompare(String(b[1].name)))
-    .map(([id, it]) => `<div class="pec-ind-plan-item"><strong>${esc(it.name || String(id))}</strong>
+    .map(([id, it]) => `<div class="pec-ind-plan-item"><strong>${itemNames.html(id, it.name || String(id))}</strong>
       <span class="muted">· ${esc(it.uom || "—")}</span>
       <div class="pec-ind-plan-months">${months.map((m) => {
         const e = indPlanEntryFor(id, m);
@@ -9822,9 +9935,22 @@ function indPlanRender() {
         const text = e ? `${lbl}: ${fmtQty(Number(e.planned_qty))}${e.is_active ? "" : " (off)"}` : `${lbl}: missing`;
         const cls = !e ? "is-missing" : e.is_active ? "" : "is-off";
         return `<button type="button" class="pec-ind-plan-chip ${cls}" data-ind-item="${Number(id)}" data-ind-month="${m}" ${m < current ? "disabled" : ""}
-          aria-label="${esc(it.name || "")} ${esc(text)}${m < current ? " (past month, read-only)" : ""}">${esc(text)}</button>`;
+          data-ind-name="${esc(it.name || "")}" data-ind-state="${esc(text)}${m < current ? " (past month, read-only)" : ""}">${esc(text)}</button>`;
       }).join("")}</div></div>`).join("");
+  refreshIndPlanNames();
 }
+/** Names that cannot hold markup: month-chip labels and the material list. The selected value is kept. */
+function refreshIndPlanNames() {
+  qs("indPlanList")?.querySelectorAll("[data-ind-state]").forEach((chip) => {
+    chip.setAttribute("aria-label", `${itemNames.text(chip.dataset.indItem, chip.dataset.indName)} ${chip.dataset.indState}`);
+  });
+  const items = new Map((indPlanItems || []).map((i) => [String(i.stock_item_id), i]));
+  [...(qs("indPlanItem")?.options || [])].forEach((option) => {
+    const i = items.get(option.value);
+    if (i) option.textContent = indPlanItemLabel(i);
+  });
+}
+const indPlanItemLabel = (i) => itemNames.text(i.stock_item_id, i.name || i.code || String(i.stock_item_id));
 function indPlanFillForm(itemId, month) {
   const e = indPlanEntryFor(itemId, month);
   qs("indPlanQty").value = e ? String(e.planned_qty) : "";
@@ -9860,6 +9986,7 @@ async function indPlanReload() {
   }
   indPlanEntries = Array.isArray(data) ? data : [];
   indPlanRender();
+  void itemNames.ensure(indPlanEntries.map((e) => e.stock_item_id)).then(refreshIndPlanNames);
 }
 async function openIndPlanEditor() {
   const h = indPlanHorizon();
@@ -9882,7 +10009,8 @@ async function openIndPlanEditor() {
   try {
     const items = await indPlanLoadItems();
     qs("indPlanItem").innerHTML = '<option value="">Select material…</option>' +
-      items.map((i) => `<option value="${Number(i.stock_item_id)}">${esc(i.name || i.code || String(i.stock_item_id))}</option>`).join("");
+      items.map((i) => `<option value="${Number(i.stock_item_id)}">${esc(indPlanItemLabel(i))}</option>`).join("");
+    void itemNames.ensure(items.map((i) => i.stock_item_id)).then(refreshIndPlanNames);
   } catch (err) {
     qs("indPlanStatus").textContent = `Could not load IND materials: ${pecErrText(err)}`;
     return;
@@ -9962,6 +10090,9 @@ async function s4OpenReconciliation() {
   qs("s4ReconcileSummary").textContent=
     `${pr.pr_number}: ${sum.total} materials, ${sum.positive} positive eligible suggestions, ${sum.zeroMrp} zero-MRP additions and ${sum.review} exceptions. Untouched draft lines only; all prior edits preserved. This is an audited one-time operation.`;
   s4RenderExceptions(result.data,"s4ReconcileExceptions");
+  refilterWhenAliasesArrive(result.data,()=>{
+    if(qs("s4ReconcileItemSearch")?.value.trim() && s4ReconcileEvidence===result.data)s4RenderExceptions(result.data,"s4ReconcileExceptions");
+  });
   s4UpdateReconcileReady();
 }
 function s4UpdateReconcileReady() {
@@ -10472,13 +10603,11 @@ function wirePrControls() {
   });
   qs("btnPrExportPdf")?.addEventListener("click", () => {
     closeAllExportMenus();
-    if (!state.selectedPr) return;
-    exportPrFormPdf(state.selectedPr);
+    void exportPrFormWithNames(exportPrFormPdf);
   });
   qs("btnPrExportCsv")?.addEventListener("click", () => {
     closeAllExportMenus();
-    if (!state.selectedPr) return;
-    exportPrFormCsv(state.selectedPr);
+    void exportPrFormWithNames(exportPrFormCsv);
   });
   wirePrLineTableActions();
   wireLiveSearchInput({
@@ -10651,7 +10780,7 @@ function renderExcess() {
         <div>${esc(row.voucher_number ?? "")}</div>
         <div class="muted">${esc(row.voucher_date ?? "")}</div>
       </td>
-      <td>${esc(row.stock_item_name ?? "")}</td>
+      <td>${itemNames.html(row.stock_item_id, row.stock_item_name)}</td>
       <td>${esc(displayMaterialClassCode(row.material_class_code ?? ""))}</td>
       <td>${fmt(row.purchase_qty)}</td>
       <td>${fmt(row.allocated_qty)}</td>
@@ -10829,7 +10958,7 @@ function renderExcessAudit() {
     const tr = document.createElement("tr");
     tr.innerHTML = `
       <td>${esc(row.accepted_at ?? row.created_at ?? "")}</td>
-      <td>${esc(row.stock_item_name ?? "")}</td>
+      <td>${itemNames.html(row.stock_item_id, row.stock_item_name)}</td>
       <td>${fmt(row.accepted_qty)}</td>
       <td>${esc(row.reason ?? "")}</td>
       <td>${esc(row.accepted_by ?? row.user_email ?? "")}</td>
@@ -10909,10 +11038,8 @@ function openExcessPurchaseModal(row) {
     subtitleParts.push(String(row.vendor_display_name).trim());
   }
   qs("excessModalSub").textContent = subtitleParts.join(" • ");
-  qs("excessItemValue").textContent =
-    row.stock_item_name && String(row.stock_item_name).trim()
-      ? String(row.stock_item_name).trim()
-      : "—";
+  qs("excessItemValue").innerHTML =
+    itemNames.html(row.stock_item_id, String(row.stock_item_name ?? "").trim()) || "—";
   qs("excessItemCodeValue").textContent =
     row.stock_item_code && String(row.stock_item_code).trim()
       ? String(row.stock_item_code).trim()
@@ -11279,8 +11406,6 @@ function getVwlRateDisplay(row) {
     status,
     rateText: "—",
     amountText: "—",
-    rateClass: "",
-    amountClass: "",
     rateIsPill: false,
     ratePillClass: "",
   };
@@ -11291,8 +11416,6 @@ function getVwlRateDisplay(row) {
       const amountText = fmtOptionalFixed(row?.total_amount, 2);
       display.rateText = rateText ?? "—";
       display.amountText = amountText ?? "—";
-      display.rateClass = "num";
-      display.amountClass = "num";
       break;
     }
     case "rate_pending":
@@ -11307,7 +11430,6 @@ function getVwlRateDisplay(row) {
       display.amountText = amountText ?? "—";
       display.rateIsPill = true;
       display.ratePillClass = "pill-neutral";
-      display.amountClass = "num";
       break;
     }
     case "not_applicable":
@@ -11456,7 +11578,7 @@ function mapVendorBuylistExportRow(row) {
       canonicalMaterialClassCode(row.material_class_code) ||
       "",
     "RM Scope": row.rm_scope_label || row.rm_scope || "",
-    Item: row.stock_item_name ?? "",
+    Item: itemNames.text(row.stock_item_id, row.stock_item_name ?? ""),
     UOM: row.uom_code ?? "",
     "Total Qty to Buy": row.total_qty_to_buy ?? "",
     Rate: getExportNumericRate(row),
@@ -11790,7 +11912,7 @@ function openVwlBreakdown(row) {
 
   state.vwlBreakdownRow = row;
 
-  title.textContent = `${getVwlOperationalBucketName(row)} - ${row.stock_item_name ?? "-"}`;
+  title.innerHTML = `${esc(getVwlOperationalBucketName(row))} - ${itemNames.html(row.stock_item_id, row.stock_item_name ?? "-")}`;
   sub.textContent = `Total Qty to Buy: ${fmt(row.total_qty_to_buy)} ${row.uom_code ?? ""}`;
 
   const splitMeta = getVwlSplitMeta(row);
@@ -11850,9 +11972,10 @@ function renderVendorBuylistTable() {
     if (isSplit) tr.classList.add("vwl-row-split");
     tr.dataset.vwlRowKey = getVwlOperationalRowKey(row);
 
+    const itemName = itemNames.html(row.stock_item_id, row.stock_item_name ?? "-");
     const itemCell = isSplit
-      ? `${esc(row.stock_item_name ?? "-")} <span class="pill pill-warning" title="Split across multiple vendor buckets">Split vendor</span>`
-      : esc(row.stock_item_name ?? "-");
+      ? `${itemName} <span class="pill pill-warning" title="Split across multiple vendor buckets">Split vendor</span>`
+      : itemName;
 
     const rateDisplay = getVwlRateDisplay(row);
 
@@ -11861,8 +11984,8 @@ function renderVendorBuylistTable() {
       <td>${itemCell}</td>
       <td>${esc(row.uom_code ?? "-")}</td>
       <td class="num">${esc(fmt(row.total_qty_to_buy))}</td>
-      <td class="${rateDisplay.rateClass}">${renderVwlRateCellContent(rateDisplay)}</td>
-      <td class="${rateDisplay.amountClass}">${esc(rateDisplay.amountText)}</td>
+      <td class="num">${renderVwlRateCellContent(rateDisplay)}</td>
+      <td class="num">${esc(rateDisplay.amountText)}</td>
       <td><button type="button" class="linklike" data-act="bd">${indentCount} indent${indentCount !== 1 ? "s" : ""}</button></td>
     `;
 
@@ -12481,9 +12604,11 @@ function isVwlSplitSelectedVendorStillValid(review) {
 
 function buildVwlSplitConsolidateConfirmMessage(review, rate) {
   const preview = review?.preview;
-  const itemName =
+  const itemName = itemNames.text(
+    review?.stockItemId,
     pickRpcField(preview, "stock_item_name", "item_name", review?.itemName) ||
-    "this item";
+      "this item",
+  );
   const uomCode =
     pickRpcField(preview, "uom_code", "uom", review?.uomCode) || "-";
   const vendorName = review?.selectedVendorName || "the selected vendor";
@@ -12676,7 +12801,7 @@ function renderVwlSplitReviewModal() {
   const totalQty = pickRpcField(preview, "total_qty", "total_qty_to_buy");
 
   const itemNameEl = qs("vwlSplitReviewItemName");
-  if (itemNameEl) itemNameEl.textContent = itemName ?? "-";
+  itemNames.paint(itemNameEl, review.stockItemId, itemName ?? "-");
 
   const refEl = qs("vwlSplitReviewRef");
   if (refEl) {
@@ -13303,6 +13428,7 @@ async function exportVendorBuylist(format) {
       return;
     }
 
+    await itemNames.ensure(rows.map((row) => row.stock_item_id));
     const sortedRows = [...rows].sort(compareVwlTerminalBucketRows);
     const mapped = sortedRows.map(mapVendorBuylistExportRow);
     const stamp = makeDateStamp();
@@ -13661,6 +13787,8 @@ async function exportVendorBuylistPdf() {
       groups.get(bucketKey).rows.push(r);
     });
 
+    await itemNames.ensure(rows.map((r) => r.stock_item_id));
+
     const vendorNames = [...groups.keys()].sort((a, b) => {
       const rowA = groups.get(a)?.rows?.[0];
       const rowB = groups.get(b)?.rows?.[0];
@@ -13695,7 +13823,7 @@ async function exportVendorBuylistPdf() {
         .forEach((r, idx) => {
           body.push([
             String(idx + 1),
-            getVwlPdfItemName(r),
+            pdfSafeText(itemNames.text(r.stock_item_id, getVwlPdfItemName(r))),
             pdfSafeText(r.uom_code || r.uom || ""),
             pdfQty(getVwlPdfQty(r)),
             getVwlPdfRateCell(r),
@@ -14081,6 +14209,7 @@ function wireVendorBuylistControls() {
   applyRowCards();
   wireRowKeyboardActivation();
   wireFilterTriggers();
+  wireItemNameView();
   observeResponsiveActionLabels();
   wireStockItemPicker();
   wireAddPrLineItemSearch();

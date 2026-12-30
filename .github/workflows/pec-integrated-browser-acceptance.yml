@@ -74,6 +74,7 @@ jobs:
           node scripts/pec-five-lens-inventory.mjs
           node scripts/pec-erp-c1-layout-smoke.mjs
           node scripts/pec-modal-stack-smoke.mjs
+          node --test scripts/pec-item-name-view.test.mjs
           node --test scripts/pec-purchase-allocations-model.test.mjs
           node scripts/pec-purchase-allocations-ui-smoke.mjs
           node scripts/pec-erp-c2-vendor-selection-smoke.mjs

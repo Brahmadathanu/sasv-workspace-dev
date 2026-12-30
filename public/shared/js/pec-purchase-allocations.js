@@ -567,7 +567,7 @@ export function groupTrailByMaterial(rows) {
   const map = new Map();
   for (const r of rows) {
     const k = `${r.stockItemId}|${r.uomId}`;
-    if (!map.has(k)) map.set(k, { key: k, materialName: r.materialName, materialClass: r.materialClass, uom: r.uom, rows: [] });
+    if (!map.has(k)) map.set(k, { key: k, stockItemId: r.stockItemId, materialName: r.materialName, materialClass: r.materialClass, uom: r.uom, rows: [] });
     map.get(k).rows.push(r);
   }
   return [...map.values()]
@@ -648,6 +648,9 @@ export function initPurchaseAllocationsLens(ctx) {
     material: mkFeed("material", "paMaterial", "paScrollMaterial", PA_RPC.material, mapMaterialRow, (r) => `${r.materialClassId}|${r.stockItemId}|${r.uomId}`),
     vendor: mkFeed("vendor", "paVendor", "paScrollVendor", PA_RPC.vendor, mapVendorRow, (r) => r.vendorKey),
   };
+
+  // Item-name view of the console (Name / Name (Alias) / Alias); plain names when none is supplied.
+  const names = ctx.itemNames || { html: (id, name) => esc(name), text: (id, name) => String(name ?? ""), ensure: async () => false };
 
   // ── rendering ──────────────────────────────────────────────────────────────────────
   const q = (n) => formatQty(n);
@@ -783,7 +786,7 @@ export function initPurchaseAllocationsLens(ctx) {
         <thead><tr><th>Serial</th><th>Material</th><th>UOM</th>
           <th class="pa-num" title="Reconstructed under the current allocation authority">Opening*</th><th class="pa-num">New demand</th>
           <th class="pa-num">Allocated in period</th><th class="pa-num" title="Reconstructed under the current allocation authority">Closing*</th><th class="pa-num">Current balance</th></tr></thead>
-        <tbody>${entry.lines.map((l) => `<tr><td>${esc(l.indentSerial)}</td><td>${esc(l.materialName)}</td><td>${esc(l.uom)}</td>
+        <tbody>${entry.lines.map((l) => `<tr><td>${esc(l.indentSerial)}</td><td>${names.html(l.stockItemId, l.materialName)}</td><td>${esc(l.uom)}</td>
           <td class="pa-num">${esc(q(l.openingBalance))}</td><td class="pa-num">${esc(q(l.periodNewDemandQty))}</td><td class="pa-num">${esc(q(l.periodAllocatedQty))}</td>
           <td class="pa-num">${esc(q(l.closingBalance))}</td><td class="pa-num">${esc(q(l.currentBalance))}</td></tr>`).join("")}</tbody>
       </table>
@@ -832,7 +835,7 @@ export function initPurchaseAllocationsLens(ctx) {
       tr.style.cursor = "pointer";
       const status = receiptStatus(r);
       tr.innerHTML = `
-        <td><div>${esc(r.materialName)}</div><div class="muted">${esc(r.materialClass)}</div></td>
+        <td><div>${names.html(r.stockItemId, r.materialName)}</div><div class="muted">${esc(r.materialClass)}</div></td>
         <td>${esc(r.uom)}</td>
         <td class="pa-num">${esc(q(r.grossQty))}</td>
         <td class="pa-num">${differs(r.effectiveQty, r.grossQty) ? esc(q(r.effectiveQty)) : "—"}</td>
@@ -841,7 +844,7 @@ export function initPurchaseAllocationsLens(ctx) {
         <td class="pa-num">${esc(q(r.unallocatedQty))}</td>
         <td class="pa-num">${r.acceptedQty ? esc(q(r.acceptedQty)) : "—"}</td>
         <td>${statusBadge(status)}</td>`;
-      tr.addEventListener("click", () => openDrill({ kind: "material", title: `${r.materialName} · ${r.uom}`,
+      tr.addEventListener("click", () => openDrill({ kind: "material", item: { id: r.stockItemId, name: r.materialName, uom: r.uom },
         extra: { p_stock_item_id: r.stockItemId, p_uom_id: r.uomId } }));
       tbody.appendChild(tr);
     }
@@ -983,7 +986,9 @@ export function initPurchaseAllocationsLens(ctx) {
     lastDrill = desc;
     const mine = ++drillSeq;
     const backdrop = qs("paDrillModalBackdrop");
-    qs("paDrillTitle").textContent = desc.title;
+    qs("paDrillTitle").innerHTML = desc.item
+      ? `${names.html(desc.item.id, desc.item.name)} · ${esc(desc.item.uom)}`
+      : esc(desc.title);
     qs("paDrillRef").textContent = `Voucher dates ${resolveDateRange(st.date, nowFn()).label}`;
     const body = qs("paDrillBody");
     body.innerHTML = stateBox("Loading allocation trail…");
@@ -997,7 +1002,7 @@ export function initPurchaseAllocationsLens(ctx) {
       const note = '<p class="pa-note">* Closing balance is reconstructed under the current allocation authority, not an immutable historical snapshot. Technical identifiers are purchase fact IDs.</p>';
       const withNote = indentFilterActive();
       if (desc.kind === "vendor") {
-        body.innerHTML = groupTrailByMaterial(rows).map((m) => `<div class="pa-drill-material">${esc(m.materialName)} · ${esc(m.uom)}</div>${m.receipts.map((g) => receiptBlockHtml(g, withNote)).join("")}`).join("") + note;
+        body.innerHTML = groupTrailByMaterial(rows).map((m) => `<div class="pa-drill-material">${names.html(m.stockItemId, m.materialName)} · ${esc(m.uom)}</div>${m.receipts.map((g) => receiptBlockHtml(g, withNote)).join("")}`).join("") + note;
       } else {
         body.innerHTML = groupTrailByReceipt(rows).map((g) => receiptBlockHtml(g, withNote)).join("") + note;
       }
@@ -1021,6 +1026,11 @@ export function initPurchaseAllocationsLens(ctx) {
 
   // ── exports ────────────────────────────────────────────────────────────────────────
   let exporting = false;
+  // Exports show the item names as the screen does; order and grouping stay on the canonical name.
+  async function withDisplayNames(rows) {
+    await names.ensure(rows.map((r) => r.stockItemId));
+    return rows.map((r) => ({ ...r, materialName: names.text(r.stockItemId, r.materialName) }));
+  }
   async function runExport(kind) {
     if (exporting) return;
     const c = common();
@@ -1035,12 +1045,12 @@ export function initPurchaseAllocationsLens(ctx) {
       const filterSummary = describeFilters(st);
       if (kind === "print") {
         const rows = await fetchTrail(c, {});
-        printHtml(buildStatementHtml({ range, generatedAt, filterSummary, rows: indentLinesFromTrail(rows) }));
+        printHtml(buildStatementHtml({ range, generatedAt, filterSummary, rows: await withDisplayNames(indentLinesFromTrail(rows)) }));
         return;
       }
       let spec;
       if (st.mode === "indent") {
-        const lines = indentLinesFromTrail(await fetchTrail(c, {}));
+        const lines = await withDisplayNames(indentLinesFromTrail(await fetchTrail(c, {})));
         spec = { title: "Purchase allocations - indent-wise", modeLabel: MODE_LABEL.indent,
           columns: [{ key: "indentNumber", label: "Indent" }, { key: "indentSerial", label: "Serial" }, { key: "materialName", label: "Material" }, { key: "materialClass", label: "Class" }, { key: "uom", label: "UOM" },
             { key: "openingBalance", label: "Opening balance (reconstructed)" }, { key: "periodNewDemandQty", label: "New demand in period" }, { key: "periodAllocatedQty", label: "Allocated in period" },
@@ -1048,7 +1058,7 @@ export function initPurchaseAllocationsLens(ctx) {
           rows: lines, totals: [{ label: "Allocated in period", items: sumByUom(lines, "periodAllocatedQty") }] };
       } else if (st.mode === "material") {
         const rows = await fetchAll(PA_RPC.material, (off) => withPaging(c, 200, off), mapMaterialRow, (r) => `${r.materialClassId}|${r.stockItemId}|${r.uomId}`);
-        const withStatus = rows.map((r) => ({ ...r, status: RECEIPT_STATUS_LABEL[receiptStatus(r)] }));
+        const withStatus = (await withDisplayNames(rows)).map((r) => ({ ...r, status: RECEIPT_STATUS_LABEL[receiptStatus(r)] }));
         const match = indentFilterActive();
         spec = { title: "Purchase allocations - material-wise", modeLabel: MODE_LABEL.material,
           columns: [{ key: "materialName", label: "Material" }, { key: "materialClass", label: "Class" }, { key: "uom", label: "UOM" }, { key: "purchaseFactCount", label: "Receipts" },

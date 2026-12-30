@@ -128,6 +128,7 @@ const state = {
 const iLinePageSize = 1;
 let iLineVisibleCount = 0;
 let iLineFilteredRows = [];
+const itemNames = { html: (id, name) => esc(name) };
 function resetTbody() {
   nodes.iLinesTbody = new FakeEl("tbody");
 }
