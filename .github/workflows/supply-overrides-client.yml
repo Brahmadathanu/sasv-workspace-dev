@@ -1,0 +1,30 @@
+name: Supply Overrides client
+on:
+  pull_request:
+    paths:
+      - "js/supply-overrides*.js"
+      - "supply-overrides.html"
+      - "public/shared/js/toast.js"
+      - "scripts/supply-overrides-apply*.mjs"
+      - ".github/workflows/supply-overrides-client.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Messages and one-request contract (offline)
+        run: node --test scripts/supply-overrides-apply.test.mjs
+      - name: Browser acceptance against mocked Supabase
+        run: |
+          npm install --no-save playwright@1
+          npx playwright install --with-deps chromium
+          node scripts/supply-overrides-apply-browser.mjs

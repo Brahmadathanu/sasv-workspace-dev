@@ -1,12 +1,12 @@
 function refreshApplyButtonsState() {
   const selPlan = document.getElementById("selPlanHeader");
-  const hasSelection = !!selPlan?.value;
+  const enabled = !!selPlan?.value && !planOperation;
   document
     .getElementById("btnUnifiedApply")
-    ?.toggleAttribute("disabled", !hasSelection);
+    ?.toggleAttribute("disabled", !enabled);
   document
     .getElementById("btnUnifiedUndo")
-    ?.toggleAttribute("disabled", !hasSelection);
+    ?.toggleAttribute("disabled", !enabled);
 }
 // Refresh supply rollups by invoking DB trigger/function
 let __refreshRollupsInFlight = false;
@@ -82,6 +82,7 @@ function confirmSeed({ setId, fromMonth, toMonth, setLabel }) {
 
 document.getElementById("selPlanHeader")?.addEventListener("change", () => {
   try {
+    showPlanOperationStatus("");
     refreshApplyButtonsState();
     // attempt to auto-populate Active Overrides based on selected plan
     autoLoadActiveOverridesForSelectedPlan()?.catch(() => {});
@@ -91,49 +92,15 @@ document.getElementById("selPlanHeader")?.addEventListener("change", () => {
 });
 document.addEventListener("DOMContentLoaded", refreshApplyButtonsState);
 
-// Wire Undo confirmation dialog buttons
-document.addEventListener("DOMContentLoaded", () => {
-  const undoBtn = document.getElementById("btnUnifiedUndo");
-  const undoDialog = document.getElementById("undoConfirmDialog");
-  const undoOk = document.getElementById("undoOkBtn");
-  const undoCancel = document.getElementById("undoCancelBtn");
-
-  if (undoBtn && undoDialog) {
-    undoBtn.addEventListener("click", () => {
-      // show modal confirm
-      try {
-        if (typeof undoDialog.showModal === "function") undoDialog.showModal();
-        else undoDialog.setAttribute("open", "");
-      } catch {
-        // fallback: prompt
-        if (confirm("Are you sure you want to undo apply?"))
-          rollbackUnifiedOverrides();
-      }
-    });
-  }
-  if (undoOk && undoDialog) {
-    undoOk.addEventListener("click", async () => {
-      try {
-        undoDialog.close();
-      } catch {
-        undoDialog.removeAttribute("open");
-      }
-      await rollbackUnifiedOverrides();
-    });
-  }
-  if (undoCancel && undoDialog) {
-    undoCancel.addEventListener("click", () => {
-      try {
-        undoDialog.close();
-      } catch {
-        undoDialog.removeAttribute("open");
-      }
-    });
-  }
-});
 /* eslint-env browser */
 import { supabase } from "../public/shared/js/supabaseClient.js";
 import { showToast as sasvShowToast } from "../public/shared/js/toast.js";
+import {
+  applySuccessMessage,
+  describeFailure,
+  resolveUnknownOutcome,
+  undoSuccessMessage,
+} from "./supply-overrides-apply.js";
 import { mountModuleHome } from "../public/shared/js/sasv-module-chrome.js";
 // Load Luxon from a CDN ESM build so the renderer can import it without a bundler.
 // Using jsDelivr ESM build for Luxon v3.x
@@ -141,7 +108,8 @@ import { mountModuleHome } from "../public/shared/js/sasv-module-chrome.js";
 let linesStatusDefaultLabel = ""; // what we want to show normally (row count)
 let linesStatusResetTimer = null; // timer to revert from transient status
 let __unifiedLoadInFlight = false;
-let __rollbackInFlight = false;
+// "apply" or "undo" while one is running; only one may run at a time.
+let planOperation = null;
 // request call id to avoid race conditions when multiple loadLines() overlap
 let __linesLoadCallId = 0;
 // Toggle debug logging for loadLines (set true to trace overlapping calls)
@@ -210,131 +178,6 @@ function escapeHtml(value = "") {
     /[&<>"']/g,
     (ch) => HTML_ESCAPE_MAP[ch] || ch,
   );
-}
-
-// Normalize typical RPC return shapes into a numeric triple [ins, upd, deact].
-// RPCs in this project sometimes return arrays, sometimes objects with named
-// fields — this helper tries common patterns defensively.
-function parseRpcTriple(resp) {
-  try {
-    if (!resp) return [0, 0, 0];
-    // If it's already an array of numbers
-    if (Array.isArray(resp)) {
-      const a = resp
-        .slice(0, 3)
-        .map((v) => (Number.isFinite(Number(v)) ? Number(v) : 0));
-      while (a.length < 3) a.push(0);
-      return a;
-    }
-    // If supabase returned a wrapper like { data: [...] } we've already
-    // extracted the data earlier, but handle nested arrays
-    if (typeof resp === "object") {
-      // Common named fields
-      const candidates = [
-        ["ins", "upd", "deact"],
-        ["inserted", "updated", "deactivated"],
-        ["inserts", "updates", "deactivations"],
-        ["added", "changed", "removed"],
-      ];
-      for (const fields of candidates) {
-        const [f1, f2, f3] = fields;
-        if (f1 in resp || f2 in resp || f3 in resp) {
-          const v1 = Number(
-            resp[f1] ?? resp[f1.toLowerCase()] ?? Object.values(resp)[0] ?? 0,
-          );
-          const v2 = Number(
-            resp[f2] ?? resp[f2.toLowerCase()] ?? Object.values(resp)[1] ?? 0,
-          );
-          const v3 = Number(
-            resp[f3] ?? resp[f3.toLowerCase()] ?? Object.values(resp)[2] ?? 0,
-          );
-          return [
-            Number.isFinite(v1) ? v1 : 0,
-            Number.isFinite(v2) ? v2 : 0,
-            Number.isFinite(v3) ? v3 : 0,
-          ];
-        }
-      }
-      // Fallback: take up to first three values from the object's values
-      const vals = Object.values(resp)
-        .slice(0, 3)
-        .map((v) => (Number.isFinite(Number(v)) ? Number(v) : 0));
-      while (vals.length < 3) vals.push(0);
-      return vals;
-    }
-    // Fallback for primitive
-    return [Number(resp) || 0, 0, 0];
-  } catch (e) {
-    console.debug("parseRpcTriple failed:", e, resp);
-    return [0, 0, 0];
-  }
-}
-async function rollbackUnifiedOverrides() {
-  if (__rollbackInFlight) return showToast("Undo already in progress...");
-  const headerSet = document.getElementById("selPlanHeader");
-  const setId = Number(headerSet?.value || "");
-  if (!setId) return showToast("Pick a plan in the header first.");
-  __rollbackInFlight = true;
-  try {
-    const { data, error } = await supabase.rpc("rollback_manual_plan_apply", {
-      p_from: null, // entire set window
-      p_set_id: setId,
-      p_to: null,
-    });
-    if (error) throw error;
-
-    console.debug("rollback_manual_plan_apply resp:", data, error);
-    // Normalize response similar to apply flow
-    let deactivated = 0;
-    try {
-      if (Array.isArray(data) && data.length)
-        deactivated = Number(data[0] || 0);
-      else if (typeof data === "number") deactivated = Number(data || 0);
-      else if (typeof data === "string") deactivated = Number(data || 0);
-      else if (data && typeof data === "object") {
-        const v = Object.values(data).find(
-          (x) => x !== undefined && x !== null,
-        );
-        deactivated = Number(v || 0);
-      }
-    } catch (e) {
-      console.debug("parse rollback resp error", e);
-      deactivated = Number(data || 0);
-    }
-    showToast(
-      `Undo complete: deactivated ${deactivated} override${
-        deactivated === 1 ? "" : "s"
-      }.`,
-    );
-
-    // Refresh tables
-    try {
-      await loadUnifiedData();
-    } catch {
-      /* ignore */
-    }
-    try {
-      await loadActiveOverrides();
-    } catch {
-      /* ignore */
-    }
-    // Reload plan headers so the header option dataset/status updates too
-    try {
-      await loadPlanHeaders("selPlanHeader", String(setId));
-      try {
-        updatePlanWindowDisplay();
-      } catch {
-        /* ignore */
-      }
-    } catch (e) {
-      console.debug("Failed to reload plan headers after rollback:", e);
-    }
-  } catch (e) {
-    console.error("rollback_manual_plan_apply failed:", e);
-    showToast(e?.message || e?.details || "Undo failed; see console.");
-  } finally {
-    __rollbackInFlight = false;
-  }
 }
 let filterInputTimer = null;
 // Debounce timer for Active Overrides Item filter
@@ -671,9 +514,9 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 /** Thin adapter → canonical toast.js; keep call sites as showToast(msg). */
-function showToast(msg, type = "info") {
+function showToast(msg, type = "info", duration = 3000) {
   try {
-    sasvShowToast(msg, type, 3000);
+    sasvShowToast(msg, type, duration);
     return;
   } catch {
     /* fall through to legacy #toast host */
@@ -1913,33 +1756,26 @@ function confirmDeleteLines(count) {
 }
 // Export/import of manual set lines UI removed; related handlers deleted.
 
-function confirmApply() {
+/** Ask in one of the page's dialogs; resolves true only when the user confirms. */
+function askInDialog(dialogId, okId, cancelId) {
   return new Promise((resolve) => {
-    const dlg = document.getElementById("applyConfirmDialog");
-    if (!dlg) return resolve(false);
-    const btnCancel = document.getElementById("applyConfirmCancelBtn");
-    const btnOk = document.getElementById("applyConfirmConfirmBtn");
-
-    function done(val) {
-      try {
-        dlg.close();
-      } catch (e) {
-        void e;
-        /* ignore */
-      }
-      resolve(val);
-    }
-    btnCancel?.addEventListener("click", () => done(false), { once: true });
-    btnOk?.addEventListener("click", () => done(true), { once: true });
-    dlg.addEventListener(
-      "cancel",
-      (e) => {
-        e.preventDefault();
-        done(false);
-      },
-      { once: true },
-    );
-
+    const dlg = document.getElementById(dialogId);
+    if (!dlg || dlg.open) return resolve(false);
+    const listeners = new AbortController(); // one answer removes all listeners
+    const done = (answer) => {
+      listeners.abort();
+      if (typeof dlg.close === "function") dlg.close();
+      else dlg.removeAttribute("open");
+      resolve(answer);
+    };
+    const on = (el, type, fn) =>
+      el?.addEventListener(type, fn, { signal: listeners.signal });
+    on(document.getElementById(okId), "click", () => done(true));
+    on(document.getElementById(cancelId), "click", () => done(false));
+    on(dlg, "cancel", (e) => {
+      e.preventDefault();
+      done(false);
+    });
     if (typeof dlg.showModal === "function") dlg.showModal();
     else dlg.setAttribute("open", "");
   });
@@ -2385,140 +2221,167 @@ function initializeUnifiedFilters() {
   wireToggle("filterUNeeded");
 }
 
-async function applyUnifiedOverrides() {
-  const headerSet = document.getElementById("selPlanHeader");
-  const setId = Number(headerSet?.value || "");
-  if (!setId) return showToast("Pick a plan in the header first.");
+/* ---------- Apply and Undo ----------
+ * One request each. The database checks the permission, does the whole job in one transaction (all or nothing) and sets
+ * the plan status, so the page must not undo first, repeat the override step or write the status itself.
+ */
+const PLAN_OPERATIONS = {
+  apply: {
+    button: "btnUnifiedApply",
+    busyLabel: "Applying…",
+    busyText: "Applying the plan. This can take a few seconds.",
+    failed: "Plan not applied.",
+    call: (setId) =>
+      supabase.rpc("apply_manual_plan_set", {
+        p_set_id: setId,
+        p_from: null, // whole plan
+        p_to: null,
+        p_threshold: 0,
+      }),
+    success: (data) =>
+      applySuccessMessage(data, { firstPlanMonth: aoWindow.from }),
+  },
+  undo: {
+    button: "btnUnifiedUndo",
+    busyLabel: "Undoing…",
+    busyText: "Removing this plan's overrides.",
+    failed: "Undo not completed.",
+    call: (setId) =>
+      supabase.rpc("rollback_manual_plan_apply", {
+        p_from: null,
+        p_set_id: setId,
+        p_to: null,
+      }),
+    success: undoSuccessMessage,
+  },
+};
 
-  const from = null,
-    to = null; // whole set
-  const thr = 0.0; // keep, but no UI control
+/** Result line under the Apply buttons. It stays until the next action or plan change. */
+function showPlanOperationStatus(message, tone = "info") {
+  const el = document.getElementById("planOperationStatus");
+  if (!el) return;
+  el.textContent = message;
+  el.dataset.tone = tone;
+  el.hidden = !message;
+}
 
+function setPlanOperation(kind) {
+  const op = PLAN_OPERATIONS[kind || planOperation];
+  planOperation = kind;
+  const btn = document.getElementById(op?.button);
+  if (btn) {
+    if (kind) {
+      btn.dataset.label = btn.textContent;
+      btn.textContent = op.busyLabel;
+      btn.setAttribute("aria-busy", "true");
+    } else {
+      btn.textContent = btn.dataset.label;
+      btn.removeAttribute("aria-busy");
+    }
+  }
+  // The plan must not be switched, renamed or deleted while the server works on it.
+  ["selPlanHeader", "planCreateBtn"].forEach((id) =>
+    document.getElementById(id)?.toggleAttribute("disabled", !!kind),
+  );
+  refreshPlanActionState();
+  refreshApplyButtonsState();
+}
+
+function selectedPlanState() {
+  const sel = document.getElementById("selPlanHeader");
+  const opt = sel?.options[sel.selectedIndex];
+  return {
+    status: opt?.dataset.status || "",
+    updatedAt: opt?.dataset.updatedAt || "",
+  };
+}
+
+async function runPlanOperation(kind) {
+  if (planOperation) return;
+  const op = PLAN_OPERATIONS[kind];
+  const setId = Number(document.getElementById("selPlanHeader")?.value || 0);
+  if (!setId) {
+    showToast("Pick a plan in the header first.", "warning");
+    return;
+  }
+  const before = selectedPlanState();
+  setPlanOperation(kind);
+  showPlanOperationStatus(op.busyText);
   try {
-    // If this plan is already marked as applied, rollback first so re-apply is idempotent
+    let failure = null;
+    let result = null;
     try {
-      const opt = headerSet?.options[headerSet.selectedIndex];
-      const status = opt?.dataset?.status || "";
-      if (String(status).toLowerCase() === "applied") {
-        console.debug(
-          "Plan already applied; performing rollback before re-apply",
-        );
-        const { data: rbResp, error: rbErr } = await supabase.rpc(
-          "rollback_manual_plan_apply",
-          { p_set_id: setId },
-        );
-        console.debug("rollback before apply resp:", rbResp, rbErr);
-        // proceed even if rbErr; the subsequent apply will reconcile state
-      }
-    } catch (preErr) {
-      console.warn("Pre-apply rollback attempt failed; continuing", preErr);
+      const { data, error, status } = await op.call(setId);
+      if (error) {
+        console.error(`${kind} failed:`, status, error);
+        failure = describeFailure(error, status);
+      } else result = data;
+    } catch (e) {
+      console.error(`${kind} failed:`, e);
+      failure = describeFailure(e);
     }
 
-    let { data: resp1, error: e1 } = await supabase.rpc(
-      "apply_manual_plan_set",
-      { p_set_id: setId, p_from: from, p_to: to, p_threshold: thr },
-    );
-    console.debug("apply_manual_plan_set resp:", resp1, e1);
-    if (e1) throw e1;
-    const [ins1, upd1, deact1] = parseRpcTriple(resp1);
-    let { data: resp2, error: e2 } = await supabase.rpc(
-      "apply_production_overrides",
-      { p_from: from, p_to: to },
-    );
-    console.debug("apply_production_overrides resp:", resp2, e2);
-    if (e2) throw e2;
-    const [ins2, upd2, deact2] = parseRpcTriple(resp2);
-    // mark plan as applied (capture result to check for update errors)
-    let updRes = null;
-    try {
-      updRes = await supabase
-        .from("manual_plan_sets")
-        .update({ status: "applied" })
-        .eq("id", setId);
-    } catch (uErr) {
-      console.error("manual_plan_sets update threw:", uErr);
-      showToast("Plan status update failed; see console");
-      throw uErr;
-    }
-    console.debug("manual_plan_sets update result:", updRes);
-    if (updRes?.error) {
-      console.error("manual_plan_sets update error:", updRes.error);
-      showToast(
-        "Failed to set plan status to applied: " +
-          (updRes.error.message || updRes.error.details || updRes.error),
+    // Show what the server now holds, whatever the answer was.
+    aoPage = 1;
+    const statusRead = await loadPlanHeaders("selPlanHeader", String(setId), {
+      loadOverrides: false,
+    });
+    await Promise.allSettled([
+      loadUnifiedData(),
+      autoLoadActiveOverridesForSelectedPlan(),
+    ]);
+
+    let ok = !failure;
+    let message;
+    if (ok) {
+      message = op.success(result);
+      if (!statusRead)
+        message += " The plan list could not be refreshed; reopen this page.";
+    } else if (failure.outcome === "unknown") {
+      const seen = resolveUnknownOutcome(
+        kind,
+        before,
+        statusRead ? selectedPlanState() : null,
       );
-      // continue to refresh UI so user sees table changes, but rethrow to go to catch
-      throw updRes.error;
-    }
-    showToast(
-      `Staging: +${ins1}/${upd1}/${deact1} | Overrides: +${ins2}/${upd2}/${deact2}`,
-    );
-    await loadUnifiedData();
-    // Refresh selected plan metadata from server so the header dataset/status
-    // and label are authoritative (covers cases where server changed status).
-    try {
-      // Reload the header options and auto-select the current id so the
-      // option.dataset.status and tooltip are authoritative.
-      await loadPlanHeaders("selPlanHeader", String(setId));
-      try {
-        updatePlanWindowDisplay();
-      } catch {
-        /* ignore */
-      }
-    } catch {
-      /* ignore */
-    }
-    // Reload Active Overrides so table reflects applied changes
-    try {
-      await loadActiveOverrides();
-    } catch {
-      /* ignore */
-    }
-  } catch (err) {
-    console.error(err);
-    showToast("Apply failed; see console");
-    try {
-      await loadUnifiedData();
-    } catch {
-      /* ignore */
-    }
-    try {
-      await loadActiveOverrides();
-    } catch {
-      /* ignore */
-    }
-    // Refresh selected plan metadata and update header display by reloading
-    // the plan headers (this ensures option dataset/status is refreshed).
-    try {
-      await loadPlanHeaders("selPlanHeader", String(setId));
-      try {
-        updatePlanWindowDisplay();
-      } catch {
-        /* ignore */
-      }
-    } catch {
-      /* ignore */
-    }
+      ok = seen.ok;
+      message = seen.message;
+    } else message = failure.message;
+    if (!ok) message = `${op.failed} ${message}`;
+
+    showPlanOperationStatus(message, ok ? "ok" : "err");
+    showToast(message, ok ? "success" : "danger", ok ? 5000 : 9000);
+  } finally {
+    setPlanOperation(null);
   }
 }
 
-// NEW: Undo button
 function wireUnifiedCard() {
   document.querySelectorAll("#btnUnifiedExport").forEach((el) => {
     el.addEventListener("click", exportUnifiedCSV, { once: false });
   });
 
-  // Confirm before applying
   document
     .getElementById("btnUnifiedApply")
     ?.addEventListener("click", async () => {
-      const ok = await confirmApply();
-      if (!ok) return;
-      await applyUnifiedOverrides();
+      if (planOperation) return;
+      const ok = await askInDialog(
+        "applyConfirmDialog",
+        "applyConfirmConfirmBtn",
+        "applyConfirmCancelBtn",
+      );
+      if (ok) await runPlanOperation("apply");
     });
-
-  // Undo button is handled via the confirmation dialog wired in DOMContentLoaded;
-  // do not attach a direct click handler here which could cause duplicate calls.
+  document
+    .getElementById("btnUnifiedUndo")
+    ?.addEventListener("click", async () => {
+      if (planOperation) return;
+      const ok = await askInDialog(
+        "undoConfirmDialog",
+        "undoOkBtn",
+        "undoCancelBtn",
+      );
+      if (ok) await runPlanOperation("undo");
+    });
 
   // Reset unified filters button
   const btnResetUnified = document.getElementById("btnResetUnifiedFilters");
@@ -2639,10 +2502,15 @@ function reconToCSV_WithHeaders(rows, fieldOrder, headerLabels) {
 }
 
 /* ========== plan header selector (persistent) ========== */
-async function loadPlanHeaders(intoId = "selPlanHeader", preferredId) {
+/** Returns true when the plans and their status were read from the server. */
+async function loadPlanHeaders(
+  intoId = "selPlanHeader",
+  preferredId,
+  { loadOverrides = true } = {},
+) {
   const sel = document.getElementById(intoId);
-  if (!sel) return;
-  sel.innerHTML = `<option value="">(choose a plan...)</option>`;
+  if (!sel) return false;
+  let loaded = false;
   let storedId = preferredId ?? null;
   if (storedId == null && intoId === "selPlanHeader") {
     try {
@@ -2655,24 +2523,30 @@ async function loadPlanHeaders(intoId = "selPlanHeader", preferredId) {
   try {
     const { data, error } = await supabase
       .from("manual_plan_sets")
-      .select("id,title,status,created_at")
+      .select("id,title,status,created_at,updated_at")
       .order("created_at", { ascending: false })
       .limit(200);
     if (error) throw error;
+    loaded = true;
+    sel.innerHTML = `<option value="">(choose a plan...)</option>`;
     (data || []).forEach((r) => {
       const opt = document.createElement("option");
       opt.value = r.id;
       // keep status on the option dataset for programmatic access
       opt.dataset.status = r.status || "";
+      opt.dataset.updatedAt = r.updated_at || "";
       // show only the title in the visible select list
       opt.textContent = r.title || "(untitled)";
       // provide id/status as a tooltip on hover for quick reference
       opt.title = `#${r.id}${r.status ? " · " + r.status : ""}`;
       sel.appendChild(opt);
     });
-  } catch {
-    console.error("Failed to load manual plan sets");
+  } catch (e) {
+    console.error("Failed to load manual plan sets", e);
+    // Keep a list that is already on screen: a lost connection must not lose the user's selection.
+    if (sel.options.length > 1) return false;
     sel.innerHTML = `<option value="">(failed to load)</option>`;
+    return false;
   }
   if (storedId && sel.querySelector(`option[value='${storedId}']`)) {
     sel.value = storedId;
@@ -2683,13 +2557,14 @@ async function loadPlanHeaders(intoId = "selPlanHeader", preferredId) {
   // ➜ ensure Apply/Undo reflect current selection
   if (intoId === "selPlanHeader") refreshApplyButtonsState();
   // attempt auto-load of active overrides for this selection
-  if (intoId === "selPlanHeader" && sel.value) {
+  if (loadOverrides && intoId === "selPlanHeader" && sel.value) {
     try {
       autoLoadActiveOverridesForSelectedPlan()?.catch(() => {});
     } catch {
       /* ignore */
     }
   }
+  return loaded;
 }
 
 // adjust a select element's width to fit its selected option text
@@ -2720,8 +2595,8 @@ function refreshPlanActionState() {
   const deleteBtn = document.getElementById("planDeleteBtn");
   const statusBadge = document.getElementById("planStatusBadge");
   const hasSelection = !!sel?.value;
-  if (renameBtn) renameBtn.disabled = !hasSelection;
-  if (deleteBtn) deleteBtn.disabled = !hasSelection;
+  if (renameBtn) renameBtn.disabled = !hasSelection || !!planOperation;
+  if (deleteBtn) deleteBtn.disabled = !hasSelection || !!planOperation;
   if (statusBadge)
     statusBadge.style.display = hasSelection ? "inline-flex" : "none";
 }
@@ -2768,6 +2643,8 @@ async function autoLoadActiveOverridesForSelectedPlan() {
   const sel = document.getElementById("selPlanHeader");
   if (!sel) return;
   const setId = Number(sel.value || 0);
+  aoPage = 1;
+  aoWindow = { from: null, to: null };
   if (!setId) return;
   try {
     // Fetch min and max month_start using ordered queries (reliable across
@@ -2778,20 +2655,21 @@ async function autoLoadActiveOverridesForSelectedPlan() {
       .eq("set_id", setId)
       .order("month_start", { ascending: true })
       .limit(1)
-      .single();
+      .maybeSingle();
     const { data: d2, error: e2 } = await supabase
       .from("manual_plan_lines")
       .select("month_start")
       .eq("set_id", setId)
       .order("month_start", { ascending: false })
       .limit(1)
-      .single();
+      .maybeSingle();
     if (e1 || e2) throw e1 || e2;
-    const from = d1?.month_start ? d1.month_start.slice(0, 10) : "";
-    const to = d2?.month_start ? d2.month_start.slice(0, 10) : "";
-    // Pass the computed bounds directly to the loader
-    await loadActiveOverrides(from || null, to || null);
-    return;
+    if (Number(sel.value) !== setId) return; // another plan was picked meanwhile
+    aoWindow = {
+      from: d1?.month_start?.slice(0, 10) || null,
+      to: d2?.month_start?.slice(0, 10) || null,
+    };
+    await loadActiveOverrides();
   } catch (err) {
     // don't block UX if auto-load fails; just log
     console.error("autoLoadActiveOverridesForSelectedPlan failed:", err);
@@ -2960,11 +2838,14 @@ function reasonWithDetails(r) {
 }
 
 /* ========== active overrides ========== */
-async function loadActiveOverrides(fromParam = null, toParam = null) {
-  // Accept optional from/to parameters (YYYY-MM-DD). If not provided, do not
-  // apply date bounds (load entire set window).
-  const from = fromParam !== null ? fromParam : "";
-  const to = toParam !== null ? toParam : "";
+// Months of the selected plan. Paging and filtering keep to them; a Month filter replaces them.
+let aoWindow = { from: null, to: null };
+let aoRequest = 0; // the newest request wins; a slower, older answer is dropped
+
+async function loadActiveOverrides() {
+  const request = ++aoRequest;
+  const monthPicked = !!document.getElementById("filterAOMonth")?.value;
+  const { from, to } = monthPicked ? {} : aoWindow;
   // Build base query
   let q = supabase.from("production_qty_overrides");
   // apply select with exact count via head=false
@@ -3020,6 +2901,7 @@ async function loadActiveOverrides(fromParam = null, toParam = null) {
         }
         const pidList = Array.from(pids);
         if (pidList.length === 0) {
+          if (request !== aoRequest) return;
           // Short-circuit: no matches — render empty state and paginator
           const tbody = document
             .getElementById("aoTable")
@@ -3078,13 +2960,13 @@ async function loadActiveOverrides(fromParam = null, toParam = null) {
   const start = (aoPage - 1) * aoPageSize;
   const end = start + aoPageSize - 1;
   const { data, error, count } = await q.range(start, end);
+  if (request !== aoRequest) return;
   if (error) {
     console.error(error);
     $("aoStatus").innerHTML = chip("Error", "err");
     return;
   }
   const tbody = $("aoTable").querySelector("tbody");
-  tbody.innerHTML = "";
   // pageRows come back with nested v_product_details (via join) — normalize
   const pageRows = Array.isArray(data) ? data : [];
   // Ensure we have product details for each row; if some rows lack v_product_details
@@ -3125,7 +3007,9 @@ async function loadActiveOverrides(fromParam = null, toParam = null) {
     }
   }
 
+  if (request !== aoRequest) return;
   // Render rows (server-side filters already applied)
+  tbody.innerHTML = "";
   pageRows.forEach((r) => {
     const tr = document.createElement("tr");
     // Supabase returns joined related rows either as an array or an object
@@ -3162,7 +3046,7 @@ async function loadActiveOverrides(fromParam = null, toParam = null) {
       <td>${escapeHtml(pd.uom_base || "")}</td>
       <td>${escapeHtml(monthLabel)}</td>
       <td>${r.delta_units}</td>
-      <td>${r.reason ?? ""}</td>
+      <td>${escapeHtml(r.reason ?? "")}</td>
       <td>${escapeHtml(createdAtLabel)}</td>
       <td>${escapeHtml(updatedAtLabel)}</td>
     `;
