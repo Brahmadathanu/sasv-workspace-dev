@@ -958,7 +958,7 @@ export const EI_MANAGEMENT_BLOBS = Object.freeze({
   "public/shared/js/periodic-reporting-view.js": "3687a6ede9a70d5ccfacac6245b6ede684a415c4",
   "public/shared/js/periodic-reporting.js": "81c277dd4b6e6591d2f16cc1c5a35a9305234509",
   "public/shared/js/production-execution-queue.js": "c65e2e6ee22315f9495db2659487764e45966b11",
-  "public/shared/periodic-reporting/sasv-periodic-reporting.css": "c946daaa5391163da877fdc012e4aecc2dd1d122",
+  "public/shared/periodic-reporting/sasv-periodic-reporting.css": "f28f4ebcc4d5d73091476e9226c49b5823ab2c21",
   "scripts/periodic-reporting/client/client.test.mjs": "0af5042fd38755a8564590c68a03f1bc5424b191",
   "scripts/periodic-reporting/client/ei-final-closure-traded-products.test.mjs": "ab64922643b4a8e71e732fd7e959e6ec6427b898",
   "scripts/periodic-reporting/client/final-c1-browser.test.mjs": "cf0d783f5139c5565f160c1edffbf47aac709074",
