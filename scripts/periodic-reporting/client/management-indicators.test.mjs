@@ -93,7 +93,7 @@ test("finished goods: the value, its split by godown, then named SKU shortages; 
     assert.deepEqual([p.out, p.low, p.rows.length], [18, 27, 9]); assert.deepEqual(p.rows.map((r) => r.name), src.priority_skus.rows.map((r) => `${r.item}, ${r.pack_size} ${r.uom === "Nos" ? "nos" : r.uom}`), "the server's order is kept");
     for (const [k, t] of Object.entries({ ...all, detail })) {
       assert.match(t, /Synthetic Godown North[^]*Synthetic Depot East[^]*Synthetic Rasayanam A, 100 g[^]*Synthetic Thailam B, 200 mL[^]*Synthetic Choornam C, 50 g/, k);
-      assert.match(t, /18 (SKUs )?out of stock, 27 low/, k); assert.match(t, /Outside Kerala/, k); assert.doesNotMatch(t, /Out-of-stock SKUs|Low-stock SKUs|Critical SKU|critical stock item|SKU.and.godown|KKD MAIN/i, k);
+      assert.match(t, /18 (SKUs )?out of stock, 27 low/, k); assert.match(t, /Outside Kerala/, k); assert.match(t, /MOS/, k); assert.match(t, /0\.079/, k); assert.match(t, /as in Stock Checker/, k); assert.doesNotMatch(t, /Out-of-stock SKUs|Low-stock SKUs|Critical SKU|critical stock item|SKU.and.godown|KKD MAIN/i, k);
       for (const r of src.by_godown.rows) assert.doesNotMatch(t, new RegExp(`${r.name}[^A-Z]*\\b${r.out_of_stock_skus}\\b[^A-Z]*\\b${r.low_skus}\\b`), `${k}: no count beside a godown`);
     }
     for (const t of [all.pdf, detail]) { assert.match(t, /same MRP inside and outside Kerala is kept at one godown and moved when needed/); assert.match(t, /batches in production are not counted/); }
@@ -107,7 +107,7 @@ test("finished goods: the value, its split by godown, then named SKU shortages; 
 test("named SKU shortages that do not hold together are withheld whole; an empty list is said plainly", () => {
   const pr = (change) => managementView(get("daily", { change: (S) => change(S.finished_goods.data.priority_skus) })).fg.priority;
   for (const [why, c] of [["another contract", (p) => { p.contract = "X"; }], ["a missing count", (p) => { p.low_skus = null; }], ["more SKUs than positions", (p) => { p.positions = 3; }], ["positions without rows", (p) => { p.rows = []; }], ["an unknown market", (p) => { p.rows[0].market = "NORTH"; }],
-    ["out of stock with stock", (p) => { p.rows[1].stock = 5; }], ["a shortage without demand", (p) => { p.rows[2].monthly_demand = 0; }], ["no name", (p) => { p.rows[0].item = ""; }]]) assert.equal(pr(c), null, why);
+    ["out of stock with stock", (p) => { p.rows[1].stock = 5; }], ["a shortage without demand", (p) => { p.rows[2].monthly_demand = 0; }], ["a month or more of stock", (p) => { p.rows[0].mos = 1; }], ["no MOS", (p) => { p.rows[0].mos = null; }], ["no name", (p) => { p.rows[0].item = ""; }]]) assert.equal(pr(c), null, why);
   const none = get("daily", { change: (S) => { Object.assign(S.finished_goods.data.priority_skus, { out_of_stock_skus: 0, no_stock_anywhere_skus: 0, low_skus: 0, negative_skus: 0, not_assessed_skus: 4, positions: 0, rows: [] }); } });
   assert.match(surfaces(none).screen, /No SKU short/); assert.match(surfaces(none).screen, /4 SKUs lack stock or forecast records and are not assessed/);
 });

@@ -1,15 +1,15 @@
 // Periodic Management Reporting — management report composition (daily, weekly, monthly).
 // Builds HTML strings from a document of sections (the complete on-demand report or the restricted preview). One composition feeds three outputs:
 // the screen/A4 report, the portrait share cards and the annexures. It displays server figures; it derives none.
-import { KINDS, SECTION_LABELS, statusInfo, reasonLabel, scopeLabel, fmtDate, fmtInstant, periodLabel } from "./periodic-reporting-contract.js?v=20261230-pr41";
-import { esc } from "./periodic-reporting-charts.js?v=20261230-pr41";
-import { briefingHtml, dashboardHtml } from "./periodic-reporting-brief.js?v=20261230-pr41";
-import { story } from "./periodic-reporting-story.js?v=20261230-pr41";
-import * as M from "./periodic-reporting-model.js?v=20261230-pr41";
-import * as E from "./periodic-reporting-evidence.js?v=20261230-pr41";
-import { diagnosticsModel, diagnosticsButton } from "./periodic-reporting-diagnostics.js?v=20261230-pr41";
-import { readinessHtml } from "./periodic-reporting-readiness.js?v=20261230-pr41";
-import { detailHtml } from "./periodic-reporting-detail.js?v=20261230-pr41";
+import { KINDS, SECTION_LABELS, statusInfo, reasonLabel, scopeLabel, fmtDate, fmtInstant, periodLabel } from "./periodic-reporting-contract.js?v=20261230-pr42";
+import { esc } from "./periodic-reporting-charts.js?v=20261230-pr42";
+import { briefingHtml, dashboardHtml } from "./periodic-reporting-brief.js?v=20261230-pr42";
+import { story } from "./periodic-reporting-story.js?v=20261230-pr42";
+import * as M from "./periodic-reporting-model.js?v=20261230-pr42";
+import * as E from "./periodic-reporting-evidence.js?v=20261230-pr42";
+import { diagnosticsModel, diagnosticsButton } from "./periodic-reporting-diagnostics.js?v=20261230-pr42";
+import { readinessHtml } from "./periodic-reporting-readiness.js?v=20261230-pr42";
+import { detailHtml } from "./periodic-reporting-detail.js?v=20261230-pr42";
 
 
 

@@ -18,7 +18,7 @@ The daily, weekly and monthly reports keep one reading, `managementView`, for th
 | Materials stock value | Total at known rates, split into Raw Materials (RM), Packing Materials (PM) and Indirect Materials & Utilities (IND). A share is shown only when the parts make up the total. | `materials` |
 | Priority RM and PM shortages | See below. | `material_shortages`, `material_quantities` |
 | Finished goods by godown | Value and share at each godown, as one bar and one row each. No stock-out count is given for a godown. | `finished_goods.by_godown`, else the value only |
-| Priority SKU shortages | A SKU with the same MRP inside and outside Kerala is kept at one godown and moved when needed, so its stock and forecast demand are taken over all godowns together. A SKU with a separate Outside Kerala MRP is judged there on its own, and Head Office Inside Kerala with Kozhikode together. A SKU without both MRPs is judged over all godowns. Out of stock: no stock against forecast demand. Low: stock above zero and under one month of that demand. Order: largest shortfall against one month of demand, in packs. SKUs are counted once. Negative stock and missing evidence are counted apart. Batches in production are not counted. | `finished_goods.priority_skus` (proposed), else "not available" |
+| Priority SKU shortages | A SKU with the same MRP inside and outside Kerala is kept at one godown and moved when needed, so its stock and forecast demand are taken over all godowns together. A SKU with a separate Outside Kerala MRP is judged there on its own, and Head Office Inside Kerala with Kozhikode together. A SKU without both MRPs is judged over all godowns. The measure is MOS exactly as Stock Checker defines it (stock divided by the monthly forecast); Inside Kerala with Kozhikode is Fill Planner's IK region. Out of stock: MOS zero. Low: stock above zero and MOS under one. Traded products have no MOS there and are not listed. Order: largest shortfall against one month of demand, in packs. SKUs are counted once. Negative stock and missing evidence are counted apart. Batches in production are not counted. | `finished_goods.priority_skus` (proposed), else "not available" |
 | Finance position | Net payables, net receivables, receivables as a percentage of payables, and which is higher by how much, from the exact balances. No percentage when payables are not above zero or receivables are negative. It says nothing about cash. | `finance` |
 
 ### Priority RM and PM shortages
@@ -60,18 +60,25 @@ Five cards with light fills: Sales, Production, Materials, Finished Goods, Finan
 
 Synthetic infographics are 2,612 px (daily), 2,658 px (weekly) and 2,654 px (monthly) high at 1,080 px wide. Main PDF pages: 3, 4 and 4, within the limits of 3, 4 and 5.
 
-The release token is `20261230-pr41`, so an installed app cannot serve older files.
+The release token is `20261230-pr42`, so an installed app cannot serve older files.
 
 ## Second server package (proposed, not applied)
 
 | File | SHA-256 (LF) |
 | --- | --- |
-| `supabase/migrations/20261231100000_periodic_fg_priority_skus.sql` | `563e7dd6a48736ace0f9317d4efe5dbe6ecefc053ab19cfdb5503511887b0ad3` |
-| `scripts/periodic-reporting/fg-priority-rollback.sql` | `8613a65069c151c067b20e252584a433ace2d76cc433d05804999f2f187533a7` |
+| `supabase/migrations/20261231100000_periodic_fg_priority_skus.sql` | `1f2542b981fe1f76b12efb5aefcefed0f13fc64ade5b6f841ae21b5cdbd0ebfb` |
+| `scripts/periodic-reporting/fg-priority-rollback.sql` | `55a9c316b3d1e2f1915129fd4b65f89688b0c67541139df02e57d072914a3759` |
 
-It adds one key, `priority_skus`, to the same read-only function. It adds no request, table, index, grant or timeout, and every existing key keeps its value. Both files check the function's fingerprint before and after. The acceptance compares the list with an independent count from the source tables, and covers second apply, rollback, re-apply, and rollback in the wrong order. On 650 synthetic SKUs the function took 92 and 90 ms before and 95 and 94 ms after.
+It adds one key, `priority_skus`, to the same read-only function. It adds no request, table, index, grant or timeout, and every existing key keeps its value. Both files check the function's fingerprint before and after. The acceptance requires the list, its stock, demand and MOS to equal `v_stock_checker` row for row, and covers second apply, rollback, re-apply, and rollback in the wrong order. On 650 synthetic SKUs the function took 100 and 102 ms before and 110 and 111 ms after.
 
-The earlier alert counts for one SKU at one godown (`zero_demand_stock`, `low_demand_cover`) are no longer shown as shortages on any output: a zero at one godown can be ordinary storage.
+### Checked against what already existed
+
+| Existing | Why it does not replace the list |
+| --- | --- |
+| Stock Checker MOS (`v_stock_checker`) | The measure is the same and is reused. Its view has its own module permission and a screen of its own; the report cannot read it for every report reader. |
+| Fill Planner (`fill_result`) | Plans one product at a time, with adjusted demand. |
+| Finished Goods SKU page (`get_mis_finished_goods_sku_page`) | A paged screen list. It would need another request, and has no order by shortfall and no Kerala total. |
+| Critical stock item (alerts `zero_demand_stock`, `low_demand_cover`) | Judges one SKU at one godown, and names one SKU while stock evidence is partial. This list replaces it in the report; the Alerts screen is unchanged. |
 
 ## First server package (applied 30 December 2026)
 

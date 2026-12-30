@@ -1,9 +1,9 @@
 // Periodic Management Reporting — the one management reading of a report (issue #641). The screen, the infographic and the PDF all render this model, so a
 // measure cannot differ between them. Pure and DOM-free. It only arranges and words what the server supplied: it never calculates a shortage, a coverage
 // class or an uncovered quantity. The one order it sets is rankShortages below, from the server's own counts. Absent or unusable material evidence gives "not assessed", never a zero and never the old table.
-import { num, fmtInt, fmtQty, fmtPct, fmtDate, fmtDateShort, MATERIAL_CLASS, materialClass } from "./periodic-reporting-contract.js?v=20261230-pr41";
-import * as M from "./periodic-reporting-model.js?v=20261230-pr41";
-import { sourceFreshness, freshnessNotes, interimStatus, priorityView, indRequirementPriority } from "./periodic-reporting-evidence.js?v=20261230-pr41";
+import { num, fmtInt, fmtQty, fmtPct, fmtDate, fmtDateShort, MATERIAL_CLASS, materialClass } from "./periodic-reporting-contract.js?v=20261230-pr42";
+import * as M from "./periodic-reporting-model.js?v=20261230-pr42";
+import { sourceFreshness, freshnessNotes, interimStatus, priorityView, indRequirementPriority } from "./periodic-reporting-evidence.js?v=20261230-pr42";
 
 const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -259,7 +259,7 @@ function productionViewModel(doc) {
   };
 }
 /** How a finished-goods shortage is judged. A SKU is not called out of stock because one godown is empty. */
-export const FG_SHORTAGE_BASIS = "A SKU with the same MRP inside and outside Kerala is kept at one godown and moved when needed, so its stock and demand are taken over all godowns together. A SKU with a separate Outside Kerala MRP is judged there on its own, and Head Office Inside Kerala with Kozhikode together. “Out of stock” means no stock against forecast demand; “low” means under one month of that demand. Quantities are packs in stock: batches in production are not counted.";
+export const FG_SHORTAGE_BASIS = "A SKU with the same MRP inside and outside Kerala is kept at one godown and moved when needed, so its stock and demand are taken over all godowns together. A SKU with a separate Outside Kerala MRP is judged there on its own, and Head Office Inside Kerala with Kozhikode together. MOS is months of stock: stock divided by the monthly forecast, as in Stock Checker. “Out of stock” means no stock against forecast demand; “low” means MOS under 1. Traded products have no MOS there and are not listed. Quantities are packs in stock: batches in production are not counted.";
 export const FG_NO_PRIORITY = "Named SKU shortages are not available in this report.";
 function fgViewModel(doc) {
   const f = M.dataOf(doc, "finished_goods") ? M.inventoryVm(doc, "finished_goods") : null;
@@ -269,7 +269,7 @@ function fgViewModel(doc) {
   const godowns = gd ? { rows: gd.rows.map((r) => ({ ...r, amount: r.value, value: money(r.value), share: gd.reconciled && gd.total > 0 && r.value >= 0 ? r.value / gd.total : null })),
     gap: gd.sum === null ? "One or more godowns have no value." : gd.reconciled ? "" : `The godowns differ from the total by ${money(Math.abs(gd.sum - gd.total))}.` } : null;
   const pk = M.fgPriority(doc), packs = (n) => fmtInt(Math.round(n));
-  const priority = pk ? { ...pk, rows: pk.rows.map((r) => ({ ...r, stockText: packs(r.stock), demandText: packs(r.demand), gapText: packs(r.demand - r.stock) })),
+  const priority = pk ? { ...pk, rows: pk.rows.map((r) => ({ ...r, mosText: r.mos === 0 && !r.out ? "<0.001" : r.mos.toFixed(3), stockText: packs(r.stock), demandText: packs(r.demand), gapText: packs(r.demand - r.stock) })),
     apart: [pk.nowhere ? `Of those out of stock, ${fmtInt(pk.nowhere)} ${pk.nowhere === 1 ? "has" : "have"} no stock in any godown.` : "", pk.negative ? `${fmtInt(pk.negative)} ${pk.negative === 1 ? "SKU has" : "SKUs have"} negative stock.` : "", pk.missing ? `${fmtInt(pk.missing)} ${pk.missing === 1 ? "SKU lacks" : "SKUs lack"} stock or forecast records and ${pk.missing === 1 ? "is" : "are"} not assessed.` : ""].filter(Boolean).join(" ") } : null;
   return { available: true, godowns, priority, value: money(s.stock_value?.overall), skus: num(s.skus), zero: cov?.zero ?? null, below1: cov?.below1 ?? null, negative: cov?.negative ?? null,
     high: hc ? { skus: hc.skus, value: hc.value !== null ? money(hc.value) : "" } : null, asOf: d.asOf ? fmtDateShort(d.asOf) : "" };

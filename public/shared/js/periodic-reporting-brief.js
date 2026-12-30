@@ -2,12 +2,12 @@
 // A compact, plain-language one-page summary: one small card per Executive Intelligence lens (Sales Performance, Production Performance, Finished Goods,
 // Materials Inventory, Finance). Management Alerts are deliberately not part of it. Every figure carries its description and unit; nothing here is
 // derived beyond what the server returned. The same briefing is the WhatsApp infographic and the opening page of the PDF.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, materialClass } from "./periodic-reporting-contract.js?v=20261230-pr41";
-import { esc } from "./periodic-reporting-charts.js?v=20261230-pr41";
-import * as M from "./periodic-reporting-model.js?v=20261230-pr41";
-import * as E from "./periodic-reporting-evidence.js?v=20261230-pr41";
-import { footerText } from "./periodic-reporting-footer.js?v=20261230-pr41";
-import { managementView, money, PACKED_LABEL, ACTIVITY_BASIS, FG_NO_PRIORITY } from "./periodic-reporting-management.js?v=20261230-pr41";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, materialClass } from "./periodic-reporting-contract.js?v=20261230-pr42";
+import { esc } from "./periodic-reporting-charts.js?v=20261230-pr42";
+import * as M from "./periodic-reporting-model.js?v=20261230-pr42";
+import * as E from "./periodic-reporting-evidence.js?v=20261230-pr42";
+import { footerText } from "./periodic-reporting-footer.js?v=20261230-pr42";
+import { managementView, money, PACKED_LABEL, ACTIVITY_BASIS, FG_NO_PRIORITY } from "./periodic-reporting-management.js?v=20261230-pr42";
 
 export const ORG_NAME = "Santhigiri Ayurveda Siddha Vaidyasala";
 const hasV = (v) => v !== null && v !== undefined && v !== "" && !Number.isNaN(Number(v));
@@ -271,8 +271,8 @@ function fgCardMi(g, { more, ig }) {
   const d = g.godowns, p = g.priority, n = ig ? 3 : 8;
   const value = d ? valuationHtml(d.rows) + miNote(d.gap) : miNote("The value by godown is not available.");
   const head = !p ? miNote(FG_NO_PRIORITY) : `<p class="mi-ph"><b>Priority SKU Shortages</b><span>${p.positions ? `<b class="mi-red">${esc(fmtInt(p.out))}</b> out of stock, <b class="mi-amb">${esc(fmtInt(p.low))}</b> low` : "No SKU short"}</span></p>`;
-  const list = p?.rows.length ? `<table class="mi-tbl mi-pr"><thead><tr><th>SKU</th><th class="n">In stock</th><th class="n mi-q">Monthly demand</th></tr></thead><tbody>${p.rows.slice(0, n).map((r) => `<tr><th>${skuName(r.name)}${r.market ? ` <span class="mi-mk">${esc(r.market)}</span>` : ""}</th><td class="n${r.out ? " mi-red" : ""}">${esc(r.stockText)}</td><td class="n mi-q"><b>${esc(r.demandText)}</b></td></tr>`).join("")}</tbody></table>` : "";
-  const basis = !p ? "" : ig ? "Packs against monthly demand. SKUs with one MRP: all godowns together." : `${p.rows.length ? "Largest shortfall against one month of demand first, in packs. " : ""}SKUs with one MRP are counted over all godowns together.`;
+  const list = p?.rows.length ? `<table class="mi-tbl mi-pr"><thead><tr><th>SKU</th><th class="n mi-sh">In stock</th><th class="n mi-dm">Monthly demand</th><th class="n mi-mo">MOS</th></tr></thead><tbody>${p.rows.slice(0, n).map((r) => `<tr><th>${skuName(r.name)}${r.market ? ` <span class="mi-mk">${esc(r.market)}</span>` : ""}</th><td class="n mi-sh">${esc(r.stockText)}</td><td class="n">${esc(r.demandText)}</td><td class="n${r.out ? " mi-red" : ""}"><b>${esc(r.mosText)}</b></td></tr>`).join("")}</tbody></table>` : "";
+  const basis = !p ? "" : ig ? "MOS as in Stock Checker. SKUs with one MRP: all godowns together." : `${p.rows.length ? "Largest shortfall against one month of demand first, in packs. MOS is months of stock, as in Stock Checker. " : ""}SKUs with one MRP are counted over all godowns together.`;
   return miCard("fg", { big: g.value, unit: "stock value", asOf: g.asOf ? `stock ${g.asOf}` : "", more }, value + head + list + (miNote(basis) + (ig ? "" : miNote(p?.apart))));
 }
 function financeCardMi(f, { more }) {

@@ -28,7 +28,7 @@ export const REVIEWED_SERVER_MIGRATIONS = Object.freeze({
   // Periodic Reporting named Finished Goods shortages: prepared for development and testing on the owner's request of 30 Dec 2026. NOT applied to production;
   // deployment needs a separate approval. Exact path + head branch + LF SHA-256; anything else is still rejected.
   "supabase/migrations/20261231100000_periodic_fg_priority_skus.sql": Object.freeze({
-    sha256: "563e7dd6a48736ace0f9317d4efe5dbe6ecefc053ab19cfdb5503511887b0ad3",
+    sha256: "1f2542b981fe1f76b12efb5aefcefed0f13fc64ade5b6f841ae21b5cdbd0ebfb",
     heads: Object.freeze(["claude/bold-albattani-jk5tnc"]),
   }),
   // Periodic Reporting management indicators (PR #735): applied to production 30 Dec 2026 with explicit owner approval. Exact path + head branch + LF SHA-256.

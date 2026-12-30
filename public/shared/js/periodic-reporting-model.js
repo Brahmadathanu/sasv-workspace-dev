@@ -1,7 +1,7 @@
 // Periodic Management Reporting — presentation model (pure, DOM-free).
 // Arranges server section payloads for display. It never derives a business figure: no growth, no totals across incompatible units,
 // no completion, no plan attainment. Counts are counts of rows the server returned; quantities stay in their own unit.
-import { hasPayload, num, statusInfo, fmtInrFull, fmtInt, fmtPkg, fmtDate, fmtDateShort, fmtInstant, MATERIAL_CLASS } from "./periodic-reporting-contract.js?v=20261230-pr41";
+import { hasPayload, num, statusInfo, fmtInrFull, fmtInt, fmtPkg, fmtDate, fmtDateShort, fmtInstant, MATERIAL_CLASS } from "./periodic-reporting-contract.js?v=20261230-pr42";
 import { summaryModel, groupBatches, pipelineRow, skuRowModel, exceptionModel, pipelineStateLabel, evidenceLabel, measureLabel, humanise, productLabel } from "./ei-production-model.js?ei-r8=24";
 
 export const sec = (doc, key) => (doc?.sections && doc.sections[key]) || null;
@@ -592,9 +592,9 @@ export function fgPriority(doc) {
   const p = obj(dataOf(doc, "finished_goods")?.priority_skus);
   if (p?.contract !== "FG_PRIORITY_SKUS_V1" || !Array.isArray(p.rows)) return null;
   const n = Object.fromEntries([["out", "out_of_stock_skus"], ["nowhere", "no_stock_anywhere_skus"], ["low", "low_skus"], ["negative", "negative_skus"], ["missing", "not_assessed_skus"], ["positions", "positions"]].map(([k, c]) => [k, num(p[c])]));
-  const rows = p.rows.map((r) => ({ name: r?.item ? `${r.item}${num(r.pack_size) !== null ? `, ${fmtPkg(r.pack_size)} ${r.uom === "Nos" ? "nos" : r.uom || ""}`.trimEnd() : ""}` : "", market: FG_MARKET[r?.market], out: r?.state === "OUT_OF_STOCK", state: r?.state, stock: num(r?.stock), demand: num(r?.monthly_demand) }));
+  const rows = p.rows.map((r) => ({ name: r?.item ? `${r.item}${num(r.pack_size) !== null ? `, ${fmtPkg(r.pack_size)} ${r.uom === "Nos" ? "nos" : r.uom || ""}`.trimEnd() : ""}` : "", market: FG_MARKET[r?.market], out: r?.state === "OUT_OF_STOCK", state: r?.state, stock: num(r?.stock), demand: num(r?.monthly_demand), mos: num(r?.mos) }));
   if (Object.values(n).some((v) => v === null || v < 0) || n.nowhere > n.out || n.out + n.low > n.positions || rows.length > n.positions || (n.positions > 0 && !rows.length)
-    || rows.some((r) => !r.name || r.market === undefined || !FG_STATE.has(r.state) || r.stock === null || !(r.demand > r.stock) || r.out !== (r.stock === 0))) return null;
+    || rows.some((r) => !r.name || r.market === undefined || !FG_STATE.has(r.state) || r.stock === null || !(r.demand > r.stock) || r.mos === null || r.mos < 0 || r.mos >= 1 || r.out !== (r.stock === 0))) return null;
   return { ...n, rows };
 }
 /** Sales by the customer's district (SALES_DISTRICTS_V1), only when it covers the same sales as the territory ranking beside it; otherwise null and the region ranking stands. */

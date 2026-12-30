@@ -1,12 +1,12 @@
 // Periodic Management Reporting — the "More detail" overlay of each on-screen card.
 // Compact ERP tables and plain figures only (no charts, no tiles). Every number is a server figure; nothing is derived beyond shares the server returned.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, periodLabel } from "./periodic-reporting-contract.js?v=20261230-pr41";
-import { esc } from "./periodic-reporting-charts.js?v=20261230-pr41";
-import * as M from "./periodic-reporting-model.js?v=20261230-pr41";
-import * as E from "./periodic-reporting-evidence.js?v=20261230-pr41";
-import { matrixModel, numericCol } from "./periodic-reporting-matrix.js?v=20261230-pr41";
-import { materialsView, managementView, SHORTAGE_BASIS, QUANTITY_BASIS, INDIRECT_BASIS, COVERAGE_LABEL, PACKED_LABEL, ACTIVITY_BASIS, FG_SHORTAGE_BASIS, FG_NO_PRIORITY } from "./periodic-reporting-management.js?v=20261230-pr41";
-import { inrWords, longDate, pipelineTable, materialsMatrix, priorityMaterialLine } from "./periodic-reporting-brief.js?v=20261230-pr41";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, periodLabel } from "./periodic-reporting-contract.js?v=20261230-pr42";
+import { esc } from "./periodic-reporting-charts.js?v=20261230-pr42";
+import * as M from "./periodic-reporting-model.js?v=20261230-pr42";
+import * as E from "./periodic-reporting-evidence.js?v=20261230-pr42";
+import { matrixModel, numericCol } from "./periodic-reporting-matrix.js?v=20261230-pr42";
+import { materialsView, managementView, SHORTAGE_BASIS, QUANTITY_BASIS, INDIRECT_BASIS, COVERAGE_LABEL, PACKED_LABEL, ACTIVITY_BASIS, FG_SHORTAGE_BASIS, FG_NO_PRIORITY } from "./periodic-reporting-management.js?v=20261230-pr42";
+import { inrWords, longDate, pipelineTable, materialsMatrix, priorityMaterialLine } from "./periodic-reporting-brief.js?v=20261230-pr42";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation, STATUS_TEXT } from "./ei-alerts-model.js?ei-r8=24";
 
@@ -102,7 +102,7 @@ function fg(doc) {
   if (cov) act.push(["SKUs with zero stock", esc(fmtInt(cov.zero))], ["SKUs under one month of cover (stock above zero)", esc(fmtInt(cov.below1))], ["SKUs with negative stock", esc(fmtInt(cov.negative))]);
   const { godowns: gd, priority: pk } = managementView(doc).fg;
   const godowns = (gd ? table(["Godown", { h: "Stock value", n: 1 }, { h: "Share", n: 1 }], gd.rows.map((r) => [esc(r.name), esc(r.value), esc(r.share === null ? "—" : fmtPct(r.share * 100))]), "Stock value by godown") + (gd.gap ? note(gd.gap) : "") : "")
-    + (pk ? (pk.rows.length ? table(["SKU", "Market", "State", { h: "In stock", n: 1 }, { h: "Monthly demand", n: 1 }, { h: "Short of one month", n: 1 }], pk.rows.map((r) => [esc(r.name), esc(r.market || "All"), r.out ? "Out of stock" : "Low", esc(r.stockText), esc(r.demandText), esc(r.gapText)]), `Priority SKU shortages, in packs${pk.positions > pk.rows.length ? ` (first ${fmtInt(pk.rows.length)} of ${fmtInt(pk.positions)})` : ""}`) : note("No SKU is short.")) + note(`${fmtInt(pk.out)} SKUs out of stock, ${fmtInt(pk.low)} low. ${pk.apart}`.trim()) + note(FG_SHORTAGE_BASIS) : note(FG_NO_PRIORITY));
+    + (pk ? (pk.rows.length ? table(["SKU", "Market", "State", { h: "In stock", n: 1 }, { h: "Monthly demand", n: 1 }, { h: "MOS", n: 1 }, { h: "Short of one month", n: 1 }], pk.rows.map((r) => [esc(r.name), esc(r.market || "All"), r.out ? "Out of stock" : "Low", esc(r.stockText), esc(r.demandText), esc(r.mosText), esc(r.gapText)]), `Priority SKU shortages, in packs${pk.positions > pk.rows.length ? ` (first ${fmtInt(pk.rows.length)} of ${fmtInt(pk.positions)})` : ""}`) : note("No SKU is short.")) + note(`${fmtInt(pk.out)} SKUs out of stock, ${fmtInt(pk.low)} low. ${pk.apart}`.trim()) + note(FG_SHORTAGE_BASIS) : note(FG_NO_PRIORITY));
   const statusTbl = cov ? table(["Stock cover (every SKU in exactly one status)", { h: "SKUs", n: 1 }, { h: "Stock value", n: 1 }], cov.rows.map((r) => [esc(r.label), esc(fmtInt(r.skus)), esc(r.value === null ? (r.skus === 0 ? "—" : "n/a") : money(r.value))]).concat([[`<b>All SKUs</b>`, `<b>${esc(fmtInt(cov.sum))}</b>`, `<b>${esc(cov.valueSum === null ? "n/a" : money(cov.valueSum))}</b>`]]), "Items by stock cover") : "";
   return { title: "Finished Goods", sub: sd.asOf ? `Stock as at ${fmtDate(sd.asOf)}` : "Latest stock position", body: `<div class="ps-two">${act.length ? kv(act, "All godowns together") : ""}${kv(rows, "Position")}</div>${godowns}${statusTbl}`, fine: "Items by stock cover take every SKU over all godowns together, with or without demand, so their zero-stock count differs from the shortages above." };
 }

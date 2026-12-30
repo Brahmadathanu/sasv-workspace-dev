@@ -3,9 +3,9 @@
 // the CURRENT active batches: it never states a physical shortage, a work stoppage, a ready batch or a readiness percentage. physical_shortage_count,
 // work_stoppage_count and ready_batch_count are deliberately null on the server and are never shown as zero. A missing, withheld, old or conflicting
 // contract fails closed: the report says the evidence is not available and prints no readiness reading from legacy flags.
-import { hasPayload, num, fmtInt, fmtQty, fmtDate, fmtInstant, indTerms } from "./periodic-reporting-contract.js?v=20261230-pr41";
-import { sec, pipelineVm, PIPELINE_ORDER, STAGE_NAME, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261230-pr41";
-import { readinessOf, readinessNote } from "./periodic-reporting-readiness.js?v=20261230-pr41";
+import { hasPayload, num, fmtInt, fmtQty, fmtDate, fmtInstant, indTerms } from "./periodic-reporting-contract.js?v=20261230-pr42";
+import { sec, pipelineVm, PIPELINE_ORDER, STAGE_NAME, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261230-pr42";
+import { readinessOf, readinessNote } from "./periodic-reporting-readiness.js?v=20261230-pr42";
 
 const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
 const arr = (v) => (Array.isArray(v) ? v : []);

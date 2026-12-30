@@ -2,13 +2,13 @@
 // A concise, designed management report built entirely as vector graphics and text: headline tiles, charts, short narratives and selected schedules.
 // It is not an extract: exhaustive evidence stays in the on-screen report. The only arithmetic here is adding or counting rows already in the document,
 // used for an internal reconciliation that is reported as a short note (and any difference), never as pages of assertions.
-import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261230-pr41";
-import * as M from "./periodic-reporting-model.js?v=20261230-pr41";
-import * as E from "./periodic-reporting-evidence.js?v=20261230-pr41";
-import { managementView, money, COVERAGE_LABEL, SHORTAGE_BASIS, QUANTITY_BASIS, INDIRECT_BASIS, PACKED_LABEL, ACTIVITY_BASIS, FG_SHORTAGE_BASIS, FG_NO_PRIORITY } from "./periodic-reporting-management.js?v=20261230-pr41";
-import { footerText } from "./periodic-reporting-footer.js?v=20261230-pr41";
-import { KINDS, fmtDate, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261230-pr41";
-import { briefingDate, ORG_NAME, inrWords } from "./periodic-reporting-brief.js?v=20261230-pr41";
+import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261230-pr42";
+import * as M from "./periodic-reporting-model.js?v=20261230-pr42";
+import * as E from "./periodic-reporting-evidence.js?v=20261230-pr42";
+import { managementView, money, COVERAGE_LABEL, SHORTAGE_BASIS, QUANTITY_BASIS, INDIRECT_BASIS, PACKED_LABEL, ACTIVITY_BASIS, FG_SHORTAGE_BASIS, FG_NO_PRIORITY } from "./periodic-reporting-management.js?v=20261230-pr42";
+import { footerText } from "./periodic-reporting-footer.js?v=20261230-pr42";
+import { KINDS, fmtDate, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261230-pr42";
+import { briefingDate, ORG_NAME, inrWords } from "./periodic-reporting-brief.js?v=20261230-pr42";
 
 const PW = 595.28, PH = 841.89, ML = 36, W = PW - 2 * ML, TOP = 62, BOT = PH - 48;
 const INK = "#1b2428", MUTE = "#5d6b70", RULE = "#b9c4c7", HAIR = "#dde4e6", HEAD = "#eceff0", ZEBRA = "#f6f8f8", ACC = "#0f5f54";
@@ -488,7 +488,7 @@ function finishedSection(f, doc, v) {
   if (!p) f.note(FG_NO_PRIORITY);
   else {
     f.h2(`Priority SKU Shortages: ${fmtInt(p.out)} SKUs out of stock, ${fmtInt(p.low)} low`, { keep: 90 });
-    if (p.rows.length) f.table({ cols: [{ h: "SKU" }, { h: "Market" }, { h: "In stock", n: 1 }, { h: "Monthly demand", n: 1 }, { h: "Short of one month", n: 1 }], rows: p.rows.slice(0, shown).map((r) => [r.name, r.market || "All", r.stockText, r.demandText, r.gapText]), widths: [200, 80, 60, 80, 85], size: 7.8, maxLines: 2 });
+    if (p.rows.length) f.table({ cols: [{ h: "SKU" }, { h: "Market" }, { h: "In stock", n: 1 }, { h: "Monthly demand", n: 1 }, { h: "MOS", n: 1 }, { h: "Short of one month", n: 1 }], rows: p.rows.slice(0, shown).map((r) => [r.name, r.market || "All", r.stockText, r.demandText, r.mosText, r.gapText]), widths: [185, 75, 55, 80, 45, 90], size: 7.8, maxLines: 2 });
     f.note([p.rows.length ? `In packs, largest shortfall first.${p.positions > shown ? ` The first ${Math.min(shown, p.rows.length)} of ${fmtInt(p.positions)} are shown; one SKU can be short in both markets.` : ""}` : "", p.apart, FG_SHORTAGE_BASIS].filter(Boolean).join(" "));
   }
   const cov = M.fgCoverage(doc);

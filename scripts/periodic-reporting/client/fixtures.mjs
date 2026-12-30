@@ -583,8 +583,8 @@ export function withIndicators(doc, { districts = true, godowns = true, priority
       .map(([code, name, stock_value, applicable_skus, out_of_stock_skus, low_skus, negative_skus, not_assessed_skus]) => ({ code, name, stock_value, applicable_skus, out_of_stock_skus, low_skus, negative_skus, not_assessed_skus })) };
   }
   if (priority && f) {
-    const row = ([item, pack_size, uom, market, stock, monthly_demand], i) => ({ rank: i + 1, sku_id: 9000 + i, item, pack_size, uom, market, state: stock ? "LOW" : "OUT_OF_STOCK", stock, monthly_demand });
-    f.priority_skus = { contract: "FG_PRIORITY_SKUS_V1", low_cover_months: 1, out_of_stock_skus: 18, no_stock_anywhere_skus: 6, low_skus: 27, negative_skus: 1, not_assessed_skus: 9, positions: 47,
+    const row = ([item, pack_size, uom, market, stock, monthly_demand], i) => ({ rank: i + 1, sku_id: 9000 + i, item, pack_size, uom, market, state: stock ? "LOW" : "OUT_OF_STOCK", stock, monthly_demand, mos: Math.round((stock / monthly_demand) * 1000) / 1000 });
+    f.priority_skus = { contract: "FG_PRIORITY_SKUS_V1", mos_basis: "STOCK_CHECKER", low_mos_below: 1, out_of_stock_skus: 18, no_stock_anywhere_skus: 6, low_skus: 27, negative_skus: 1, not_assessed_skus: 9, positions: 47,
       rows: [["Synthetic Rasayanam A", 100, "g", "KERALA", 410, 5200], ["Synthetic Thailam B", 200, "mL", "ALL", 0, 1450], ["Synthetic Choornam C", 50, "g", "OUTSIDE_KERALA", 0, 960], ["Synthetic Arishtam D", 450, "mL", "KERALA", 340, 1280], ["Synthetic Gulika E", 100, "Nos", "ALL", 95, 870],
         ["Synthetic Lepam F", 15, "g", "OUTSIDE_KERALA", 45, 640], ["Synthetic Keram G", 200, "mL", "KERALA", 0, 520], ["Synthetic Syrup H", 100, "mL", "ALL", 210, 700], ["Synthetic Kanji I", 500, "g", "ALL", 0, 310]].map(row) };
   }
