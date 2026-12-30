@@ -13,15 +13,16 @@ The daily, weekly and monthly reports keep one reading, `managementView`, for th
 | Leading district | Highest sales value by the customer's district, with its share. "(mapped sales)" is added when the unmapped sales are larger than the lead over the next district. If the server sends no districts, or they do not cover the same sales as the region list, the region is shown and named as a region. | `sales_territory.districts` (proposed), else `sales_territory` |
 | Unmapped sales | Sales without a district (or region), as one figure with its causes: incomplete debtor KYC, customer not linked to a debtor, debtor not yet classified, none recorded. Hidden under 0.05% of sales. Never ranked as a territory. | `sales_territory.unassigned_reasons` |
 | Active batches | Current batches by stage. A snapshot, kept apart from the period's activity. | `pipeline` |
-| Transferred to FG stores | Packs in the period, across the distinct SKUs on the transfer lines. The SKU count is shown only when those lines are complete and add up to the packs. | `production_summary`, `filling_packing` |
-| Materials stock value | Total at known rates, split into raw, packing and consumables. A share is shown only when the parts make up the total. | `materials` |
-| Critical shortages | See below. | `material_shortages`, `material_quantities` |
-| Finished goods by godown | Value and share at each godown; SKUs out of stock; SKUs low. Only SKUs with forecast demand at that godown count. Low is under one month of cover and excludes out of stock. Negative stock and missing evidence are counted apart. | `finished_goods.by_godown` (proposed), else the value only |
+| Bottling/packing completed | Packs filled in the period, across the distinct SKUs on the FILLING lines. "Completed" is supported: the server writes these lines only from work-log entries marked Done, on their completion date, and removes them if the entry leaves Done. Final packing and labelling-only steps after bottling are not counted again. | `production_summary`, `filling_packing` |
+| Transferred to FG stores | Packs in the period, across the distinct SKUs on the transfer lines. The SKU count is shown only when those lines are complete and add up to the packs; the same rule applies to the packing count. The two activities are separate and need not match in a period. | `production_summary`, `filling_packing` |
+| Materials stock value | Total at known rates, split into Raw Materials (RM), Packing Materials (PM) and Indirect Materials & Utilities (IND). A share is shown only when the parts make up the total. | `materials` |
+| Priority RM and PM shortages | See below. | `material_shortages`, `material_quantities` |
+| Finished goods by godown | Value and share at each godown; out-of-stock SKUs; low-stock SKUs. Only SKUs with forecast demand at that godown count. Low is under one month of cover and excludes out of stock. Negative stock and missing evidence are counted apart. | `finished_goods.by_godown` (proposed), else the value only |
 | Finance position | Net payables, net receivables, receivables as a percentage of payables, and which is higher by how much, from the exact balances. No percentage when payables are not above zero or receivables are negative. It says nothing about cash. | `finance` |
 
-### Critical shortages
+### Priority RM and PM shortages
 
-All raw and packing materials that the server records as short for the batch queue. There is no cut-off and no second calculation. The order is:
+The totals cover every raw and packing material that the server records as short for the batch queue. "Priority" is the order only. There is no cut-off, no second calculation, and no material is classified as critical. The order is:
 
 1. batches short that are already in production;
 2. all batches short;
@@ -29,21 +30,36 @@ All raw and packing materials that the server records as short for the batch que
 4. open requirement lines;
 5. the server's impact rank, then the name.
 
-A material short only for batches not yet started keeps its place. "Below need" means the stock is under one batch's own need. "Shared" means it would do for one batch, but other batches claim it. Queue allocation flags are a planning status and are not counted. Materials without usable stock evidence are listed apart as not assessed.
+A material short only for batches not yet started keeps its place. "Below need" means the stock is under one batch's own need. "Shared" means it would do for one batch, but other batches claim it. Queue allocation flags are a planning status and are not counted.
 
-The infographic shows the first two of each class, the screen four, the PDF four to six, and Annexure A and the details panel every one. The screen, details and PDF state the meaning and the order.
+**Quantity.** Four quantities are kept apart:
 
-### Consumables
+| Quantity | Meaning | Where |
+|---|---|---|
+| Short quantity | What the queued batches need beyond recorded stock, before any indents. Not a purchase quantity. | Every format |
+| Approved indents | Approved and not recorded as received. Approval does not confirm an order or a receipt. | Details, Annexure A |
+| Not covered by indents | Short quantity less those indents, never below zero. | Details, Annexure A |
+| Further indents | The whole month's plan, separate from the queue. | Details, PDF |
 
-The value is shown everywhere. An item is named as short only on the server's certified low cover. The limitation (no agreed minimum levels are recorded) is stated in the details and the PDF, not in the infographic.
+The infographic shows the first three of each class (material, batches affected, short quantity). The screen shows five and adds batches in production. The details panel and Annexure A show every one. A reader without procurement access sees no quantity.
+
+**Not assessed.** Materials whose stock record cannot be used (not linked, not in the latest load, negative, or in another unit) are never counted as short or as adequate. The infographic says how many require stock-record verification; the details and the PDF give the causes and the materials.
+
+### Indirect Materials & Utilities (IND)
+
+The value is shown everywhere. An IND item is named as a shortage only when the server has an established requirement for it (12 months of recorded use, or an operator plan) that exceeds stock and open indents. Zero stock, low cover and provisional readings are never shown as a shortage. An item can stand at zero because its use has stopped or moved to another pack size. The lowest recorded cover appears only in the details, as an observation. The limitation (no agreed minimum levels are recorded) is stated in the details and the PDF, not in the infographic.
+
+"Consumables" is no longer used in the periodic reports. Server codes and database names are unchanged.
 
 ## Presentation
 
+The Materials card gives the total value, one stacked bar and one row for each class, then the RM shortages and the PM shortages as separate full-width tables. Values and units never wrap apart.
+
 Five cards with light fills: Sales, Production, Materials, Finished Goods, Finance Position. Red and amber mark adverse figures only. Stages use one teal scale that darkens as a batch advances, with mixed stages in violet, on all formats. Indent coverage, stock cover over six months, ageing and unmatched payments moved to the details and the PDF. The dark headline band and the earlier card styles were removed.
 
-Synthetic infographics are 1,922 px (daily), 1,970 px (weekly) and 1,964 px (monthly) high at 1,080 px wide. Main PDF pages: 3, 4 and 4, within the limits of 3, 4 and 5.
+Synthetic infographics are 2,416 px (daily), 2,464 px (weekly) and 2,458 px (monthly) high at 1,080 px wide. Main PDF pages: 3, 4 and 4, within the limits of 3, 4 and 5.
 
-The release token is `20261230-pr39`, so an installed app cannot serve older files.
+The release token is `20261230-pr40`, so an installed app cannot serve older files.
 
 ## Server package (proposed, not applied)
 
@@ -72,5 +88,5 @@ The district figures use 240 districts that all sold, more than the reader's pag
 - Production cost of the additions is not measured. That needs the approved deployment.
 - With more than 200 selling districts in a period, the unmapped figure comes from the region list.
 - The monthly region read could use the faster reader the districts use (about 160 ms in place of 610 ms), but it would lose two evidence fields. Left unchanged.
-- **Consumables:** decide which items are stock-maintained, which are consumed on purchase and which are managed otherwise; then agree monitoring and replenishment rules. No minimum level, mapping or replenishment assumption was added here.
+- **IND:** decide which items are stock-maintained, which are consumed on purchase and which are managed otherwise; then agree monitoring and replenishment rules. No minimum level, mapping or replenishment assumption was added here.
 - The Monthly Manufacturing Statement is a separate later package.

@@ -167,10 +167,10 @@ test("materials value: RM, PM and IND parts add up to the total before rounding;
   for (const kind of KINDS) {
     const v = managementView(set(get(kind))).materials.stockValue;
     assert.equal(v.reconciled, true); assert.deepEqual(v.classes.slice(0, 3).map((c) => c.label), ["RM", "PM", "IND"]);
-    each(set(get(kind)), (t, k) => { assert.match(t, /Materials[\s\S]*(stock value|valued at known rates)/, k); if (k === "pdf") assert.match(t, /the parts add up to the total before rounding/, `${kind} ${k}`); assert.match(t, /Raw materials\s+\S{0,2}\s*10(\.00)? lakh/, `${kind} ${k}`); assert.match(t, /Consumables( and utilities)?\s+\S{0,2}\s*3,000/, `${kind} ${k}`); });
+    each(set(get(kind)), (t, k) => { assert.match(t, /Materials[\s\S]*(stock value|valued at known rates)/, k); if (k === "pdf") assert.match(t, /the parts add up to the total before rounding/, `${kind} ${k}`); assert.match(t, /Raw Materials \(RM\)\s+\S{0,2}\s*10(\.00)? lakh/, `${kind} ${k}`); assert.match(t, /Indirect Materials & Utilities \(IND\)\s+\S{0,2}\s*3,000/, `${kind} ${k}`); });
   }
   const broken = set(get("daily"), (d) => { d.by_category.find((c) => c.code === "IND").known_value = null; }), gap = managementView(broken).materials.stockValue;
-  assert.match(surfaces(broken).infographic, /Consumables not available.*(Split incomplete|split is incomplete)/i, "a split that does not make up the total is still said on the infographic");
+  assert.match(surfaces(broken).infographic, /Indirect Materials & Utilities \(IND\) not available.*(Split incomplete|split is incomplete)/i, "a split that does not make up the total is still said on the infographic");
   assert.match(gap.split, /IND not available/); assert.equal(gap.reconciled, false); assert.match(gap.note, /split is incomplete/);
   const off = managementView(set(get("daily"), (d) => { d.scope.known_value = 1300000; })).materials.stockValue;
   assert.match(off.note, /differ from the total/);
@@ -184,7 +184,7 @@ test("the not-assessed count equals the grouped worklist and its causes add up",
   const doc = withSupply(get("daily"), {}), m = managementView(doc).materials;
   assert.equal(m.notAssessedCount, 2);
   assert.equal(m.notAssessed.reduce((a, g) => a + g.materials.length, 0), m.notAssessedCount);
-  assert.match(m.notAssessedText, /^2 not assessed, not counted as short: /);
+  assert.match(m.notAssessedText, /^2 materials require stock-record verification, so they are not assessed for shortage\. Causes: /);
   assert.equal([...m.notAssessedText.split(": ")[1].matchAll(/(\d+) /g)].reduce((a, x) => a + Number(x[1]), 0), 2);
   assert.match(text(unassessedHtml(m.notAssessed)), /Materials not assessed: 2/);
 });

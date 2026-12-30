@@ -41,7 +41,7 @@ for (const [w, h] of [[320, 640], [390, 844], [768, 1024], [1280, 900]]) {
     assert.equal(app.mock.st.calls.filter((c) => c.args?.p_section === "exception_diagnostics").length, 1, "reopening does not read again");
     await p.click("[data-d=materials]"); await p.waitForSelector(".ps-dlg");
     const dlg = await p.evaluate(() => ({ overflow: document.documentElement.scrollWidth - innerWidth, text: document.querySelector(".ps-dlg").innerText }));
-    assert.equal(dlg.overflow, 0); assert.match(dlg.text, /Indirect materials \(consumables and fuel\): priority/); assert.match(dlg.text, /15 of 27/); assert.match(dlg.text, /Box Strap White 12 MM - 5 KG/); assert.match(dlg.text, /Gross requirement/); assert.match(dlg.text, /On open indents/); assert.match(dlg.text, /early indications?, not purchase recommendations/i);
+    assert.equal(dlg.overflow, 0); assert.match(dlg.text, /Indirect Materials & Utilities \(IND\): priority/); assert.match(dlg.text, /15 of 27/); assert.match(dlg.text, /Box Strap White 12 MM - 5 KG/); assert.match(dlg.text, /Gross requirement/); assert.match(dlg.text, /On open indents/); assert.match(dlg.text, /early indications?, not purchase recommendations/i);
     if (SHOTS) await p.screenshot({ path: `${SHOTS}/ind-detail-${w}.png`, fullPage: false });
     await p.keyboard.press("Escape");
     await app.close();

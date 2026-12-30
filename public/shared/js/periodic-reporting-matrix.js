@@ -2,8 +2,8 @@
 // It only arranges what the server supplied (priorityView): ranks, batch counts, cause distinctions and, where the server supplied them, requirement quantities
 // (gross requirement, stock, eligible open indents, net requirement). Nothing is calculated, estimated or defaulted here: a quantity the server did not supply is
 // a dash with a stated reason, never zero. Physical deficits and allocation conflicts (batch counts) are never presented as procurement requirements.
-import { fmtInt, fmtQty, fmtDate } from "./periodic-reporting-contract.js?v=20261230-pr39";
-import { QTY_STATES } from "./periodic-reporting-evidence.js?v=20261230-pr39";
+import { fmtInt, fmtQty, fmtDate } from "./periodic-reporting-contract.js?v=20261230-pr40";
+import { QTY_STATES } from "./periodic-reporting-evidence.js?v=20261230-pr40";
 
 const q = (v, uom) => (v === null || v === undefined ? "—" : `${fmtQty(v)}${uom ? ` ${uom}` : ""}`);
 export const BASIS = Object.freeze({
@@ -38,7 +38,7 @@ export function matrixModel(pv) {
       note: hasQty ? qtyNote(qs, k.items) : (qs?.note || NO_QTY) });
   }
   const iv = pv.indView;
-  if (iv) kinds.push({ kind: "IND", name: "Indirect materials (consumables and fuel)", tag: "IND", basis: BASIS.IND, hasQty: true, shown: iv.shown, ranked: iv.ranked, complete: iv.complete,
+  if (iv) kinds.push({ kind: "IND", name: "Indirect Materials & Utilities (IND)", tag: "IND", basis: BASIS.IND, hasQty: true, shown: iv.shown, ranked: iv.ranked, complete: iv.complete,
     lead: iv.headline, cols: ["#", "Item", "Unit", "Gross requirement", "In stock", "On open indents", "Still needed", "Basis"],
     rows: iv.items.map((i) => ({ rank: i.rank, name: i.name, uom: i.uom || "", provisional: i.provisional,
       cells: [fmtInt(i.rank), i.provisional ? `${i.name} (early indication)` : i.name, i.uom || "—", q(i.gross), q(i.stock), q(i.open), q(i.net), i.basis ? i.basis.replace(/^Based on/, "Based on") : "—"],

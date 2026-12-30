@@ -1,9 +1,9 @@
 // Periodic Management Reporting — annexures: the complete detail behind the executive pages.
 // Each annexure is { id, title, note, cols:[{h, n?}], rows:[[text...]], count }. Rendering is chunked on screen and complete in print/PDF.
-import { grouped, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, fmtInstant, hasPayload } from "./periodic-reporting-contract.js?v=20261230-pr39";
-import * as M from "./periodic-reporting-model.js?v=20261230-pr39";
-import * as E from "./periodic-reporting-evidence.js?v=20261230-pr39";
-import { esc } from "./periodic-reporting-charts.js?v=20261230-pr39";
+import { grouped, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, fmtInstant, hasPayload } from "./periodic-reporting-contract.js?v=20261230-pr40";
+import * as M from "./periodic-reporting-model.js?v=20261230-pr40";
+import * as E from "./periodic-reporting-evidence.js?v=20261230-pr40";
+import { esc } from "./periodic-reporting-charts.js?v=20261230-pr40";
 import { yieldText, exceptionReason, evidenceLabel, measureLabel } from "./ei-production-model.js?ei-r8=24";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation } from "./ei-alerts-model.js?ei-r8=24";
@@ -53,7 +53,7 @@ export function buildAnnexures(doc) {
   const fill = M.skuOps(doc, "filling_packing");
   if (fill.rows.length) {
     push(A("annex-filling", "Filling, packing and FG transfers — SKU records", "Recorded SKU operations in units. Filling and FG transfer are separate measures.",
-      [{ h: "Date" }, { h: "Product" }, { h: "SKU" }, { h: "Batch" }, { h: "Measure" }, { h: "Units packed", n: 1 }, { h: "Evidence" }, { h: "Bulk coverage" }],
+      [{ h: "Date" }, { h: "Product" }, { h: "SKU" }, { h: "Batch" }, { h: "Measure" }, { h: "Packs", n: 1 }, { h: "Evidence" }, { h: "Bulk coverage" }],
       [...fill.rows].sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.productName).localeCompare(String(b.productName))).map((r) => [fmtDateShort(r.date), r.productName, r.skuName, r.batch || "—", measureLabel(r.measure), fmtInt(r.packs), evidenceLabel(r.state), r.coverage ? r.coverage.replace(/_/g, " ").toLowerCase() : "—"])));
   }
   const ex = M.skuOps(doc, "production_exceptions");

@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createMock } from "./mock-server.mjs";
 import { startServer, launch, openApp } from "./harness.mjs";
-import { withSupply, withIndicators, INDICATOR_ROWS as rows } from "./fixtures.mjs";
+import { withSupply, withIndicators, indPriorityFixture, INDICATOR_ROWS as rows } from "./fixtures.mjs";
 import * as M from "../../../public/shared/js/periodic-reporting-model.js";
 import { managementView, rankShortages, financePosition, SHORTAGE_BASIS } from "../../../public/shared/js/periodic-reporting-management.js";
 import { dashboardHtml, briefingHtml } from "../../../public/shared/js/periodic-reporting-brief.js";
@@ -19,7 +19,7 @@ const pdfOf = (doc) => { const b = buildReportPdf({ doc, annexures: buildAnnexur
 const surfaces = (doc) => ({ screen: text(dashboardHtml(doc, { sales: 1, materials: 1 })), infographic: text(briefingHtml(doc)), pdf: pdfOf(doc)[0] });
 const near = (a, b, e = 0.01) => assert.ok(Math.abs(a - b) < e, `${a} against ${b}`);
 
-test("critical shortages: the complete population in one deterministic order, ongoing production first, no cut-off, no quantity threshold", () => {
+test("priority shortages: the complete population in one deterministic order, ongoing production first, no cut-off, no quantity threshold", () => {
   const m = managementView(get()).materials, [rm, pm] = m.critical;
   assert.deepEqual([rm.short, pm.short, m.short.total], [5, 4, 9]); assert.equal(m.rows.length, 9, "nothing is left out");
   assert.deepEqual(rm.rows.map((r) => r.name), ["Synthetic dried root A", "Synthetic base oil B", "Synthetic resin C", "Synthetic seed D", "Synthetic salt E"]);
@@ -27,36 +27,62 @@ test("critical shortages: the complete population in one deterministic order, on
   const again = rankShortages([...m.rows].reverse()); assert.deepEqual(again.map((r) => r.name), m.rows.map((r) => r.name), "the order does not depend on the input order");
   assert.deepEqual([rm.inProduction, rm.belowNeed, rm.sharedOnly], [3, 3, 2]); assert.equal(rm.belowNeed + rm.sharedOnly, rm.short, "own shortage and shared demand partition the population");
   assert.deepEqual(rm.rows.map((r) => r.cause), ["Both", "Shared", "Both", "Both", "Shared"]);
-  assert.match(SHORTAGE_BASIS, /No minimum quantity or cut-off is applied/);
+  assert.match(SHORTAGE_BASIS, /No material is classified as critical, and no minimum quantity or cut-off is applied/);
   const a = { inProcess: 1, batches: 5, ownNeed: 0, lines: 2, rank: 9, name: "a" };
   for (const [k, v] of [["inProcess", 2], ["batches", 6], ["ownNeed", 1], ["lines", 3], ["rank", 1]]) assert.equal(rankShortages([a, { ...a, name: "b", [k]: v }])[0].name, "b", `${k} decides when the ones before it are equal`);
 });
 
-test("critical shortages: every supporting report states the meaning and the ranking; the annexure lists every material in the same order", () => {
+test("priority shortages: every supporting report states the meaning and the ranking; the annexure lists every material in the same order", () => {
   for (const kind of KINDS) {
     const doc = get(kind), pdf = pdfOf(doc)[0], detail = text(detailHtml(doc, "materials")), order = managementView(doc).materials.critical.flatMap((c) => c.rows.map((r) => r.name));
     for (const [n, t] of [["pdf", pdf], ["detail", detail]]) { assert.match(t, /ranked by batches short that are already in production/, `${kind} ${n}`); assert.match(t, /not assessed/); }
     const annex = pdf.slice(pdf.lastIndexOf("Annexure A")); let at = -1;
     for (const name of order) { const i = annex.indexOf(name, at + 1); assert.ok(i > at, `${kind}: ${name} in order`); at = i; assert.ok(detail.includes(name)); }
-    const ig = text(briefingHtml(doc)); assert.match(ig, /RM critical shortages 5 short/); assert.match(ig, /PM critical shortages 4 short/); assert.match(ig, /Largest impact first/);
+    const ig = text(briefingHtml(doc)); assert.match(ig, /Priority RM Shortages 5 RM short in total/); assert.match(ig, /Priority PM Shortages 4 PM short in total/); assert.ok(ig.indexOf("Priority RM") < ig.indexOf("Priority PM")); assert.match(ig, /2 materials require stock-record verification/); assert.match(detail, /Materials not assessed: 2/); assert.match(detail, /Not linked to any Tally stock item/);
   }
 });
 
 test("a reader without procurement access keeps the same order, batches and causes, and no quantity on any surface; withheld and unavailable evidence is said, never zero", () => {
   const doc = get("daily", { supply: { access: "denied" } }), full = managementView(get()).materials, m = managementView(doc).materials;
   assert.deepEqual(m.rows.map((r) => [r.name, r.batches, r.inProcess, r.cause]), full.rows.map((r) => [r.name, r.batches, r.inProcess, r.cause]));
-  for (const [k, t] of Object.entries({ ...surfaces(doc), detail: text(detailHtml(doc, "materials")) })) assert.doesNotMatch(t, /Short by|420\.5|64,000|Outstanding indent value/, k);
+  for (const [k, t] of Object.entries({ ...surfaces(doc), detail: text(detailHtml(doc, "materials")) })) assert.doesNotMatch(t, /Short quantity|420\.5|64,000|Outstanding indent value/, k);
   for (const change of [(S) => { S.material_shortages = { ...S.material_shortages, status: "WITHHELD", data: null }; }, (S) => { S.material_shortages = { ...S.material_shortages, status: "UNAVAILABLE", data: null }; }]) {
-    const d = get("daily", { change }); for (const [k, t] of Object.entries(surfaces(d))) { assert.doesNotMatch(t, /critical shortages (none|0 short)|none short/, k); assert.match(t, /not shown for this access|could not be assessed/, k); }
+    const d = get("daily", { change }); for (const [k, t] of Object.entries(surfaces(d))) { assert.doesNotMatch(t, /No (RM|PM) short|0 (RM|PM) short/, k); assert.match(t, /not shown for this access|could not be assessed/, k); }
   }
   const interim = surfaces(get("daily", { supply: { state: "INTERIM" } })); for (const [k, t] of Object.entries(interim)) assert.match(t, /Interim\. Newer stock/, k);
 });
 
-test("consumables: value on every surface; an item only on certified low cover; the limitation is in the detail and the PDF, never in the infographic", () => {
+test("IND: valued by its full name; a shortage only from an established requirement net of stock and indents, never from zero stock, low cover or a provisional reading; the limitation stays in the detail and the PDF", () => {
+  const withPriority = (state, patch) => (S) => { const p = indPriorityFixture(state); patch?.(p); S.material_shortages.data.ind_requirement_priority = p; };
   for (const kind of KINDS) {
-    const doc = get(kind), s = surfaces(doc); assert.equal(managementView(doc).materials.indirect, null);
-    assert.match(s.infographic, /Consumables ₹/); assert.doesNotMatch(s.infographic, /minimum stock|cannot be given|yet assessable/i);
-    assert.match(s.pdf, /no agreed minimum stock levels are recorded/); assert.match(text(detailHtml(doc, "materials")), /no agreed minimum stock levels are recorded/);
+    const doc = get(kind), s = surfaces(doc), detail = text(detailHtml(doc, "materials")); assert.equal(managementView(doc).materials.indirect, null);
+    assert.match(s.infographic, /Indirect Materials & Utilities \(IND\) ₹/); assert.doesNotMatch(s.infographic, /minimum stock|cannot be given|yet assessable|IND shortage/i);
+    for (const t of [s.pdf, detail]) { assert.match(t, /No agreed minimum stock levels are recorded/); assert.match(t, /Zero stock, low cover or a provisional reading alone is not a shortage/); }
+    // every provisional item in the fixture is at zero stock
+    const prov = get(kind, { change: withPriority("PROVISIONAL") }); assert.equal(managementView(prov).materials.indirect, null);
+    for (const t of [surfaces(prov).screen, surfaces(prov).infographic]) assert.doesNotMatch(t, /IND shortage|Box Strap/);
+    const est = get(kind, { change: withPriority("ESTABLISHED") }), m = managementView(est).materials.indirect; assert.deepEqual([m.count, m.name, m.qty], [15, "Box Strap White 12 MM - 5 KG", "6 Nos"]);
+    for (const [k, t] of Object.entries(surfaces(est))) assert.match(t, /IND shortages[^]*15[^]*Box Strap White/, k);
+    const mixed = managementView(get(kind, { change: withPriority("MIXED") })).materials.indirect; assert.deepEqual([mixed.count, mixed.name], [6, "Engine Oil (SAE 20W-40)"], "provisional items ranked ahead are passed over and not counted");
+    assert.equal(managementView(get(kind, { change: withPriority("ESTABLISHED", (p) => { for (const x of p.items) x.net_requirement_qty = 0; }) })).materials.indirect, null, "covered by stock and indents");
+    assert.equal(managementView(get(kind, { change: withPriority("ESTABLISHED", (p) => { p.ranked_items = 40; }) })).materials.indirect, null, "a block that does not reconcile is refused");
+  }
+});
+
+test("terms: RM, PM and IND by their approved names on nine outputs, the details and the annexures; no 'critical' material and no consumables wording", () => {
+  for (const kind of KINDS) for (const doc of [get(kind), get(kind, { supply: { access: "denied" } }), structuredClone(base[kind])]) {
+    const all = { ...surfaces(doc), detail: text(detailHtml(doc, "materials")), production: text(detailHtml(doc, "production")), annex: JSON.stringify(buildAnnexures(doc)) };
+    for (const [k, t] of Object.entries(all)) { assert.deepEqual([...t.matchAll(/.{0,40}(consumables?\b|indirect[- ]materials?\b(?! & Utilities)|Bottled or packed|Units packed|critical (shortages?|materials?|RM|PM)).{0,20}/gi)].map((x) => x[0]), [], `${kind} ${k}`); assert.doesNotMatch(t, /indirect materials & utilities/, `${kind} ${k}: the approved name keeps its form`); }
+  }
+});
+
+test("shortage quantity: every surface says it is the need beyond stock before indents; indent cover and the uncovered part stay in the detail and the annexure", () => {
+  for (const kind of KINDS) {
+    const doc = get(kind), s = surfaces(doc), detail = text(detailHtml(doc, "materials")), r = managementView(doc).materials.critical[0].rows[0];
+    assert.equal(r.short, "420.5 Kg"); assert.match(s.infographic, /Priority RM Shortages 5 RM short in total Material Batches affected Short quantity Synthetic dried root A 24 420\.5 Kg/);
+    for (const k of ["screen", "infographic"]) assert.match(s[k], /Short quantity: queue need beyond recorded stock, before indents/, `${kind} ${k}`);
+    for (const t of [s.pdf, detail]) { assert.match(t, /It is not a purchase quantity/); assert.match(t, /Not covered by indents/); assert.match(t, /does not confirm an order or a receipt/); }
+    assert.doesNotMatch(s.infographic, /indent cover|not covered|to be (bought|procured)|purchase/i);
   }
 });
 
@@ -65,10 +91,10 @@ test("finished goods by godown: values add up to the total; low excludes out of 
     const doc = get(kind), g = managementView(doc).fg.godowns;
     near(g.rows.reduce((a, r) => a + r.amount, 0), M.dataOf(doc, "finished_goods").scope.stock_value.overall, 0.5); near(g.rows.reduce((a, r) => a + r.share, 0), 1, 1e-9);
     for (const r of g.rows) assert.ok(r.out + r.low + r.negative <= r.applicable, "the classes do not overlap");
-    for (const [k, t] of Object.entries(surfaces(doc))) { assert.match(t, /Out of stock/, k); assert.match(t, /Synthetic Godown North[^A-Z]*21[^A-Z]*44/, k); }
+    for (const [k, t] of Object.entries(surfaces(doc))) { assert.match(t, /Out-of-stock SKUs Low-stock SKUs/, k); assert.match(t, /Synthetic Godown North[^A-Z]*21[^A-Z]*44/, k); }
     assert.match(g.basis, /excludes SKUs that are out of stock/); assert.match(surfaces(doc).pdf, /counts are not added across godowns/);
     const old = get(kind, { godowns: false }), og = managementView(old).fg.godowns; assert.equal(og.counted, false); assert.equal(og.rows[0].out, null);
-    for (const [k, t] of Object.entries(surfaces(old))) { assert.match(t, /Head Office . Inside Kerala/, k); assert.match(t, /Out-of-stock and low counts by godown are not available/, k); }
+    for (const [k, t] of Object.entries(surfaces(old))) { assert.match(t, /Head Office . Inside Kerala/, k); assert.match(t, /Out-of-stock and low-stock SKU counts by godown are not available/, k); }
   }
   const off = managementView(get("daily", { change: (S) => { S.finished_goods.data.by_godown.rows[0].stock_value += 5000; } })).fg.godowns;
   assert.match(off.gap, /differ from the total/); assert.equal(off.rows[0].share, null, "no share of a total the parts do not make up");
@@ -96,15 +122,18 @@ test("sales: 'leading' is qualified when the unmapped sales could change first p
   for (const [k, t] of Object.entries(surfaces(missing))) assert.match(t, /not ranked, because sales for the day are not complete/, k);
 });
 
-test("production: active batches and stages first, then packs transferred across distinct SKUs, then packs packed; the SKU count is withheld unless its lines add up", () => {
+test("production: active batches and stages first, then packs with bottling/packing completed, then packs transferred, each across distinct SKUs; an SKU count is withheld unless its lines add up", () => {
   for (const kind of KINDS) {
     const doc = get(kind), p = managementView(doc).production;
     assert.equal(p.active.stages.reduce((a, x) => a + x.n, 0), p.active.total);
     const lines = M.skuOps(doc, "filling_packing").rows.filter((r) => r.measure === "FG_TRANSFER" && r.packs); assert.equal(p.transferredSkus, new Set(lines.map((r) => r.sku)).size);
-    const t = surfaces(doc).infographic, order = ["active batches", "Not Initiated", "Transferred to FG stores", "Bottled or packed"].map((x) => t.indexOf(x)); assert.deepEqual([...order].sort((a, b) => a - b), order); assert.ok(order[0] > 0);
+    const filled = M.skuOps(doc, "filling_packing").rows.filter((r) => r.measure === "FILLING" && r.packs); assert.equal(p.packedSkus, new Set(filled.map((r) => r.sku)).size); assert.ok(p.packedSkus > 0);
+    for (const [k, x] of Object.entries(surfaces(doc))) assert.match(x, /Bottling\/packing completed [\d,]+ packs across \d+ SKUs/, k);
+    const t = surfaces(doc).infographic, order = ["active batches", "Not Initiated", "Bottling/packing completed", "Transferred to FG stores"].map((x) => t.indexOf(x)); assert.deepEqual([...order].sort((a, b) => a - b), order); assert.ok(order[0] > 0);
     const short = get(kind, { change: (S) => { const r = S.filling_packing.data.rows, at = r.findIndex((x) => x.measure === "FG_TRANSFER"); r.splice(at, 1); S.filling_packing.data.total_rows -= 1; } });
-    assert.equal(managementView(short).production.transferredSkus, null, "lines that do not add up to the packs give no SKU count"); assert.doesNotMatch(surfaces(short).infographic, /across \d+ SKUs/);
-    assert.match(surfaces(doc).pdf, /not necessarily units packed in the same period/);
+    assert.equal(managementView(short).production.transferredSkus, null, "lines that do not add up to the packs give no SKU count"); assert.doesNotMatch(surfaces(short).infographic, /Transferred to FG stores [\d,]+ packs across/);
+    const noFill = get(kind, { change: (S) => { const r = S.filling_packing.data.rows, at = r.findIndex((x) => x.measure === "FILLING"); r.splice(at, 1); S.filling_packing.data.total_rows -= 1; } }); assert.equal(managementView(noFill).production.packedSkus, null); assert.doesNotMatch(surfaces(noFill).infographic, /packing completed [\d,]+ packs across/);
+    for (const k of ["screen", "pdf"]) assert.match(surfaces(doc)[k], /the two figures need not match/, k);
   }
 });
 
@@ -135,7 +164,7 @@ test("stage colours darken in order, so the stages read in black and white; no s
   for (const h of Object.values(M.STAGE_HEX)) { const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)); assert.ok(r <= Math.max(g, b), h); }
 });
 
-test("layout: long names and large figures stay inside the cards at every width, and the infographic keeps its compact height", { timeout: 120000 }, async () => {
+test("layout: long names and large figures stay inside the cards at every width, and the infographic keeps a bounded height; values and units never wrap, and shortage tables use the full width", { timeout: 120000 }, async () => {
   const { server, base: url } = await startServer(), browser = await launch(), app = await openApp(browser, url, { open: true, mockOptions: { final: true } });
   try {
     const long = (S) => { S.sales_territory.data.districts.rows[0].label = "Synthetic Thiruvananthapuram Metropolitan District"; S.finished_goods.data.by_godown.rows[0].name = "Synthetic Head Office Outside the State Godown"; };
@@ -147,9 +176,10 @@ test("layout: long names and large figures stay inside the cards at every width,
       const r = await app.page.evaluate(async ([mode, w, html]) => {
         const host = document.createElement("div"); host.className = mode === "ig" ? "pr-cardhost" : "pr-lens"; host.style.cssText = `position:absolute;left:0;top:0;width:${w}px;z-index:9;display:block`; host.innerHTML = mode === "ig" ? html : `<div class="pr-lens"><div class="pr-doc ps-screen" style="width:${w}px">${html}</div></div>`; document.body.append(host); await document.fonts.ready;
         const over = []; for (const card of host.querySelectorAll(".mi-card")) { const e = card.getBoundingClientRect(); for (const x of card.querySelectorAll("*")) { if (!x.childNodes.length || getComputedStyle(x).display === "none") continue; const g = document.createRange(); g.selectNodeContents(x); const b = g.getBoundingClientRect(); if (b.width && b.right > e.right + 0.5) over.push(`${card.className}: ${x.textContent.slice(0, 40)}`); } }
-        const out = { over, cards: host.querySelectorAll(".mi-card").length, h: host.firstElementChild.getBoundingClientRect().height }; host.remove(); return out; }, [mode, w, html]);
-      assert.deepEqual(r.over, [], name); assert.equal(r.cards, 5, name);
-      if (KINDS.includes(name)) assert.ok(r.h >= 850 && r.h <= 1000, `${name}: ${r.h} css px`);
+        const split = [...host.querySelectorAll(".mi-tbl td.n, .mi-bars b")].filter((x) => getComputedStyle(x).display !== "none" && /^₹/.test(x.textContent) && x.getClientRects().length && (() => { const g = document.createRange(); g.selectNodeContents(x); return new Set([...g.getClientRects()].map((q) => Math.round(q.top / 6))).size > 1; })()).map((x) => x.textContent), narrow = [...host.querySelectorAll(".mi-pr")].filter((x) => x.getBoundingClientRect().width < x.closest(".mi-card").getBoundingClientRect().width - 48).length;
+        const out = { over, split, narrow, cards: host.querySelectorAll(".mi-card").length, h: host.firstElementChild.getBoundingClientRect().height }; host.remove(); return out; }, [mode, w, html]);
+      assert.deepEqual(r.over, [], name); assert.deepEqual(r.split, [], name); assert.equal(r.narrow, 0, name); assert.equal(r.cards, 5, name);
+      if (KINDS.includes(name)) assert.ok(r.h >= 1050 && r.h <= 1250, `${name}: ${r.h} css px`);
     }
   } finally { await app.close(); await browser.close(); server.close(); }
 });

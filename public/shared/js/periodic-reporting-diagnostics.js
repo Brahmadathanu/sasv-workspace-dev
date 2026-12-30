@@ -1,10 +1,10 @@
 // Periodic Management Reporting: "Records to complete" (on screen only).
 // Renders the server's own diagnostic groups (EI_EXCEPTION_DIAGNOSTICS_V1) in plain words. The server decides which groups exist, their titles, remedies and counts;
 // this module only validates the shape and presents it. It derives no figure, calls nothing and is never part of a document, a PDF or a share image.
-import { esc } from "./periodic-reporting-charts.js?v=20261230-pr39";
-import { hasPayload, num, fmtInt, fmtDate } from "./periodic-reporting-contract.js?v=20261230-pr39";
-import { STAGE_NAME } from "./periodic-reporting-model.js?v=20261230-pr39";
-import { RM_PRIORITY_CAUSE } from "./periodic-reporting-evidence.js?v=20261230-pr39";
+import { esc } from "./periodic-reporting-charts.js?v=20261230-pr40";
+import { hasPayload, num, fmtInt, fmtDate, indTerms } from "./periodic-reporting-contract.js?v=20261230-pr40";
+import { STAGE_NAME } from "./periodic-reporting-model.js?v=20261230-pr40";
+import { RM_PRIORITY_CAUSE } from "./periodic-reporting-evidence.js?v=20261230-pr40";
 
 export const DIAGNOSTICS_SECTION = "exception_diagnostics";
 export const DIAGNOSTICS_CONTRACT = "EI_EXCEPTION_DIAGNOSTICS_V1";
@@ -19,7 +19,7 @@ export const REVIEW_TEXT = Object.freeze({
   PARTIAL_ALIASES: "only some of the item's Tally names are recorded",
   QUANTITY_MISSING: "a quantity is missing",
 });
-const SOURCE_LABEL = Object.freeze({ consumables: "Consumables", fuel: "Fuel" });
+const SOURCE_LABEL = Object.freeze({ consumables: "Indirect Materials & Utilities", fuel: "IND fuel" });
 const reviewText = (r) => REVIEW_TEXT[r] || "the record needs review";
 const plural = (n, one, many) => `${fmtInt(n)} ${n === 1 ? one : many}`;
 
@@ -37,7 +37,7 @@ export function diagnosticsModel(section) {
   for (const g of d.groups) {
     const n = obj(g) ? num(g.item_count) : null;
     if (!obj(g) || !g.code || !g.title || n === null || !Array.isArray(g.items)) return { state: "unavailable", groups: [], reason: "A group in the list was incomplete, so the list is not shown." };
-    groups.push({ code: String(g.code), kind: String(g.kind || ""), title: String(g.title), remedy: g.remedy ? String(g.remedy) : "", responsibility: g.responsibility ? String(g.responsibility) : "", count: n,
+    groups.push({ code: String(g.code), kind: String(g.kind || ""), title: indTerms(g.title), remedy: g.remedy ? indTerms(g.remedy) : "", responsibility: g.responsibility ? String(g.responsibility) : "", count: n,
       processing: g.code === "MATERIAL_EVIDENCE_UNAVAILABLE", indirect: /^IND_/.test(String(g.code)), fy: g.code === "IND_FY_CLOSE_PENDING", items: g.items.filter(obj) });
   }
   groups.sort((a, b) => Number(b.processing) - Number(a.processing) || Number(b.indirect) - Number(a.indirect)); // stable: the server's order is kept inside each part
@@ -99,7 +99,7 @@ function groupHtml(g) {
 const SECTIONS = [
   ["recipe", "Recipe and packing records", (g) => /^MISSING_(RECIPE|PACKING)/.test(g.code)],
   ["stock", "Stock and issue records", (g) => ["RM_STOCK_RECORD", "ISSUE_RECONCILIATION", "PACKAGED_HOLDING_STOCK_RECONCILIATION"].includes(g.code)],
-  ["ind", "Indirect materials (consumables and fuel)", (g) => g.indirect],
+  ["ind", "Indirect Materials &amp; Utilities (IND)", (g) => g.indirect],
   ["queue", "Production queue evidence", (g) => /^QUEUE_/.test(g.code)],
   ["other", "Other records", () => true],
 ];

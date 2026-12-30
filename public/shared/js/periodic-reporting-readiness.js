@@ -1,7 +1,7 @@
 // Periodic Management Reporting: readiness of the material evidence, in plain words, from the server's own status (MATERIAL_READINESS_SERVING_V1).
 // ONE reading of that status serves the headline, the detail view, the PDF, the infographic and the screen's "Check again", so the wording never differs between surfaces.
 // Nothing is estimated: the state, the times and the counts are exactly what the server supplied. The report is never blocked by this module; it only says what is true.
-import { fmtInstant } from "./periodic-reporting-contract.js?v=20261230-pr39";
+import { fmtInstant } from "./periodic-reporting-contract.js?v=20261230-pr40";
 
 const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
 const when = (v) => { try { return v ? fmtInstant(v) : ""; } catch { return ""; } };
@@ -23,7 +23,7 @@ export const READINESS = Object.freeze({
 
 // What changed, in words, from the server's own attribution (changed_inputs). Unknown keys are not guessed at: they are named generally.
 const INPUT_WORDS = { pipeline: "production stages", stock: "stock", stock_items: "stock records", definitions: "definitions", master: "planning records", assessment_date: "the day",
-  "snapshots.public.tally_rm_stock_snapshot": "raw-material stock", "snapshots.public.tally_plm_stock_snapshot": "packing-material stock", "snapshots.public.tally_ind_stock_snapshot": "indirect-material stock",
+  "snapshots.public.tally_rm_stock_snapshot": "RM stock", "snapshots.public.tally_plm_stock_snapshot": "PM stock", "snapshots.public.tally_ind_stock_snapshot": "IND stock",
   "snapshots.public.sku_stock_snapshot": "finished-goods stock", "snapshots.public.tally_rm_pm_issues_snapshot": "issue records", "snapshots.app_private.mv_tally_fg_transfer_snapshot_latest": "transfer records" };
 export function changedWhat(detail) {
   const a = obj(detail) && Array.isArray(detail.changed_inputs) ? detail.changed_inputs : [];

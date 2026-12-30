@@ -40,13 +40,13 @@ test("priority model: the live-shaped block is read as supplied (state, counts, 
   assert.equal(ip.established, true); assert.equal(ip.state, "PROVISIONAL"); assert.equal(ip.assessed, 27); assert.equal(ip.ranked, 15); assert.equal(ip.provisional, 27);
   assert.equal(ip.items[0].name, "Box Strap White 12 MM - 5 KG"); assert.equal(ip.items[0].basis, "Based on 8 months of recorded consumption");
   const v = E.priorityView(doc, 5).indView;
-  assert.equal(v.headline, "15 of 27 assessed items still need supply after stock and open indents.");
+  assert.equal(v.headline, "15 of 27 assessed IND items still need supply after stock and open indents.");
   assert.match(v.note, /fewer than 12 months of recorded use, so they are early indications, not purchase recommendations/);
   assert.equal(E.priorityView(doc, 5).ind, null, "an established ranking replaces the 'priority data unavailable' note");
   assert.match(v.items[0].line, /^6 Nos still needed · 0 in stock · based on 8 months of recorded consumption · early indication$/);
   for (const [patch, why] of [[{ ranked_items: 40 }, "ranked above assessed"], [{ provisional_items: 3 }, "PROVISIONAL state with fewer provisional items"], [{ contract: "OTHER" }, "wrong contract"], [{ items: "x" }, "items not a list"], [{ state: "ESTABLISHED" }, "ESTABLISHED with provisional items"], [{ assessed_items: null }, "missing count"]]) {
     const out = E.priorityView(withInd(doc, patch), 5);
-    assert.equal(out.indView, undefined, why); assert.ok(out.invalid.some((t) => /indirect-material priority/.test(t)), why);
+    assert.equal(out.indView, undefined, why); assert.ok(out.invalid.some((t) => /Indirect Materials & Utilities priority/.test(t)), why);
   }
   assert.equal(E.priorityView(withInd(doc, (p) => { p.items[1].evidence_state = "UNKNOWN"; }), 5).indView, undefined, "a malformed item refuses the block");
 });
@@ -68,13 +68,13 @@ test("one reading on every surface: screen, detail, infographic and PDF carry th
     const doc = await get(kind), s = await surfaces(doc);
     for (const [name, t] of Object.entries(s)) {
       // the infographic omits indirect-material requirements (issue 641 design, section 6.5); the screen Details and PDF materials page keep them
-      if (name === "info") { assert.doesNotMatch(t, /Box Strap|Indirect materials needing/, `${kind} ${name}`); continue; }
-      assert.match(t, /Indirect materials/, `${kind} ${name}`);
+      if (name === "info") { assert.doesNotMatch(t, /Box Strap|IND items needing/, `${kind} ${name}`); continue; }
+      assert.match(t, /Indirect Materials & Utilities/, `${kind} ${name}`);
       assert.match(t, /Box Strap White 12 MM - 5 KG/, `${kind} ${name}`);
     }
-    assert.match(s.screen, /15 of 27 assessed items still need supply/); assert.match(s.screen, /Early indication/i); assert.match(s.screen, /not purchase recommendations/);
+    assert.match(s.screen, /15 of 27 assessed IND items still need supply/); assert.match(s.screen, /Early indication/i); assert.match(s.screen, /not purchase recommendations/);
     const mat = briefingCards(doc).find((c) => c.id === "materials"), flat = mat.groups.flatMap((g) => g.rows);
-    assert.ok(flat.some((r) => r.label === "Indirect materials needing supply" && r.value === "15 of 27" && /not purchase recommendations/.test(r.note || r.detail || JSON.stringify(r))), "the briefing card carries the count and the caveat");
+    assert.ok(flat.some((r) => r.label === "IND items needing supply" && r.value === "15 of 27" && /not purchase recommendations/.test(r.note || r.detail || JSON.stringify(r))), "the briefing card carries the count and the caveat");
     assert.ok(flat.some((r) => r.label === "IND priority material" && r.value === "Box Strap White 12 MM - 5 KG" && /not a purchase recommendation/.test(JSON.stringify(r))));
     assert.match(s.pdf, /early indications, not purchase recommendations/);
     for (const [name, t] of Object.entries(s)) assert.doesNotMatch(t, /PROVISIONAL|IND_REQUIREMENT|net_requirement|cover_ratio|recommended_qty/, `no internal wording on ${name}`);
@@ -85,7 +85,7 @@ test("no second source of truth: changing only the server's numbers changes ever
   const doc = await get("daily");
   const d2 = withInd(doc, (p) => { p.ranked_items = 2; p.items = p.items.slice(0, 2); p.provisional_ranked_items = 2; });
   const t = text(story(d2, {}, {}).areas.join(" "));
-  assert.match(t, /2 of 27 assessed items still need supply/); assert.doesNotMatch(t, /Engine Oil/);
+  assert.match(t, /2 of 27 assessed IND items still need supply/); assert.doesNotMatch(t, /Engine Oil/);
   const src = read("public/shared/js/periodic-reporting-evidence.js"), a = src.indexOf("export function indRequirementPriority"), b = src.indexOf("export const PM_ACTION");
   const code = src.slice(a, b);
   assert.doesNotMatch(code, /\.sort\(|\breduce\(|Math\.(max|min)/, "the ranking is never re-sorted or re-aggregated on the client");
@@ -175,5 +175,5 @@ test("module tokens: every periodic-reporting import carries the one release tok
   const files = fs.readdirSync(new URL("public/shared/js/", root)).filter((f) => /^periodic-reporting.*\.js$/.test(f));
   const toks = new Set();
   for (const f of files) for (const m of read(`public/shared/js/${f}`).matchAll(/\?v=(\d{8}-pr\d+)/g)) toks.add(m[1]);
-  assert.deepEqual([...toks], ["20261230-pr39"]);
+  assert.deepEqual([...toks], ["20261230-pr40"]);
 });

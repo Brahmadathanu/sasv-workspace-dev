@@ -70,7 +70,7 @@ test("headlines: the five fixed subjects for every report kind; main wording is 
   for (const k of ["daily", "weekly", "monthly"]) {
     const v = managementView(withSupply(await get(k)));
     assert.deepEqual(v.headlines.map((h) => h.id), ["sales", "production", "materials", "fg", "finance"]);
-    assert.match(v.headlines[2].value, /^₹/); assert.match(v.headlines[2].sub, /^short: \d+ raw, \d+ packing$/, "indent coverage is not a headline");
+    assert.match(v.headlines[2].value, /^₹/); assert.match(v.headlines[2].sub, /^short: \d+ RM, \d+ PM$/, "indent coverage is not a headline");
     assert.doesNotMatch(words([v.headlines, v.materials]), FORBIDDEN);
   }
   const d = withSupply(doc); delete d.sections.sales; delete d.sections.finance;
@@ -103,7 +103,7 @@ test("a long shortage queue keeps the report within 3, 4 and 5 pages, and Annexu
     const b = buildReportPdf({ doc: withSupply(await get(kind), { rows }) }), t = Buffer.from(b).toString("latin1");
     assert.ok(b.meta.mainPages <= max, `${kind}: ${b.meta.mainPages} main pages`);
     for (const r of rows) assert.ok(t.includes(r[1]), `${kind}: ${r[1]} is listed`);
-    assert.match(t, /Annexure A .* Critical shortages/);
+    assert.match(t, /Annexure A .* RM and PM shortages/);
   }
 });
 

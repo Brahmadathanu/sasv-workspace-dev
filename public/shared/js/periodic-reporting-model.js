@@ -1,7 +1,7 @@
 // Periodic Management Reporting — presentation model (pure, DOM-free).
 // Arranges server section payloads for display. It never derives a business figure: no growth, no totals across incompatible units,
 // no completion, no plan attainment. Counts are counts of rows the server returned; quantities stay in their own unit.
-import { hasPayload, num, statusInfo, fmtInrFull, fmtInt, fmtDate, fmtDateShort, fmtInstant } from "./periodic-reporting-contract.js?v=20261230-pr39";
+import { hasPayload, num, statusInfo, fmtInrFull, fmtInt, fmtDate, fmtDateShort, fmtInstant, MATERIAL_CLASS } from "./periodic-reporting-contract.js?v=20261230-pr40";
 import { summaryModel, groupBatches, pipelineRow, skuRowModel, exceptionModel, pipelineStateLabel, evidenceLabel, measureLabel, humanise, productLabel } from "./ei-production-model.js?ei-r8=24";
 
 export const sec = (doc, key) => (doc?.sections && doc.sections[key]) || null;
@@ -295,14 +295,17 @@ export const PIPELINE_ORDER = Object.freeze(["NOT_INITIATED", "WIP", "FG_BULK", 
 export const STAGE_HEX = Object.freeze({ PLANNED: "#e2e8e9", NOT_INITIATED: "#c0cbcd", WIP: "#5fab9f", FG_BULK: "#24786d", BOTTLED: "#0c4f46", MIXED: "#7a62b3", TRANSFERRED_ONLY: "#147a6c" });
 export const STAGE_TONE_KEY = Object.freeze({ PLANNED: "stPlan", NOT_INITIATED: "stNot", WIP: "stWip", FG_BULK: "stFg", BOTTLED: "stBot", MIXED: "stMix", TRANSFERRED_ONLY: "stTr" });
 export const PIPELINE_STYLE = STAGE_TONE_KEY;
-/** Distinct SKUs behind the packs transferred to the FG stores: counted from the recorded transfer lines, and stated only when those lines are complete and add up to the reported packs. Otherwise null. */
-export function transferSkus(doc) {
-  const packs = prodSummary(doc, "production_summary")?.transfer?.packs ?? null, ops = skuOps(doc, "filling_packing");
+/** Distinct SKUs behind a period's packs, for one activity: counted from the recorded lines, and stated only when those lines are complete and add up to the reported packs. Otherwise null. */
+function activitySkus(doc, field, measure) {
+  const packs = prodSummary(doc, "production_summary")?.[field]?.packs ?? null, ops = skuOps(doc, "filling_packing");
   if (packs === null || !ops.complete) return null;
-  const lines = ops.rows.filter((r) => r.measure === "FG_TRANSFER" && r.packs !== null);
+  const lines = ops.rows.filter((r) => r.measure === measure && r.packs !== null);
   if (!lines.length || lines.some((r) => r.sku === null) || Math.abs(lines.reduce((a, r) => a + r.packs, 0) - packs) > 1e-6) return null;
   return new Set(lines.filter((r) => r.packs !== 0).map((r) => String(r.sku))).size;
 }
+export const transferSkus = (doc) => activitySkus(doc, "transfer", "FG_TRANSFER");
+/** Bottling and packing: the server records these lines only from work-log entries marked Done, dated by their completion date. */
+export const filledSkus = (doc) => activitySkus(doc, "filling", "FILLING");
 export function pipelineVm(doc) {
   const s = sec(doc, "pipeline");
   const d = hasPayload(s) ? s.data : null;
@@ -495,14 +498,14 @@ export const bandLabels = (bounds) => { const b = bounds || []; return [...b.map
 export function inventoryVm(doc, key) {
   const d = dataOf(doc, key);
   if (!obj(d)) return null;
-  return { asOf: d.as_of || null, reportDate: d.report_date || null, scope: obj(d.scope), categories: Array.isArray(d.by_category) ? d.by_category : null, sub: arr(d.by_subcategory), statuses: d.statuses ?? null, sourceDates: obj(d.source_dates), limitations: d.source_limitations ?? null, whole: d.whole_business_stock_evidence ?? null, top: d.top ?? null };
+  return { asOf: d.as_of || null, reportDate: d.report_date || null, scope: obj(d.scope), categories: Array.isArray(d.by_category) ? d.by_category.map((c) => (obj(c) && MATERIAL_CLASS[c.code] ? { ...c, label: MATERIAL_CLASS[c.code] } : c)) : null, sub: arr(d.by_subcategory), statuses: d.statuses ?? null, sourceDates: obj(d.source_dates), limitations: d.source_limitations ?? null, whole: d.whole_business_stock_evidence ?? null, top: d.top ?? null };
 }
 
 // ---- materials by category: RM, PM, IND and Unclassified ---------------------------------------------------------------------------------------------------
 // get_mis_inventory_scope_analytics returns by_category = [{ code, label, rows, known_value, no_usable_rate }] for RM, PM, IND and UNCLASSIFIED. Further
 // per-category evidence is read when the server supplies it (in_stock_rows, zero_rows, negative_rows, missing_quantity_rows and priority_items); until then
 // those measures are null ("not available"), never zero. Rows are stock-report lines, not distinct materials.
-export const MATERIAL_CATEGORIES = Object.freeze([["RM", "RM", "Raw materials"], ["PM", "PM", "Packing materials"], ["IND", "IND", "Indirect materials and utilities"], ["UNCLASSIFIED", "Unclassified", "Unclassified"]]);
+export const MATERIAL_CATEGORIES = Object.freeze([["RM", "RM", "Raw Materials"], ["PM", "PM", "Packing Materials"], ["IND", "IND", "Indirect Materials & Utilities"], ["UNCLASSIFIED", "Unclassified", "Unclassified"]]);
 // Canonical queue blocker evidence (peq_material_blocker_evidence_v1, section material_shortages): distinct batches whose RM or PM gate is actually blocked, with the
 // materials that block them. Counts are distinct product + batch number; reasons overlap, so reason counts are never added. No quantity is ever derived from it.
 // This is NOT the physical-shortage evidence (book assessments), which stays separate.
@@ -653,7 +656,7 @@ export function finAged90(fin) {
 // Dates come from the source evidence the server returned, never from the day the report was generated. Where inventory sources carry different dates no
 // common cut-off is invented: each source keeps its own date.
 const ymd = (v) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
-const SOURCE_KIND = { rm: "Raw materials", plm: "Packing materials", consumable: "Consumables", fuel: "Fuel", RM: "Raw materials", PM: "Packing materials", IND: "Indirect materials" };
+const SOURCE_KIND = { rm: "Raw Materials", plm: "Packing Materials", consumable: "Indirect Materials & Utilities", fuel: "IND fuel", RM: "Raw Materials", PM: "Packing Materials", IND: "Indirect Materials & Utilities" };
 export function sourceDates(doc) {
   const fg = dataOf(doc, "finished_goods") ? inventoryVm(doc, "finished_goods") : null, mat = dataOf(doc, "materials") ? inventoryVm(doc, "materials") : null, fin = dataOf(doc, "finance") ? financeVm(doc) : null;
   const pipe = sec(doc, "pipeline"), cons = dataOf(doc, "material_shortages") ? constraintsVm(doc) : null;

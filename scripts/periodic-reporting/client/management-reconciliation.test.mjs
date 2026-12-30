@@ -25,10 +25,10 @@ for (const kind of ["daily", "weekly", "monthly"]) {
   test(`${kind}: no contradictions; stale source, unmapped sales and Indirect-materials status read the same on screen, infographic and PDF`, async () => {
     const doc = await get(kind), v = surfaces(doc);
     for (const [name, t] of Object.entries(v)) {
-      assert.match(t, /Consumables stock is stale/, `${name}: stale consumables evidence`);
+      assert.match(t, /Indirect Materials & Utilities stock is stale/, `${name}: stale consumables evidence`);
       // the infographic omits sales source coverage and indirect-material priority (issue 641 design, sections 6.5 and 7)
       if (name !== "info") assert.match(t, /312 of 5,400/, `${name}: unmapped sales disclosed`);
-      if (name !== "info") assert.match(t, /Indirect materials[^.]*(priority not established|Consumables stock update pending|Priority data unavailable)/i, `${name}: Indirect materials are never ranked by an alert the evidence does not support`);
+      if (name !== "info") assert.match(t, /Indirect Materials & Utilities[^.]*(priority not established|IND stock update pending|Priority data unavailable)/i, `${name}: Indirect materials are never ranked by an alert the evidence does not support`);
       assert.doesNotMatch(t, /no recorded mandatory requirement basis/i, `${name}: no blanket contradiction`);
       assert.doesNotMatch(t, /Packing-material priority is not established/i, `${name}: packing-material priority is established in this evidence`);
       assert.doesNotMatch(t, /\bundefined\b|\bNaN\b|\[object/, name);

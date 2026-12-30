@@ -3,9 +3,9 @@
 // the CURRENT active batches: it never states a physical shortage, a work stoppage, a ready batch or a readiness percentage. physical_shortage_count,
 // work_stoppage_count and ready_batch_count are deliberately null on the server and are never shown as zero. A missing, withheld, old or conflicting
 // contract fails closed: the report says the evidence is not available and prints no readiness reading from legacy flags.
-import { hasPayload, num, fmtInt, fmtQty, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261230-pr39";
-import { sec, pipelineVm, PIPELINE_ORDER, STAGE_NAME, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261230-pr39";
-import { readinessOf, readinessNote } from "./periodic-reporting-readiness.js?v=20261230-pr39";
+import { hasPayload, num, fmtInt, fmtQty, fmtDate, fmtInstant, indTerms } from "./periodic-reporting-contract.js?v=20261230-pr40";
+import { sec, pipelineVm, PIPELINE_ORDER, STAGE_NAME, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261230-pr40";
+import { readinessOf, readinessNote } from "./periodic-reporting-readiness.js?v=20261230-pr40";
 
 const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -322,7 +322,7 @@ export function queueDiagnostic(doc) {
 export function queueSentence(q) {
   if (!q) return "Queue allocation coverage was not supplied by the server; no queue reading is shown.";
   if (!q.ok) return "The queue coverage counts did not reconcile, so no queue reading is shown.";
-  const f = q.either === null ? "" : `${fmtInt(q.either)} of ${fmtInt(q.matched)} queue-matched batches carry a raw- or packing-material allocation flag (${fmtInt(q.rm)} raw, ${fmtInt(q.pm)} packing, ${fmtInt(q.both)} both; ${fmtInt(q.none)} none).`;
+  const f = q.either === null ? "" : `${fmtInt(q.either)} of ${fmtInt(q.matched)} queue-matched batches carry an RM or PM allocation flag (${fmtInt(q.rm)} RM, ${fmtInt(q.pm)} PM, ${fmtInt(q.both)} both; ${fmtInt(q.none)} none).`;
   return `${f} ${fmtInt(q.unmatched)} of ${fmtInt(q.active)} active batches are not matched to the queue${q.reasons.length ? `: ${q.reasons.map((r) => `${fmtInt(r.n)} ${r.label}`).join(", ")}` : ""}. Queue flags are a scheduling diagnostic; no flag does not mean ready, and a flag does not mean work has stopped.`.trim();
 }
 
@@ -464,7 +464,7 @@ export function requirementExceptionsV1(doc) {
 export function sourceFreshness(doc) {
   const s = sec(doc, "materials"), d = hasPayload(s) ? s.data : null, f = obj(d) ? obj(d.source_freshness) : null;
   if (!f || !Array.isArray(f.sources)) return null;
-  const KIND = { rm: "Raw material", plm: "Packing material", pm: "Packing material", consumable: "Consumables", fuel: "Fuel" };
+  const KIND = { rm: "Raw Materials", plm: "Packing Materials", pm: "Packing Materials", consumable: "Indirect Materials & Utilities", fuel: "IND fuel" };
   const sources = f.sources.filter(obj).map((x) => { const k = String(x.source_kind || ""); return { kind: k, label: KIND[k.toLowerCase()] || k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()) || "Source", at: ymd(x.source_as_at), age: int(x.age_days), state: ["CURRENT", "STALE", "MISSING"].includes(x.state) ? x.state : "MISSING" }; });
   return { asOf: ymd(f.as_of), staleAfter: int(f.stale_after_days), sources, stale: sources.filter((x) => x.state === "STALE"), missing: sources.filter((x) => x.state === "MISSING") };
 }
@@ -477,10 +477,10 @@ const IND_STATES = Object.freeze(["NOT_ESTABLISHED", "ESTABLISHED", "PROVISIONAL
 export function indRequirementPriority(doc) {
   const d = priorityData(doc), p = d ? obj(d.ind_requirement_priority) : null;
   if (!p) return null;
-  if (p.contract !== IND_PRIORITY_CONTRACT || !IND_STATES.includes(p.state)) return { invalid: "The indirect-material priority was not in the expected form, so it is not shown." };
-  if (p.state === "NOT_ESTABLISHED") return { invalid: null, established: false, reason: p.reason ? String(p.reason) : "" };
+  if (p.contract !== IND_PRIORITY_CONTRACT || !IND_STATES.includes(p.state)) return { invalid: "The Indirect Materials & Utilities priority was not in the expected form, so it is not shown." };
+  if (p.state === "NOT_ESTABLISHED") return { invalid: null, established: false, reason: p.reason ? indTerms(p.reason) : "" };
   const assessed = int(p.assessed_items), ranked = int(p.ranked_items), prov = int(p.provisional_items), provRanked = int(p.provisional_ranked_items);
-  const bad = (t) => ({ invalid: `The indirect-material priority ${t}, so it is not shown.` });
+  const bad = (t) => ({ invalid: `The Indirect Materials & Utilities priority ${t}, so it is not shown.` });
   if ([assessed, ranked, prov, provRanked].some((x) => x === null) || !Array.isArray(p.items)) return bad("was incomplete");
   if (ranked > assessed || prov > assessed || provRanked > prov || provRanked > ranked || p.items.length > ranked) return bad("did not reconcile");
   if ((p.state === "ESTABLISHED" && prov !== 0) || (p.state === "PROVISIONAL" && prov !== assessed) || (p.state === "MIXED" && !(prov > 0 && prov < assessed))) return bad("did not agree with its own state");
@@ -491,13 +491,13 @@ export function indRequirementPriority(doc) {
     items.push({ restricted: x.procurement_restricted === true, rank, name: String(x.name), uom: x.uom ? String(x.uom) : "", provisional: x.evidence_state === "PROVISIONAL", net, gross: num(x.demand_qty), stock: num(x.stock_qty), open: num(x.outstanding_indent_qty), stockAsOf: ymd(x.stock_as_of), basis: x.basis_text ? String(x.basis_text) : "" });
   }
   if (items.filter((i) => i.provisional).length > provRanked) return bad("did not reconcile");
-  return { invalid: null, established: true, state: p.state, assessed, ranked, provisional: prov, partial: p.partial_coverage === true, items };
+  return { invalid: null, established: true, state: p.state, assessed, ranked, rankedEstablished: ranked - provRanked, provisional: prov, partial: p.partial_coverage === true, items };
 }
 /** The management reading of the ranking: one headline, one honest note about early indications, and one line per item. */
 export function indView(ip, nItems) {
   const n = (c, one, many) => `${fmtInt(c)} ${c === 1 ? one : many}`;
-  const headline = ip.assessed === 0 ? "No indirect material could be assessed this month." : ip.ranked === 0 ? `None of the ${n(ip.assessed, "assessed item", "assessed items")} needs further supply after stock and open indents.`
-    : `${fmtInt(ip.ranked)} of ${n(ip.assessed, "assessed item", "assessed items")} still ${ip.ranked === 1 ? "needs" : "need"} supply after stock and open indents.`;
+  const headline = ip.assessed === 0 ? "No IND item could be assessed this month." : ip.ranked === 0 ? `None of the ${n(ip.assessed, "assessed IND item", "assessed IND items")} needs further supply after stock and open indents.`
+    : `${fmtInt(ip.ranked)} of ${n(ip.assessed, "assessed IND item", "assessed IND items")} still ${ip.ranked === 1 ? "needs" : "need"} supply after stock and open indents.`;
   const early = ip.provisional === 0 ? "" : ip.provisional === ip.assessed ? "These readings rest on fewer than 12 months of recorded use, so they are early indications, not purchase recommendations."
     : `${n(ip.provisional, "reading rests", "readings rest")} on fewer than 12 months of recorded use and ${ip.provisional === 1 ? "is an early indication" : "are early indications"}, not purchase recommendations.`;
   const partial = ip.partial ? "Some items are not ranked because their records need review." : "";
@@ -514,7 +514,7 @@ export function priorityView(doc, nItems = 5) {
   const out = { invalid: [], quantities: quantitySection(doc), kinds: [], ind: null, records: [], exc: null, freshness: freshnessNotes(fr), freshnessRows: fr?.sources || [], wording: "Recorded in book stock; not a verified physical shortage." };
   if (p?.invalid) out.invalid.push(p.invalid);
   else if (p) {
-    for (const [k, name] of [["rm", "Raw materials"], ["pm", "Packing materials"]]) {
+    for (const [k, name] of [["rm", "Raw Materials"], ["pm", "Packing Materials"]]) {
       const b = p[k], n = (c) => b.classes.find((y) => y.code === c)?.n || 0;
       out.kinds.push({ kind: k.toUpperCase(), name, assessed: b.assessed, actionable: b.actionable, deficit: n("RECORDED_STOCK_DEFICIT"), competing: n("COMPETING_DEMAND"), review: n("EVIDENCE_REVIEW"), ranked: b.ranked, shown: Math.min(nItems, b.items.length), complete: b.complete && b.items.length <= nItems,
         toProcure: b.items.filter((i) => i.q && i.q.net !== null && i.q.net > 0).map((i) => ({ rank: i.rank, name: i.name, uom: i.uom, affected: i.affected, open: i.q.open, net: i.q.net, provisional: i.q.state === "PROVISIONAL" })),
@@ -523,8 +523,8 @@ export function priorityView(doc, nItems = 5) {
     out.records = p.records.filter((r) => r.name);
     // The head states the genuine source state only: a stale or missing consumables/fuel stock source (an update is pending), or otherwise just that the priority data is unavailable. RM/PM methodology is never applied.
     const indSrc = (fr?.sources || []).filter((s) => ["consumable", "fuel"].includes(String(s.kind).toLowerCase()));
-    out.indHead = p.indEstablished ? "" : indSrc.some((s) => s.state === "STALE" || s.state === "MISSING") ? "Consumables stock update pending" : "Priority data unavailable";
-    out.ind = p.indEstablished ? null : (p.indReason || "Indirect materials (consumables and fuel) have no requirement basis in the evidence, so no priority is established for them.");
+    out.indHead = p.indEstablished ? "" : indSrc.some((s) => s.state === "STALE" || s.state === "MISSING") ? "IND stock update pending" : "Priority data unavailable";
+    out.ind = p.indEstablished ? null : indTerms(p.indReason || "Indirect Materials & Utilities have no requirement basis in the evidence, so no priority is established for them.");
   }
   { const ip = indRequirementPriority(doc);
     if (ip?.invalid) out.invalid.push(ip.invalid);

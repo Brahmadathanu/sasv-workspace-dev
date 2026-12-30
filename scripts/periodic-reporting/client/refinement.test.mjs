@@ -151,7 +151,7 @@ for (const kind of KINDS) {
     assert.deepEqual(card.groups.map((g) => g.title).filter((t) => !/^Monthly plan/.test(t)), ["Current pipeline position", `Activity during ${M_NOUN[kind]}`]);
     if (kind !== "daily") { const pg = card.groups.find((g) => /^Monthly plan/.test(g.title)); assert.deepEqual(pg.rows.map((r) => r.label.replace(/ by .*/, "")), ["Applied plan batches", "Commenced", "With a recorded receipt"]); }
     const act = card.groups[1].rows.map((r) => r.label);
-    assert.ok(act.includes(`Bulk received during ${M_NOUN[kind]}`) && act.includes("Units packed") && act.includes("Units transferred to finished goods"));
+    assert.ok(act.includes(`Bulk received during ${M_NOUN[kind]}`) && act.includes("Bottling/packing completed") && act.includes("Units transferred to finished goods"));
     assert.deepEqual(card.groups[0].table.head, ["Status", "Batches", "Requirement exceptions"]);
     assert.equal(card.groups[0].table.rows.length, mx.rows.length + 1, "every active status plus the total");
     assert.ok(card.groups[0].table.rows.every((r) => r.label !== "Transferred"), "no historical row among the active statuses");
@@ -190,7 +190,7 @@ test("independent evidence: it does not depend on the queue gates; a legacy or c
   assert.deepEqual(lc.groups[0].table.head, ["Status", "Batches"]); assert.equal(lc.marker.tone, "unknown");
   assert.match(lc.groups[0].hint, /earlier version/); { const all = text(briefingHtml(legacy)) + " " + pdfText(legacy) + " " + JSON.stringify(narrative(legacy)); assert.doesNotMatch(all, /RM blocked|PM blocked/i); assert.deepEqual(claims(all), [], "a legacy payload never produces a physical-shortage or stoppage claim"); }
   assert.equal(M.deficitInsight(legacy).readable, false, "legacy assessment codes are not counted or ranked");
-  assert.match(text(detailHtml(legacy, "materials")), /earlier assessment basis|not available/i);
+  assert.match(text(detailHtml(legacy, "materials")), /earlier (assessment|server) basis|not available/i);
   // a conflict: identity_reconciled false is stated, with no verdict
   const bad = await getWith({ evidence: "conflict" }), ec = E.independentEvidence(bad);
   assert.equal(ec.status, "CONFLICT"); assert.match(prod(bad).groups[0].hint, /did not reconcile/);
@@ -252,7 +252,7 @@ test("the FG card puts the actionable conditions first and keeps stock value and
   assert.equal(card.lead.label, "Stock value");
   assert.ok(card.groups[1].rows.some((r) => r.label === "SKUs with stock" && r.value === "402 of 584"));
   const html = briefingHtml(doc);
-  assert.match(text(html), /Head Office – Inside Kerala[^]*Kozhikode Depot[^]*Out-of-stock and low counts by godown are not available in this report/, "without the godown counts the value by godown still shows and the gap is said");
+  assert.match(text(html), /Head Office – Inside Kerala[^]*Kozhikode Depot[^]*Out-of-stock and low-stock SKU counts by godown are not available in this report/, "without the godown counts the value by godown still shows and the gap is said");
   assert.equal(M.managementMarkers(doc).fg.tone, "urgent");
 });
 const getWith = async (o, kind = "daily") => { const m = createMock(o); return (await createReportApi({ getToken: async () => "t", transport: m.transport }).document(kind, C.defaultEnd(kind))).doc; };
@@ -353,7 +353,7 @@ test("the materials card and overlay carry the category matrix, the category pri
   assert.deepEqual(card.groups.map((g) => g.title), ["Stock by category", "Priority materials", "Dated book-stock evidence", "Stock position"]);
   assert.deepEqual(card.groups[0].table.head, ["", "RM", "PM", "IND"]);
   const d = text(detailHtml(doc, "materials"));
-  for (const x of ["Stock by category", "Priority material by category", "With zero quantity", "Stock value is not evidence of a shortage", "Raw material queue allocation flags", "Packing material queue allocation flags", "Book-stock deficit", "Material constraint lines \\(dated book evidence\\)"]) assert.match(d, new RegExp(x), x);
+  for (const x of ["Stock by category", "With zero quantity", "Stock value is not evidence of a shortage", "Raw Material queue allocation flags", "Packing Material queue allocation flags", "Book-stock deficit", "Material constraint lines \\(dated book evidence\\)"]) assert.match(d, new RegExp(x), x);
   assert.doesNotMatch(d, /Physical shortage evidence|blockers \(queue gates\)/);
   assert.ok(d.includes(LONG_MATERIAL), "the long material name appears whole in the technical overlay");
   assert.ok(!text(briefingHtml(doc)).includes(LONG_MATERIAL) && !pdfText(doc).includes(LONG_MATERIAL.slice(0, 30)), "a queue-ranked material is not presented as a management shortage ranking");
@@ -368,7 +368,7 @@ test("source dates: FG uses the stock as_of rather than the generation day; mate
   assert.equal(sd.materials.differ, true);
   const cards = briefingCards(doc), by = Object.fromEntries(cards.map((c) => [c.id, c]));
   assert.deepEqual(by.fg.dates, ["Stock as at 14 December 2026."]);
-  assert.match(by.materials.dates[0], /^Stock as at Raw materials 14 Dec 2026 · Packing materials 12 Dec 2026 · Consumables 10 Dec 2026 · Fuel 14 Dec 2026\.$/);
+  assert.match(by.materials.dates[0], /^Stock as at Raw Materials 14 Dec 2026 · Packing Materials 12 Dec 2026 · Indirect Materials & Utilities 10 Dec 2026 · IND fuel 14 Dec 2026\.$/);
   assert.equal(by.materials.dates.some((d) => /2026-12-1|as at 15 December/.test(d) && /^Stock as at/.test(d)), false);
   assert.deepEqual(by.finance.dates, ["As at 15 December 2026."]);
   // a finance as_of that differs from the report and generation dates is shown exactly
@@ -537,7 +537,7 @@ test("infographic: five sections, no pills, active batches without transferred h
     let at = -1;
     for (const h of ["Sales", "Production", "Materials", "Finished Goods", "Finance"]) { const i = t.indexOf(h, at + 1); assert.ok(i > at, `${kind}: ${h} in order`); at = i; }
     assert.doesNotMatch(html, /pb-mk|mk-i/, "no card-level pills or badges");
-    assert.doesNotMatch(t, /past[ -]due|overdue|attention|Shortage lines|Bulk received|Indirect materials needing|requirement exception/i);
+    assert.doesNotMatch(t, /past[ -]due|overdue|attention|Shortage lines|Bulk received|IND items needing|requirement exception/i);
     assert.ok(t.includes(`${C.fmtInt(mx.total)} active batches`), "the headline is the ACTIVE batch count");
     assert.ok(!t.includes("Transferred 2,304") && !/2,683/.test(t), "historical transferred-only positions are not counted");
     assert.ok(!t.includes(be.cats.RM.items[0].name), "the queue-ranked material is not in the infographic");
@@ -652,7 +652,7 @@ test("the infographic and PDF use period-specific comparison labels, 'Stock cove
     const doc = await get(kind), h = text(briefingHtml(doc));
     assert.ok(h.includes(label), `${kind}: ${label}`);
     assert.doesNotMatch(h, /\bLast year\b/);
-    assert.match(text(briefingHtml(withIndicators(doc))), /Low: under a month of cover, not out of stock/);
+    assert.match(text(briefingHtml(withIndicators(doc))), /Low stock: under a month of cover, not out of stock/);
   }
   assert.equal(priorityMaterialLine({ source: "inventory", stock: 0, monthly: 27, uom: "Nos", cover: 0 }), "Out of stock · Monthly consumption: 27 units");
   assert.doesNotMatch(priorityMaterialLine({ source: "inventory", stock: 0, monthly: 27, uom: "Nos", cover: 0 }), /0 months of cover|0 nos in stock/);
@@ -769,7 +769,7 @@ test("infographic and PDF production: dated pipeline position, no queue diagnost
   assert.doesNotMatch(ig, /transferred-only|historical|material-blocked|% ready/i); assert.deepEqual(claims(ig), []);
   const pdf = pdfText(doc);
   assert.match(pdf, /Active batches by stage/); assert.match(pdf, /Activity recorded during the day/);
-  assert.match(pdf, /not necessarily units packed in the same period/);
+  assert.match(pdf, /the two figures need not match/);
   assert.doesNotMatch(pdf, /overdue|past due/i);
 });
 test("materials PDF does not repeat the overall RM/PM flag counts of another population, names the three scopes and uses the stock source dates", async () => {
@@ -778,7 +778,7 @@ test("materials PDF does not repeat the overall RM/PM flag counts of another pop
   assert.doesNotMatch(pdf, new RegExp(`${be.cats.RM.blocked} of ${be.cats.RM.assessed} assessed queue batches are blocked`));
   assert.doesNotMatch(pdf, /Production Execution Queue allocation flags/); assert.doesNotMatch(pdf, /does not rank individual materials|scheduling diagnostics/); assert.match(pdf, /Active batches by stage/);
   const sd = M.sourceDates(doc);
-  if (sd.materials.per.length) assert.match(pdf, /materials stock raw materials \d/);
+  if (sd.materials.per.length) assert.match(pdf, /materials stock Raw Materials \d/);
   assert.ok(mx.rm >= 0);
 });
 test("finished goods: distinct SKUs versus SKU-godown combinations; stock cover over six months with value and proportion; not called obsolete", async () => {

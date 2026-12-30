@@ -13,6 +13,11 @@ export const KINDS = Object.freeze({
   monthly: { id: "monthly", title: "Monthly Executive Performance Report", short: "Monthly Executive", cadence: "Monthly", period: "month", management: true },
   wip: { id: "wip", title: "Manufacturing Inventory Statement", short: "Manufacturing Statement", cadence: "Monthly", period: "month", management: false },
 });
+/** The three material classes, by the names used across Executive Intelligence. The short codes are used where space is limited. */
+export const MATERIAL_CLASS = Object.freeze({ RM: "Raw Materials", PM: "Packing Materials", IND: "Indirect Materials & Utilities" });
+export const materialClass = (k) => (MATERIAL_CLASS[k] ? `${MATERIAL_CLASS[k]} (${k})` : k);
+/** Server sentences about indirect materials, in the one established name. Wording only: codes, names of items and figures are never touched. */
+export const indTerms = (t) => String(t ?? "").replace(/\bindirect[- ]materials?\b(?! & Utilities)(?: \(consumables and fuel\))?/gi, MATERIAL_CLASS.IND).replace(/\bthe consumables stock\b/gi, "its stock");
 export const KIND_IDS = Object.freeze(Object.keys(KINDS));
 export const isKind = (k) => Object.prototype.hasOwnProperty.call(KINDS, k);
 

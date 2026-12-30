@@ -1,9 +1,9 @@
 // Periodic Management Reporting — the one management reading of a report (issue #641). The screen, the infographic and the PDF all render this model, so a
 // measure cannot differ between them. Pure and DOM-free. It only arranges and words what the server supplied: it never calculates a shortage, a coverage
 // class or an uncovered quantity. The one order it sets is rankShortages below, from the server's own counts. Absent or unusable material evidence gives "not assessed", never a zero and never the old table.
-import { num, fmtInt, fmtQty, fmtPct, fmtDate, fmtDateShort } from "./periodic-reporting-contract.js?v=20261230-pr39";
-import * as M from "./periodic-reporting-model.js?v=20261230-pr39";
-import { sourceFreshness, freshnessNotes, interimStatus, priorityView } from "./periodic-reporting-evidence.js?v=20261230-pr39";
+import { num, fmtInt, fmtQty, fmtPct, fmtDate, fmtDateShort, MATERIAL_CLASS, materialClass } from "./periodic-reporting-contract.js?v=20261230-pr40";
+import * as M from "./periodic-reporting-model.js?v=20261230-pr40";
+import { sourceFreshness, freshnessNotes, interimStatus, priorityView, indRequirementPriority } from "./periodic-reporting-evidence.js?v=20261230-pr40";
 
 const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -31,7 +31,7 @@ const materialWord = (n) => `${fmtInt(n)} ${n === 1 ? "material" : "materials"}`
 export const COVERAGE_LABEL = Object.freeze({ FULL: "Fully covered by approved indents", PART: "Partly covered by approved indents", NONE: "Without approved indents", NOT_ASSESSED: "Coverage not assessed" });
 // A withheld block carries no reason, so the views it needs are named here (the server's own rule for the section). Access is never widened to fill a reading.
 export const MATERIAL_ACCESS = "It needs view access to the Materials and Production dashboards, the Production Execution Queue and the MRP Material Board.";
-/** Short cause words for the one-line count; they add up to the count and match the groups in Records to complete. */
+/** Short cause words for the full count; they add up to the count and match the groups in Records to complete. */
 const UNASSESSED_SHORT = { STOCK_ITEM_NOT_LINKED: "not linked to Tally", STOCK_ITEM_NOT_IN_LOAD: "not in the latest stock load", NEGATIVE_STOCK: "negative stock", UNIT_MISMATCH: "unit differs", GENERATION_MISMATCH: "different refresh runs", ISSUE_REVIEW: "issues to review", NO_USABLE_STOCK: "cause not identified" };
 export const UNASSESSED = Object.freeze({
   STOCK_ITEM_NOT_LINKED: ["Not linked to any Tally stock item", "Link the material to its Tally item, or confirm how its stock is meant to be recorded."],
@@ -60,14 +60,24 @@ export function unassessedGroups(list) {
  * place: 1. batches already in production that are short, 2. all batches short, 3. batches whose own need exceeds the recorded stock, 4. open requirement lines, 5. the server's own impact rank, then name.
  */
 export const RANKING_BASIS = "ranked by batches short that are already in production, then all batches short, then batches whose own need exceeds the recorded stock, then open requirement lines";
+const verifyText = (n) => `${materialWord(n)} ${n === 1 ? "requires" : "require"} stock-record verification, so ${n === 1 ? "it is" : "they are"} not assessed for shortage.`;
 const down = (a, b) => (b ?? -1) - (a ?? -1);
 export const rankShortages = (rows) => [...rows].sort((a, b) => down(a.inProcess, b.inProcess) || down(a.batches, b.batches) || down(a.ownNeed, b.ownNeed) || down(a.lines, b.lines) || (a.rank ?? Infinity) - (b.rank ?? Infinity) || a.name.localeCompare(b.name));
 /** Why a material is short: its stock is below a batch's own need, or the stock would do for each batch alone but other batches claim it. */
 const shortCause = (r) => (r.ownNeed === null || r.competing === null ? "" : r.ownNeed > 0 ? (r.competing > 0 ? "Both" : "Below need") : r.competing > 0 ? "Shared" : "");
-/** Consumables: what the reports can and cannot say. Stated in the detail and the PDF only. */
-export const INDIRECT_BASIS = "Consumables and utilities are included in the stock value. One is named as short only when its certified use and stock show low cover; no agreed minimum stock levels are recorded, so a complete list of consumables shortages cannot be given.";
-/** What "critical shortages" means, in the words every supporting report uses. */
-export const SHORTAGE_BASIS = `Critical shortages are all raw and packing materials recorded as short for the batch queue, ${RANKING_BASIS}. No minimum quantity or cut-off is applied. “Below need” means the recorded stock is under a batch’s own need; “Shared” means it would do for one batch, but other batches claim it. The queue’s allocation flags are a planning status and are not counted here. Materials without usable stock evidence are listed apart as not assessed.`;
+/** What the reports can and cannot say about indirect materials. Stated in the detail and the PDF only. */
+export const INDIRECT_BASIS = "Indirect Materials & Utilities (IND) are included in the stock value. An IND item is named as a shortage only when an established requirement (12 months of recorded use, or an operator plan) exceeds its stock and open indents. Zero stock, low cover or a provisional reading alone is not a shortage. No agreed minimum stock levels are recorded, so a complete list of IND shortages cannot be given.";
+/** An IND shortage needs the server's own established requirement for that item, net of stock and open indents, and current stock evidence. Provisional readings never qualify. */
+function indirectShortages(doc) {
+  const p = indRequirementPriority(doc);
+  if (!p || p.invalid || !p.established) return null;
+  const items = p.items.filter((i) => !i.provisional && (i.restricted || i.net > 0));
+  return items.length ? { count: p.rankedEstablished, name: items[0].name, qty: items[0].restricted ? "" : withUnit(rowFormat(items[0].uom, [items[0].net])(items[0].net), items[0].uom) } : null;
+}
+/** What the priority order means, in the words every supporting report uses. */
+export const SHORTAGE_BASIS = `The counts cover every raw and packing material recorded as short for the batch queue. “Priority” is the order only: ${RANKING_BASIS}. No material is classified as critical, and no minimum quantity or cut-off is applied. “Below need” means the recorded stock is under a batch’s own need; “Shared” means it would do for one batch, but other batches claim it. The queue’s allocation flags are a planning status and are not counted here. Materials without usable stock evidence are listed apart as not assessed.`;
+/** What the quantity is, and what it is not. */
+export const QUANTITY_BASIS = "Short quantity is what the queued batches need beyond recorded stock, before any indents. It is not a purchase quantity. Approved indents and the part they do not cover are shown separately; an approved indent does not confirm an order or a receipt.";
 const shortRow = (x) => {
   const uom = x.uom ? String(x.uom) : "", f = rowFormat(uom, [x.short_qty, x.outstanding_indent_qty, x.uncovered_qty, x.stock_qty]);
   return { rank: num(x.impact_rank), kind: x.kind, name: String(x.name || "Name not recorded"), uom, batches: num(x.batches_short), inProcess: num(x.batches_in_process_short),
@@ -76,7 +86,7 @@ const shortRow = (x) => {
 };
 const stockDates = (g) => {
   const rm = g?.rm_stock_as_of, pm = g?.pm_stock_as_of;
-  return rm && pm && rm !== pm ? `stock: raw ${fmtDateShort(rm)}, packing ${fmtDateShort(pm)}` : rm || pm ? `stock ${fmtDateShort(rm || pm)}` : "stock date not recorded";
+  return rm && pm && rm !== pm ? `stock: RM ${fmtDateShort(rm)}, PM ${fmtDateShort(pm)}` : rm || pm ? `stock ${fmtDateShort(rm || pm)}` : "stock date not recorded";
 };
 
 /** Materials: state "D" (no usable assessment) or "ASSESSED"; access "FULL" (procurement view) or "RESTRICTED". */
@@ -84,14 +94,15 @@ export function materialsView(doc) {
   const out = readMaterials(doc), stale = interimStatus(doc), pv = priorityView(doc, 0);
   // A material assessment that is not current marks the report interim and says why, whichever contract raised it; a refused block is said so, never dropped silently.
   if (stale.interim) { out.interim = true; out.interimText = [out.interimText, `${stale.label}. ${stale.reason}`].filter(Boolean).join(" "); }
-  out.notAssessedText = out.notAssessedCount ? `${fmtInt(out.notAssessedCount)} not assessed, not counted as short: ${out.notAssessed.map((g) => `${fmtInt(g.materials.length)} ${UNASSESSED_SHORT[g.code]}`).join(", ")}` : "";
+  out.notAssessedText = out.notAssessedCount ? `${verifyText(out.notAssessedCount)} Causes: ${out.notAssessed.map((g) => `${fmtInt(g.materials.length)} ${UNASSESSED_SHORT[g.code]}`).join(", ")}.` : "";
+  out.verify = out.notAssessedCount ? verifyText(out.notAssessedCount) : "";
   out.notices = pv?.invalid || [];
   return out;
 }
 /** The stock value at known rates with its RM, PM and IND parts, exactly as the server valued them. A part without a value is said so, never shown as zero; the parts are checked against the total before rounding. */
 function stockValueView(value, cats) {
   const total = num(value.scope?.known_value), cols = (cats?.cols || []).filter((c) => c.code !== "UNCLASSIFIED" || (c.rows || 0) > 0);
-  const classes = cols.map((c) => ({ code: c.code, label: c.short, name: c.code === "IND" ? "Consumables and utilities" : c.label, value: money(c.value), amount: c.value }));
+  const classes = cols.map((c) => ({ code: c.code, label: c.short, name: materialClass(c.code) === c.code ? c.label : materialClass(c.code), value: money(c.value), amount: c.value }));
   const all = cols.length > 0 && total !== null && cols.every((c) => c.value !== null), diff = all ? cols.reduce((a, c) => a + c.value, 0) - total : null, noRate = cols.reduce((a, c) => a + (c.noRate || 0), 0);
   const note = [!classes.length ? "The split by RM, PM and IND was not supplied." : !all ? "One or more parts have no value, so the split is incomplete." : Math.abs(diff) >= 0.5 ? `The parts differ from the total by ${money(Math.abs(diff))}.` : "Rounded; the parts add up to the total before rounding.",
     noRate ? `${fmtInt(noRate)} ${noRate === 1 ? "item has" : "items have"} no usable rate and ${noRate === 1 ? "is" : "are"} not valued.` : ""].filter(Boolean).join(" ");
@@ -105,8 +116,9 @@ function readMaterials(doc) {
   const value = M.dataOf(doc, "materials") ? M.inventoryVm(doc, "materials") : null, cats = M.materialsByCategory(doc);
   const stockValue = value ? stockValueView(value, cats) : null, ind = cats?.cols.find((c) => c.code === "IND")?.priority || null;
   const base = { stockValue, stockWhy: stockValue ? "" : M.sectionWhy(doc, "materials", "Materials stock values"), stale: freshnessNotes(sourceFreshness(doc)), interim: false, interimText: "", notAssessed: [], notAssessedCount: 0, critical: [],
-    // an indirect material is named only on the server's certified low-cover evidence for that item; without it nothing is said on the short surfaces and the limitation stays in the detail
-    indirect: ind && ind.cover !== null ? { name: ind.name, text: ind.stock === 0 ? "out of stock" : `${Number(ind.cover).toLocaleString("en-IN", { maximumFractionDigits: 1 })} months of cover` } : null };
+    indirect: indirectShortages(doc),
+    // low cover on recorded use is an observation for the detail only: an item can be at zero because its use has stopped or moved to another item
+    lowCover: ind && ind.cover !== null ? { name: ind.name, stock: ind.stock, cover: ind.cover } : null };
   const ms = M.sec(doc, "material_shortages"), mp = obj(obj(ms?.data)?.material_priority_v1), supply = obj(mp?.supply);
   const gen = obj(supply?.generation);
   const unusable = (why) => ({ ...base, state: "D", headline: "Material shortages could not be assessed.", why,
@@ -163,7 +175,7 @@ function readMaterials(doc) {
 
   for (const r of out.rows) r.cause = shortCause(r);
   // the same population by class: how many materials are short, how many of them hold up a batch already in production, and how many are short even for one batch alone
-  out.critical = [["RM", "Raw materials", shortRm], ["PM", "Packing materials", shortPm]].map(([kind, label, short]) => {
+  out.critical = [["RM", MATERIAL_CLASS.RM, shortRm], ["PM", MATERIAL_CLASS.PM, shortPm]].map(([kind, label, short]) => {
     const rows = out.rows.filter((r) => r.kind === kind), whole = rows.length === short, n = (f) => (whole ? rows.filter(f).length : null);
     return { kind, label, short, rows, inProduction: n((r) => r.inProcess > 0), belowNeed: n((r) => r.ownNeed > 0), sharedOnly: whole && rows.every((r) => r.ownNeed !== null) ? n((r) => r.ownNeed === 0) : null };
   });
@@ -229,14 +241,19 @@ function salesView(doc) {
     evidence: so && !so.complete ? `Sales evidence ${so.through ? `through ${fmtDate(so.through)} · ` : ""}${so.observed} of ${so.total} days observed` : "",
   };
 }
+const across = (text, n) => (n !== null && n > 0 ? `${text} across ${fmtInt(n)} ${n === 1 ? "SKU" : "SKUs"}` : text);
+/** "Completed" because the server records these packs only from work-log entries marked Done, on their completion date. Final packing and labelling-only steps that follow bottling are not counted again. */
+export const PACKED_LABEL = "Bottling/packing completed";
+export const ACTIVITY_BASIS = "Bottling/packing and transfers to the FG stores are separate activities, each counted on its own completion date. Packs transferred in a period may have been packed earlier, so the two figures need not match.";
 function productionViewModel(doc) {
   const pw = M.productionView(doc), mx = pw.matrix, a = pw.activity;
   const pl = doc.kind !== "daily" ? M.planVm(doc) : null, pc = pl ? M.planCounts(pl) : null;
-  const span = doc.kind === "daily" ? fmtDate(doc.to) : pw.noun, packed = M.activityReading(a, "filled"), moved = M.activityReading(a, "transferred");
+  const span = doc.kind === "daily" ? fmtDate(doc.to) : pw.noun, done = M.activityReading(a, "filled"), moved = M.activityReading(a, "transferred");
   return {
     available: !!(pw.known || a), note: M.sectionWhy(doc, "production_summary", "Production figures"), activityWhy: a ? "" : M.sectionWhy(doc, "production_summary", "Production activity figures"),
     active: pw.known ? { total: mx.total, read: mx.read ? fmtDateShort(mx.read) : "", stages: mx.rows.map((r) => ({ state: r.state, label: r.label, n: r.batches })) } : null,
-    transferredSkus: moved.known ? M.transferSkus(doc) : null, packed: packed.text, packedKnown: packed.known, transferred: moved.text, transferredKnown: moved.known, notes: [M.activityNote(a, span)].filter(Boolean), brief: M.activityNote(a, span, true),
+    transferredSkus: moved.known ? M.transferSkus(doc) : null, packedSkus: done.known ? M.filledSkus(doc) : null, packed: done.text, packedKnown: done.known, transferred: moved.text, transferredKnown: moved.known,
+    packedLine: across(done.text, done.known ? M.filledSkus(doc) : null), transferredLine: across(moved.text, moved.known ? M.transferSkus(doc) : null), notes: [M.activityNote(a, span)].filter(Boolean), brief: M.activityNote(a, span, true),
     received: a ? (a.receipts.length ? a.receipts.map((x) => `${fmtQty(x.qty)} ${x.uom}`).join(" · ") : M.noReceipts(a)) : "not available",
     plan: pc && has(pc.applied) && has(pc.commenced) ? { month: monthName(pl.month), applied: Number(pc.applied), commenced: Number(pc.commenced), withReceipt: pc.withReceipt, cutoff: pc.cutoff ? fmtDateShort(pc.cutoff) : "" } : null,
   };
@@ -249,7 +266,7 @@ function fgViewModel(doc) {
   const godowns = gd ? { counted: gd.counted, rows: gd.rows.map((r) => ({ ...r, amount: r.value, value: money(r.value), share: gd.reconciled && gd.total > 0 && r.value >= 0 ? r.value / gd.total : null })), missing: gd.counted ? gd.rows.reduce((a, r) => a + (r.missing || 0), 0) : 0, negative: gd.counted ? gd.rows.reduce((a, r) => a + (r.negative || 0), 0) : 0,
     gap: gd.sum === null ? "One or more godowns have no value." : gd.reconciled ? "" : `The godowns differ from the total by ${money(Math.abs(gd.sum - gd.total))}.`,
     get extra() { return [this.negative ? `${fmtInt(this.negative)} negative` : "", this.missing ? `${fmtInt(this.missing)} not assessed` : ""].filter(Boolean).join(", ").replace(/.+/, "$& (counted apart)."); },
-    basis: gd.counted ? `Counts are SKUs with forecast demand at that godown. Low is under ${gd.lowMonths === 1 ? "one month" : `${gd.lowMonths} months`} of cover and excludes SKUs that are out of stock.` : "Out-of-stock and low counts by godown are not available in this report." } : null;
+    basis: gd.counted ? `Counts are SKUs with forecast demand at that godown. Low stock is under ${gd.lowMonths === 1 ? "one month" : `${gd.lowMonths} months`} of cover and excludes SKUs that are out of stock.` : "Out-of-stock and low-stock SKU counts by godown are not available in this report." } : null;
   return { available: true, godowns, value: money(s.stock_value?.overall), skus: num(s.skus), zero: cov?.zero ?? null, below1: cov?.below1 ?? null, negative: cov?.negative ?? null,
     high: hc ? { skus: hc.skus, value: hc.value !== null ? money(hc.value) : "" } : null, critical: cr.critical ? cr.critical.name : null, asOf: d.asOf ? fmtDateShort(d.asOf) : "" };
 }
@@ -288,7 +305,7 @@ function headlines(doc, v) {
   } else out.push({ id: "sales", ...na(sLabel) });
   if (p.active) out.push({ id: "production", label: "Active batches", value: fmtInt(p.active.total), sub: p.transferredKnown ? `${p.transferred} to FG stores` : `to FG stores: ${p.transferred}` });
   else out.push({ id: "production", ...na("Active batches") });
-  const short = m.access === "WITHHELD" ? "shortages: access restricted" : m.state === "D" ? "shortages not assessed" : `short: ${fmtInt(m.short.rm)} raw, ${fmtInt(m.short.pm)} packing`;
+  const short = m.access === "WITHHELD" ? "shortages: access restricted" : m.state === "D" ? "shortages not assessed" : `short: ${fmtInt(m.short.rm)} RM, ${fmtInt(m.short.pm)} PM`;
   out.push({ id: "materials", label: "Materials stock", value: m.stockValue ? m.stockValue.total : "Not available", sub: short, ...(m.stockValue ? {} : { missing: true }) });
   if (g.available) out.push({ id: "fg", label: "Finished goods stock", value: g.value, sub: g.godowns ? `in ${fmtInt(g.godowns.rows.length)} godowns` : "" });
   else out.push({ id: "fg", ...na("Finished goods stock") });

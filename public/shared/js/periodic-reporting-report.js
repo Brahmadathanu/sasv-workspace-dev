@@ -2,13 +2,13 @@
 // A concise, designed management report built entirely as vector graphics and text: headline tiles, charts, short narratives and selected schedules.
 // It is not an extract: exhaustive evidence stays in the on-screen report. The only arithmetic here is adding or counting rows already in the document,
 // used for an internal reconciliation that is reported as a short note (and any difference), never as pages of assertions.
-import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261230-pr39";
-import * as M from "./periodic-reporting-model.js?v=20261230-pr39";
-import * as E from "./periodic-reporting-evidence.js?v=20261230-pr39";
-import { managementView, money, COVERAGE_LABEL, SHORTAGE_BASIS, INDIRECT_BASIS } from "./periodic-reporting-management.js?v=20261230-pr39";
-import { footerText } from "./periodic-reporting-footer.js?v=20261230-pr39";
-import { KINDS, fmtDate, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261230-pr39";
-import { briefingDate, ORG_NAME, inrWords, criticalLine } from "./periodic-reporting-brief.js?v=20261230-pr39";
+import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261230-pr40";
+import * as M from "./periodic-reporting-model.js?v=20261230-pr40";
+import * as E from "./periodic-reporting-evidence.js?v=20261230-pr40";
+import { managementView, money, COVERAGE_LABEL, SHORTAGE_BASIS, QUANTITY_BASIS, INDIRECT_BASIS, PACKED_LABEL, ACTIVITY_BASIS } from "./periodic-reporting-management.js?v=20261230-pr40";
+import { footerText } from "./periodic-reporting-footer.js?v=20261230-pr40";
+import { KINDS, fmtDate, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261230-pr40";
+import { briefingDate, ORG_NAME, inrWords, criticalLine } from "./periodic-reporting-brief.js?v=20261230-pr40";
 
 const PW = 595.28, PH = 841.89, ML = 36, W = PW - 2 * ML, TOP = 62, BOT = PH - 48;
 const INK = "#1b2428", MUTE = "#5d6b70", RULE = "#b9c4c7", HAIR = "#dde4e6", HEAD = "#eceff0", ZEBRA = "#f6f8f8", ACC = "#0f5f54";
@@ -53,7 +53,7 @@ class Flow {
     this.y += gapAfter;
   }
   // A table in the Executive Intelligence design: soft header row, hairline rows, figures right-aligned; the header repeats on every page.
-  table({ cols, rows, size = 7.3, zebra = true, maxLines = 6, widths = null, keep = null, total = null }) {
+  table({ cols, rows, size = 7.3, zebra = true, maxLines = 6, widths = null, keep = null, total = null, swatch = null }) {
     const pad = 3.6, lh = size + 2.6;
     const sample = rows.slice(0, 300);
     const longest = (t) => Math.max(0, ...String(t ?? "").split(/\s+/).map((x) => textWidth(x, size + 0.2, true)));
@@ -76,7 +76,9 @@ class Flow {
     body.forEach((row, k) => {
       if (this.y + row.h > BOT) { this.newPage(); head(); }
       if (row.total) this.pg.rect(ML, this.y, W, row.h, { fill: HEAD }); else if (zebra && k % 2) this.pg.rect(ML, this.y, W, row.h, { fill: ZEBRA });
-      row.cells.forEach((lines, i) => lines.forEach((ln, j) => this.pg.text(cols[i]?.n ? xs[i + 1] - pad : xs[i] + pad, this.y + pad + size * 0.75 + j * lh, ln, { size, bold: !!row.r.b, color: INK, align: cols[i]?.n ? "right" : "left" })));
+      const sw = swatch?.[k];
+      if (sw) this.pg.rect(xs[0] + pad, this.y + pad + 0.5, 6, 6, { fill: sw });
+      row.cells.forEach((lines, i) => lines.forEach((ln, j) => this.pg.text(cols[i]?.n ? xs[i + 1] - pad : xs[i] + pad + (sw && i === 0 ? 11 : 0), this.y + pad + size * 0.75 + j * lh, ln, { size, bold: !!row.r.b, color: INK, align: cols[i]?.n ? "right" : "left" })));
       this.y += row.h;
       this.pg.line(ML, this.y, ML + W, this.y, { color: HAIR, lw: 0.4 });
     });
@@ -113,6 +115,8 @@ Flow.prototype.tiles = function (items, { perRow = 3, h = 46 } = {}) {
 };
 // The five areas in one strip, each in its own light fill (the fills of the screen and the infographic; all are near white in black and white).
 export const AREA = Object.freeze({ sales: ["#e9f2fb", "#1d4f7c", "#2f6da3"], production: ["#e6f4ef", "#0f5f54", "#2a897d"], materials: ["#fdf3e0", "#7a4a0a", "#b98a45"], fg: ["#f0ecf9", "#553f8c", "#7a62b3"], finance: ["#e9edf1", "#37474f", "#5d727d"] });
+/** The materials classes: one amber scale, dark to light, so the parts also read in black and white. The same values are in the stylesheet. */
+export const VALUE_TONE = Object.freeze({ RM: "#85540f", PM: "#c08d42", IND: "#e2c48f", UNCLASSIFIED: "#a7b6ba" });
 Flow.prototype.strip = function (items) {
   const gap = 5, w = (W - gap * (items.length - 1)) / items.length, subs = items.map((t) => wrap(t.sub, w - 14, 6.9).slice(0, 3)), h = 38 + 8.6 * Math.max(1, ...subs.map((l) => l.length));
   this.need(h + 6);
@@ -159,6 +163,13 @@ Flow.prototype.stack = function (segs) {
   }
   this.y += 16;
 };
+// The parts of one total as a single bar; the table beneath names each part beside its colour.
+Flow.prototype.valueBar = function (segs) {
+  this.need(20);
+  let x = ML;
+  for (const s of segs) { const w = s.n * W; if (w > 0) this.pg.rect(x, this.y, Math.max(w - 1, 0.8), 9, { fill: s.color }); x += w; }
+  this.y += 14;
+};
 Flow.prototype.note = function (text) { this.p(text, { size: 7.4, color: MUTE, gapAfter: 5 }); };
 
 // The territory chart is drawn on one common 0-100% scale: each bar is that territory's share of the period's sales value, so bars are comparable at a glance
@@ -186,7 +197,7 @@ function reconcile(doc, annexures) {
     }
   }
   // proofs for production
-  if (ps && ps.filling?.packs != null) { const r = M.skuOps(doc, "filling_packing"); if (r.rows.length && r.complete) checks.push({ area: "Production", figure: "Units packed", reported: fmtInt(ps.filling.packs), basis: `Sum of FILLING lines (${ref("annex-filling")})`, value: fmtInt(r.rows.filter((x) => x.measure === "FILLING").reduce((a, x) => a + (x.packs || 0), 0)), diff: r.rows.filter((x) => x.measure === "FILLING").reduce((a, x) => a + (x.packs || 0), 0) - ps.filling.packs }); }
+  if (ps && ps.filling?.packs != null) { const r = M.skuOps(doc, "filling_packing"); if (r.rows.length && r.complete) checks.push({ area: "Production", figure: "Packs with bottling/packing completed", reported: fmtInt(ps.filling.packs), basis: `Sum of FILLING lines (${ref("annex-filling")})`, value: fmtInt(r.rows.filter((x) => x.measure === "FILLING").reduce((a, x) => a + (x.packs || 0), 0)), diff: r.rows.filter((x) => x.measure === "FILLING").reduce((a, x) => a + (x.packs || 0), 0) - ps.filling.packs }); }
   if (ps && ps.transfer?.packs != null) { const r = M.skuOps(doc, "filling_packing"); if (r.rows.length && r.complete) { const v = r.rows.filter((x) => x.measure === "FG_TRANSFER").reduce((a, x) => a + (x.packs || 0), 0); checks.push({ area: "Production", figure: "Units transferred to finished goods", reported: fmtInt(ps.transfer.packs), basis: `Sum of FG transfer lines (${ref("annex-filling")})`, value: fmtInt(v), diff: v - ps.transfer.packs }); } }
   if (pv.rows?.length && pv.complete) {
     const wip = pv.counts.find((c) => c.state === "WIP")?.n || 0;
@@ -198,8 +209,8 @@ function reconcile(doc, annexures) {
       const act = [...seen.values()].filter((x) => x.primary_state !== "TRANSFERRED_ONLY"), tot = act.length;
       checks.push({ area: "Production", figure: "Distinct active batches in the pipeline", reported: fmtInt(mx.total), basis: `Distinct product and batch number pairs outside the transferred-only history (${ref("annex-pipeline")})`, value: fmtInt(tot), diff: tot - mx.total });
       checks.push({ area: "Production", figure: "Historical transferred-only positions", reported: fmtInt(mx.historyTotal), basis: `Distinct transferred-only product and batch pairs (${ref("annex-pipeline")})`, value: fmtInt(seen.size - tot), diff: seen.size - tot - mx.historyTotal });
-      if (mx.rmAssessed) { const n = act.filter((x) => M.gateOf(x).rm).length; checks.push({ area: "Production", figure: "Active batches with a raw-material queue flag", reported: fmtInt(mx.rm), basis: `Distinct active batches whose raw-material queue flag is set (${ref("annex-pipeline")})`, value: fmtInt(n), diff: n - mx.rm }); }
-      if (mx.pmAssessed) { const n = act.filter((x) => M.gateOf(x).pm).length; checks.push({ area: "Production", figure: "Active batches with a packing-material queue flag", reported: fmtInt(mx.pm), basis: `Distinct active batches whose packing-material queue flag is set (${ref("annex-pipeline")})`, value: fmtInt(n), diff: n - mx.pm }); }
+      if (mx.rmAssessed) { const n = act.filter((x) => M.gateOf(x).rm).length; checks.push({ area: "Production", figure: "Active batches with an RM queue flag", reported: fmtInt(mx.rm), basis: `Distinct active batches whose RM queue flag is set (${ref("annex-pipeline")})`, value: fmtInt(n), diff: n - mx.rm }); }
+      if (mx.pmAssessed) { const n = act.filter((x) => M.gateOf(x).pm).length; checks.push({ area: "Production", figure: "Active batches with a PM queue flag", reported: fmtInt(mx.pm), basis: `Distinct active batches whose PM queue flag is set (${ref("annex-pipeline")})`, value: fmtInt(n), diff: n - mx.pm }); }
       if (mx.rmAssessed && mx.pmAssessed) { const n = act.filter((x) => M.gateOf(x).rm || M.gateOf(x).pm).length; checks.push({ area: "Production", figure: "Active batches with an RM or PM queue flag (unique)", reported: fmtInt(mx.either), basis: `Distinct batches flagged by either gate; a batch flagged by both is counted once (${ref("annex-pipeline")})`, value: fmtInt(n), diff: n - mx.either }); }
     }
   }
@@ -208,7 +219,7 @@ function reconcile(doc, annexures) {
       if (s.stock_value?.overall != null && cov.valueSum !== null) checks.push(moneyCheck({ area: "Finished goods", figure: "Stock value across the seven statuses", reported: s.stock_value.overall, basis: "Sum of the stock value of each status", display: cov.valueSum, exact: cov.valueExact, lines: cov.rows.length }));
   }
   { const gd = M.fgGodowns(doc); if (gd?.sum != null) checks.push(moneyCheck({ area: "Finished goods", figure: "Stock value across the godowns", reported: gd.total, basis: "Sum of the stock value of each godown", display: Math.round(gd.sum * 100) / 100, exact: gd.sum, lines: gd.rows.length })); }
-  { const n = M.transferSkus(doc); if (n !== null) { const v = new Set(M.skuOps(doc, "filling_packing").rows.filter((x) => x.measure === "FG_TRANSFER" && x.packs).map((x) => x.sku)).size; checks.push({ area: "Production", figure: "Distinct SKUs transferred to finished goods", reported: fmtInt(n), basis: `Distinct SKUs among FG transfer lines (${ref("annex-filling")})`, value: fmtInt(v), diff: v - n }); } }
+  for (const [n, measure, figure, lines] of [[M.transferSkus(doc), "FG_TRANSFER", "Distinct SKUs transferred to finished goods", "FG transfer"], [M.filledSkus(doc), "FILLING", "Distinct SKUs with bottling/packing completed", "FILLING"]]) if (n !== null) { const v = new Set(M.skuOps(doc, "filling_packing").rows.filter((x) => x.measure === measure && x.packs).map((x) => x.sku)).size; checks.push({ area: "Production", figure, reported: fmtInt(n), basis: `Distinct SKUs among ${lines} lines (${ref("annex-filling")})`, value: fmtInt(v), diff: v - n }); }
   if (pw.known && pw.matrix) { const v = pw.matrix.rows.reduce((a, x) => a + x.batches, 0); checks.push({ area: "Production", figure: "Active batches across the stages", reported: fmtInt(pw.total), basis: "Sum of the stage counts", value: fmtInt(v), diff: v - pw.total }); }
   if (be) {
       const an = annexures.find((a) => a.id === "annex-blockers");
@@ -255,7 +266,7 @@ const TOPN = { daily: 6, weekly: 8, monthly: 10 };
 
 // The management PDF (issue #641): a summary page, the areas flowing one after another, then three annexures. Every figure comes from the management view or the same model the
 // screen reads, so a measure cannot differ between formats. Page plan: daily 3 main pages, weekly 4, monthly 5.
-const matClass = (x) => (x.kind === "PM" ? "Packing" : "Raw");
+const matClass = (x) => (x.kind === "PM" ? "PM" : "RM");
 
 // When the areas run past the page plan by a little, the pages are set closer and the lists that Annexures A and B carry in full are shortened. No figure, note or annexure is dropped.
 const MAIN_PAGES = { daily: 3, weekly: 4, monthly: 5 };
@@ -315,9 +326,9 @@ function compose({ doc, annexures = [], exportedAt = null }, tight) {
   const dates = [];
   if (sd.pipeline.read) dates.push(`production pipeline read ${fmtDate(sd.pipeline.read)}`);
   if (sd.fg.asOf || sd.fg.read) dates.push(`finished-goods stock ${sd.fg.asOf ? `as at ${fmtDate(sd.fg.asOf)}` : `read ${fmtDate(sd.fg.read)}`}`);
-  if (sd.materials.asOf) dates.push(`materials stock as at ${fmtDate(sd.materials.asOf)}`); else if (sd.materials.per.length) dates.push(`materials stock ${sd.materials.per.map((x) => `${x.label.toLowerCase()} ${fmtDate(x.date)}`).join(", ")}`);
+  if (sd.materials.asOf) dates.push(`materials stock as at ${fmtDate(sd.materials.asOf)}`); else if (sd.materials.per.length) dates.push(`materials stock ${sd.materials.per.map((x) => `${x.label} ${fmtDate(x.date)}`).join(", ")}`);
   if (sd.finance) dates.push(`outstanding balances as at ${fmtDate(sd.finance)}`);
-  f.p(`Sales and the production activity (bulk received, units packed and transferred) are for ${period}. Production, stock and outstanding figures are current positions, each as of its own source date${dates.length ? `: ${dates.join("; ")}` : ""}. "Short" means by recorded stock; no physical count is claimed. A batch needing several materials is counted under each, so counts are not added. This reconciliation is an internal consistency check of the report, not an audit; it does not certify the ledgers.`);
+  f.p(`Sales and the production activity (bulk received, bottling/packing completed and transfers) are for ${period}. Production, stock and outstanding figures are current positions, each as of its own source date${dates.length ? `: ${dates.join("; ")}` : ""}. "Short" means by recorded stock; no physical count is claimed. A batch needing several materials is counted under each, so counts are not added. This reconciliation is an internal consistency check of the report, not an audit; it does not certify the ledgers.`);
   for (const t of E.freshnessNotes(E.sourceFreshness(doc))) f.note(t);
   for (const t of m.notices) f.note(t);
   if (checks.length) {
@@ -385,7 +396,7 @@ function salesSection(f, doc, v, n) {
 }
 
 function productionSection(f, doc, v, pnoun) {
-  const p = v.production, skus = p.transferredSkus;
+  const p = v.production;
   if (!p.available) { f.p(p.note); return; }
   if (p.active) {
     f.p(`${fmtInt(p.active.total)} active ${p.active.total === 1 ? "batch" : "batches"}${p.active.read ? `, position at ${p.active.read}` : ""}.`, { size: 10, color: INK, bold: true });
@@ -393,8 +404,8 @@ function productionSection(f, doc, v, pnoun) {
     f.stack(p.active.stages.map((x) => ({ label: x.label, n: x.n, color: M.STAGE_HEX[x.state] })));
   } else f.p("The active pipeline is not available.");
   f.h2(`Activity recorded during ${pnoun}`, { keep: 70 });
-  f.table({ keep: 99, cols: [{ h: "Activity" }, { h: "Recorded", n: 1 }], rows: [["Transferred to FG stores", skus !== null && skus > 0 ? `${p.transferred} across ${fmtInt(skus)} ${skus === 1 ? "SKU" : "SKUs"}` : p.transferred], ["Bottled or packed", p.packed], ["Bulk received", p.received]], widths: [250, 250], size: 8, maxLines: 3 });
-  f.note("Packing and transfers are recorded independently: units transferred in the period are not necessarily units packed in the same period.");
+  f.table({ keep: 99, cols: [{ h: "Activity" }, { h: "Recorded", n: 1 }], rows: [[PACKED_LABEL, p.packedLine], ["Transferred to FG stores", p.transferredLine], ["Bulk received", p.received]], widths: [250, 250], size: 8, maxLines: 3 });
+  f.note(ACTIVITY_BASIS);
   for (const t of [...p.notes, p.activityWhy]) if (t) f.note(t);
   if (p.plan) { f.h2(`${p.plan.month} plan`, { keep: 60 }); f.table({ keep: 99, cols: [{ h: "Applied batches", n: 1 }, { h: p.plan.cutoff ? `Commenced by ${p.plan.cutoff}` : "Commenced", n: 1 }, { h: "With a recorded receipt", n: 1 }], rows: [[fmtInt(p.plan.applied), fmtInt(p.plan.commenced), p.plan.withReceipt == null ? "not available" : fmtInt(p.plan.withReceipt)]], widths: [150, 150, 150], size: 8 }); f.note("Commenced is from the commencement log. A recorded receipt is not completion."); }
 }
@@ -404,7 +415,8 @@ function materialsSection(f, doc, m, compact, tight = false) {
   const top = compact ? (tight ? 3 : 4) : 6, sv = m.stockValue, cnt = (x) => (x === null || x === undefined ? "—" : fmtInt(x));
   if (sv) {
     f.p(`${sv.total} of materials stock, valued at known rates.`, { size: 10, color: INK, bold: true });
-    if (sv.classes.length) f.table({ keep: 99, cols: [{ h: "Class" }, { h: "Stock value", n: 1 }, { h: "Share", n: 1 }], rows: sv.classes.map((c) => [c.name, c.value, c.share === null ? "—" : fmtPct(c.share * 100)]), widths: [240, 130, 90], size: 8 });
+    if (sv.classes.length && sv.classes.every((c) => c.share !== null)) f.valueBar(sv.classes.map((c) => ({ n: c.share, color: VALUE_TONE[c.code] })));
+    if (sv.classes.length) f.table({ keep: 99, cols: [{ h: "Class" }, { h: "Stock value", n: 1 }, { h: "Share", n: 1 }], swatch: sv.classes.map((c) => VALUE_TONE[c.code]), rows: sv.classes.map((c) => [c.name, c.value, c.share === null ? "—" : fmtPct(c.share * 100)]), widths: [240, 130, 90], size: 8 });
     f.note(sv.note);
   } else f.p(m.stockWhy);
   if (m.interimText) f.p(m.interimText, { size: 8.6, color: "#8a3a1d", bold: true });
@@ -412,28 +424,28 @@ function materialsSection(f, doc, m, compact, tight = false) {
   else {
     f.p(`${m.headline}${m.dateLabel ? ` (${m.dateLabel})` : ""}${/\.$/.test(m.headline) && !m.dateLabel ? "" : "."}`, { size: 10, color: INK, bold: true });
     if (m.short.total) {
-      f.note(SHORTAGE_BASIS);
-      f.table({ keep: 99, cols: [{ h: "Critical shortages" }, { h: "Materials short", n: 1 }, { h: "In ongoing production", n: 1 }, { h: "Stock below a batch’s need", n: 1 }, { h: "Only shared demand", n: 1 }], rows: m.critical.map((c) => [c.label, cnt(c.short), cnt(c.inProduction), cnt(c.belowNeed), cnt(c.sharedOnly)]), widths: [130, 80, 100, 110, 90], size: 8 });
+      f.note(m.access === "FULL" ? `${SHORTAGE_BASIS} ${QUANTITY_BASIS}` : SHORTAGE_BASIS);
+      f.table({ keep: 99, cols: [{ h: "RM and PM shortages" }, { h: "Materials short", n: 1 }, { h: "In ongoing production", n: 1 }, { h: "Stock below a batch’s need", n: 1 }, { h: "Only shared demand", n: 1 }], rows: m.critical.map((c) => [`${c.label} (${c.kind})`, cnt(c.short), cnt(c.inProduction), cnt(c.belowNeed), cnt(c.sharedOnly)]), widths: [125, 75, 95, 125, 95], size: 7.8 });
       const full = m.access === "FULL";
       for (const c of m.critical) if (c.rows.length) {
-        f.h2(`${c.label}: critical shortages${c.short > top ? ` (first ${top} of ${fmtInt(c.short)}; all in Annexure A)` : ""}`, { keep: 80 });
-        f.table({ cols: [{ h: "Material" }, { h: "Batches", n: 1 }, { h: "In production", n: 1 }, ...(full ? [{ h: "Short by", n: 1 }] : []), { h: "Cause" }], rows: c.rows.slice(0, top).map((r) => [r.name, cnt(r.batches), cnt(r.inProcess), ...(full ? [r.short] : []), r.cause || "—"]), widths: full ? [210, 55, 70, 90, 80] : [270, 65, 80, 90], size: 8 });
+        f.h2(`Priority ${c.kind} Shortages: ${fmtInt(c.short)} ${c.kind} short in total${c.short > top ? ` (first ${top} shown; all in Annexure A)` : ""}`, { keep: 80 });
+        f.table({ cols: [{ h: "Material" }, { h: "Batches affected", n: 1 }, { h: "In production", n: 1 }, ...(full ? [{ h: "Short quantity", n: 1 }] : []), { h: "Cause", n: 1 }], rows: c.rows.slice(0, top).map((r) => [r.name, cnt(r.batches), cnt(r.inProcess), ...(full ? [r.short] : []), r.cause || "—"]), widths: full ? [190, 75, 70, 90, 80] : [260, 80, 80, 85], size: 8 });
       }
     }
     if (m.note) f.note(m.note);
-    if (m.notAssessedCount) f.p(`${m.notAssessedText}. See Annexures A and C.`, { size: 8.4, color: INK });
+    if (m.notAssessedCount) f.p(`${m.notAssessedText} See Annexures A and C.`, { size: 8.4, color: INK });
     if (m.access === "FULL" && m.short.total) {
       f.h2("Cover by approved indents", { keep: 80 });
-      f.table({ keep: 99, cols: [{ h: "Cover" }, { h: "Raw", n: 1 }, { h: "Packing", n: 1 }, { h: "Total", n: 1 }],
+      f.table({ keep: 99, cols: [{ h: "Cover" }, { h: "RM", n: 1 }, { h: "PM", n: 1 }, { h: "Total", n: 1 }],
         rows: m.coverage.map((c) => { const key = { FULL: "full", PART: "part", NONE: "none", NOT_ASSESSED: "coverage_not_assessed" }[c.code]; return [COVERAGE_LABEL[c.code], fmtInt(m.byClass[0][key]), fmtInt(m.byClass[1][key]), fmtInt(c.n)]; }),
         total: ["Materials short", fmtInt(m.short.rm), fmtInt(m.short.pm), fmtInt(m.short.total)], widths: [240, 80, 80, 80], size: 7.8 });
       const x = m.indentValue, fu = m.further;
       f.p(["A covered material is still short: indent approval does not confirm ordering or receipt.", x ? `Outstanding indent value ${x.known}: approved indents not recorded as received.${x.olderValue ? ` ${x.older} was approved over 180 days ago.` : ""}${x.withoutValue ? ` ${fmtInt(x.withoutValue)} of ${fmtInt(x.lines)} lines have no value yet.` : ""}` : "",
-        !fu ? "" : !fu.available ? fu.note : `Further indents needed for ${fu.month} (whole month’s plan, separate from the queue): raw materials ${fmtInt(fu.rm)} items, packing materials ${fmtInt(fu.pm)} items.${fu.provisional ? " Includes provisional requirements." : ""}`].filter(Boolean).join(" "), { size: 8, color: INK });
+        !fu ? "" : !fu.available ? fu.note : `Further indents needed for ${fu.month} (whole month’s plan, separate from the queue): ${fmtInt(fu.rm)} RM and ${fmtInt(fu.pm)} PM items.${fu.provisional ? " Includes provisional requirements." : ""}`].filter(Boolean).join(" "), { size: 8, color: INK });
     }
   }
   if (!compact) for (const t of m.stale) f.p(t, { size: 8, color: "#8a3a1d" });
-  if (m.indirect) f.p(`Consumables: ${m.indirect.name}, ${m.indirect.text}.`, { size: 8.4, color: INK });
+  if (m.indirect) f.p(`IND shortages after stock and open indents: ${fmtInt(m.indirect.count)}. First: ${m.indirect.name}${m.indirect.qty ? `, ${m.indirect.qty}` : ""}.`, { size: 8.4, color: INK });
   f.note(INDIRECT_BASIS);
   indirectSection(f, doc, compact);
 }
@@ -444,11 +456,11 @@ function indirectSection(f, doc, compact) {
   if (!pv) return;
   const iv = pv.indView;
   if (iv) {
-    f.h2(`Indirect materials (consumables and fuel)${iv.complete ? "" : ` — top ${fmtInt(iv.shown)} of ${fmtInt(iv.ranked)}`}`, { keep: 70 });
+    f.h2(`Indirect Materials & Utilities (IND)${iv.complete ? "" : ` — top ${fmtInt(iv.shown)} of ${fmtInt(iv.ranked)}`}`, { keep: 70 });
     f.note(`${iv.headline}${iv.note ? ` ${iv.note}` : ""}${compact && iv.items.length ? ` Leading: ${iv.items.map((i) => (i.restricted ? i.name : `${i.name} ${fmtQty(i.net)} ${i.uom}`)).join("; ")}.` : ""}`);
     if (iv.items.length && !compact && iv.items.some((i) => i.restricted)) f.table({ cols: [{ h: "Item" }, { h: "In stock", n: 1 }, { h: "Basis" }], rows: iv.items.map((i) => [i.name, i.stock === null ? "—" : `${fmtQty(i.stock)}${i.uom ? ` ${i.uom}` : ""}`, i.provisional ? "Early indication" : "Established"]), widths: [280, 110, 110], size: 7.6, maxLines: 2 });
     else if (iv.items.length && !compact) f.table({ cols: [{ h: "Item" }, { h: "Still needed", n: 1 }, { h: "In stock", n: 1 }, { h: "Outstanding indents", n: 1 }, { h: "Basis" }], rows: iv.items.map((i) => [i.name, `${fmtQty(i.net)}${i.uom ? ` ${i.uom}` : ""}`, i.stock === null ? "—" : fmtQty(i.stock), i.open === null ? "—" : fmtQty(i.open), i.provisional ? "Early indication" : "Established"]), widths: [190, 80, 60, 90, 80], size: 7.6, maxLines: 2 });
-  } else if (pv.ind) f.note(`Indirect materials: ${pv.indHead}. ${pv.ind}`);
+  } else if (pv.ind) f.note(`Indirect Materials & Utilities: ${pv.indHead}. ${pv.ind}`);
 }
 
 function procurementSection(f, doc) {
@@ -467,7 +479,7 @@ function finishedSection(f, doc, v) {
   f.p(`Stock value ${g.value}${g.asOf ? ` as at ${g.asOf}` : ""}.`, { size: 9, color: INK });
   const gd = g.godowns, cnt = (x) => (x === null ? "—" : fmtInt(x));
   if (gd) {
-    f.table({ keep: 99, cols: [{ h: "Godown" }, { h: "Stock value", n: 1 }, { h: "Share", n: 1 }, ...(gd.counted ? [{ h: "SKUs with demand", n: 1 }, { h: "Out of stock", n: 1 }, { h: "Low", n: 1 }] : [])], rows: gd.rows.map((r) => [r.name, r.value, r.share === null ? "—" : fmtPct(r.share * 100), ...(gd.counted ? [cnt(r.applicable), cnt(r.out), cnt(r.low)] : [])]), widths: gd.counted ? [180, 85, 55, 75, 65, 45] : [260, 130, 90], size: 8 });
+    f.table({ keep: 99, cols: [{ h: "Godown" }, { h: "Stock value", n: 1 }, { h: "Share", n: 1 }, ...(gd.counted ? [{ h: "SKUs with demand", n: 1 }, { h: "Out-of-stock SKUs", n: 1 }, { h: "Low-stock SKUs", n: 1 }] : [])], rows: gd.rows.map((r) => [r.name, r.value, r.share === null ? "—" : fmtPct(r.share * 100), ...(gd.counted ? [cnt(r.applicable), cnt(r.out), cnt(r.low)] : [])]), widths: gd.counted ? [160, 85, 50, 75, 75, 65] : [260, 130, 90], size: 8 });
     f.note([gd.basis, gd.extra, gd.gap, gd.counted ? "One SKU can be low in more than one godown, so the counts are not added across godowns." : ""].filter(Boolean).join(" "));
   }
   const cov = M.fgCoverage(doc);
@@ -499,13 +511,13 @@ function financeSection(f, doc, fin) {
 // ---- Annexure A: every shortage in the shared order, with its cause and, for a reader with procurement access, its quantities and indent cover; then the materials not assessed. ----
 function annexureA(f, m) {
   if (m.state === "D" || (!m.rows.length && !m.notAssessedCount)) return;
-  f.h1("A", "Annexure A — Critical shortages: every material short for the batch queue", { page: true });
+  f.h1("A", "Annexure A — RM and PM shortages: every material short for the batch queue", { page: true });
   const cnt = (x) => (x === null || x === undefined ? "—" : fmtInt(x));
-  if (m.rows.length) f.note(SHORTAGE_BASIS);
+  if (m.rows.length) f.note(m.access === "FULL" ? `${SHORTAGE_BASIS} ${QUANTITY_BASIS}` : SHORTAGE_BASIS);
   if (!m.listComplete) f.note("The server supplied part of the list only, so the lists below are not complete.");
   for (const c of m.critical) if (c.rows.length) {
-    f.h2(`${c.label}: ${fmtInt(c.short)} short`, { keep: 70 });
-    if (m.access === "FULL") f.table({ cols: [{ h: "Material" }, { h: "Batches", n: 1 }, { h: "In production", n: 1 }, { h: "Below need / shared", n: 1 }, { h: "Short by", n: 1 }, { h: "In stock", n: 1 }, { h: "Indents", n: 1 }, { h: "Not covered", n: 1 }, { h: "Indent cover" }],
+    f.h2(`${c.label} (${c.kind}): ${fmtInt(c.short)} short, in priority order`, { keep: 70 });
+    if (m.access === "FULL") f.table({ cols: [{ h: "Material" }, { h: "Batches", n: 1 }, { h: "In production", n: 1 }, { h: "Below need / shared", n: 1 }, { h: "Short quantity", n: 1 }, { h: "In stock", n: 1 }, { h: "Approved indents", n: 1 }, { h: "Not covered by indents", n: 1 }, { h: "Indent cover" }],
       rows: c.rows.map((r) => [r.name, cnt(r.batches), cnt(r.inProcess), `${cnt(r.ownNeed)} / ${cnt(r.competing)}`, r.short, r.stock, r.indent, r.uncovered, r.coverage === "NOT_ASSESSED" ? `Not assessed: ${r.reason}` : { FULL: "Full", PART: "Part", NONE: "None" }[r.coverage] || "—"]), widths: [122, 40, 50, 52, 60, 52, 48, 58, 44], size: 7, maxLines: 4 });
     else f.table({ cols: [{ h: "Material" }, { h: "Batches short", n: 1 }, { h: "In production", n: 1 }, { h: "Below need / shared", n: 1 }, { h: "Cause" }], rows: c.rows.map((r) => [r.name, cnt(r.batches), cnt(r.inProcess), `${cnt(r.ownNeed)} / ${cnt(r.competing)}`, r.cause || "—"]), widths: [220, 70, 70, 80, 70], size: 7.6 });
   }
@@ -553,7 +565,7 @@ function annexureC(f, doc, m) {
   if (!ex.length && !groups.length && !rec.defects.length && !rec.other.length && !rec.repeated) return;
   f.gap(10);
   f.h1("C", "Annexure C — Records to correct and other checks", { min: 160 });
-  const recordTable = (rows, last) => f.table({ cols: [{ h: "Raw material" }, { h: "Unit" }, { h: "Batches not yet started", n: 1 }, { h: last }], rows: rows.map((r) => [r.name, r.uom || "—", r.batches === null ? "—" : fmtInt(r.batches), r.label]), widths: [190, 40, 90, 180], size: 7.6, maxLines: 3 });
+  const recordTable = (rows, last) => f.table({ cols: [{ h: "Raw Material" }, { h: "Unit" }, { h: "Batches not yet started", n: 1 }, { h: last }], rows: rows.map((r) => [r.name, r.uom || "—", r.batches === null ? "—" : fmtInt(r.batches), r.label]), widths: [190, 40, 90, 180], size: 7.6, maxLines: 3 });
   for (const g of groups) {
     f.h2(`${g.cause} (${fmtInt(g.materials.length)}) — ${g.action}`, { keep: 60 });
     f.table({ cols: [{ h: "Material" }, { h: "Class" }, { h: "Batches affected", n: 1 }], rows: g.materials.map((x) => [x.name, matClass(x), fmtInt(x.batches)]), widths: [300, 100, 100], size: 7.6 });
