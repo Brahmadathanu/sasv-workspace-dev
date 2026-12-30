@@ -1,4 +1,4 @@
--- Restores the three Supply Overrides functions and v_product_bulk_adjusted_to_base exactly as they were before 20261230120000_supply_overrides_apply_reliability.sql.
+-- Restores the three Supply Overrides functions and v_product_bulk_adjusted_to_base exactly as they were before 20261230091736_supply_overrides_apply_reliability.sql.
 -- Definitions only: grants, policies, tables and data are untouched, and overrides already applied stay valid.
 -- The ledger row is removed when the ledger exists. After this, Apply is again likely to exceed the 8 second limit.
 BEGIN;

@@ -2,7 +2,7 @@ name: Supply Overrides PostgreSQL acceptance
 on:
   pull_request:
     paths:
-      - 'supabase/migrations/20261230120000_supply_overrides_apply_reliability.sql'
+      - 'supabase/migrations/20261230091736_supply_overrides_apply_reliability.sql'
       - 'supabase/rollback-evidence/supply-overrides/**'
       - 'supabase/tests/supply_overrides/**'
       - '.github/workflows/supply-overrides-postgres.yml'

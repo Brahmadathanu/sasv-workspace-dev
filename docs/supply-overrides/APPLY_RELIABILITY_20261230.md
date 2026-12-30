@@ -1,6 +1,6 @@
 # Supply Overrides: Apply, Reapply and Undo
 
-Status: prepared and tested; **the migration is not applied to production until the owner authorises it**.
+Status: **server live since 30 December 2026** (migration `20261230091736`, authorised by the owner). Client waits for the next desktop release. User acceptance pending.
 
 ## Business rule (owner decision, 30 December 2026)
 
@@ -58,9 +58,12 @@ The user limit of 8 seconds is unchanged.
 
 ## Deployment
 
-1. Owner authorises the migration.
-2. Apply `supabase/migrations/20261230120000_supply_overrides_apply_reliability.sql`. It stops without changing anything if a live function or view differs from the reviewed version.
-3. Check: the four functions exist, the plan sets and overrides are unchanged, and a read of the calculation as an editor is well inside 8 seconds.
+Done on 30 December 2026:
+
+1. The owner authorised the migration.
+2. Applied `supabase/migrations/20261230091736_supply_overrides_apply_reliability.sql`. It would have stopped without changing anything if a live function or view had differed from the reviewed version.
+3. Checked, reading only: function texts equal this file; plans, plan lines, overrides and staging rows unchanged; an editor without Forecast Console reads the
+   calculation in 1.6 s, sees the same quantities as the owner, and still sees no marketing targets. No plan was applied.
 
 Rollback: `supabase/rollback-evidence/supply-overrides/rollback.sql` restores the previous functions and view exactly. It changes no plan and no override.
 

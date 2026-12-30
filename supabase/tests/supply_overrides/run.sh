@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 t=supabase/tests/supply_overrides
-m=supabase/migrations/20261230120000_supply_overrides_apply_reliability.sql
+m=supabase/migrations/20261230091736_supply_overrides_apply_reliability.sql
 r=supabase/rollback-evidence/supply-overrides/rollback.sql
 q=(psql -X -q -A -t -v ON_ERROR_STOP=1)
 out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
