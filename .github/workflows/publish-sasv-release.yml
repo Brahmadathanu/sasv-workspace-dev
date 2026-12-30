@@ -78,13 +78,15 @@ jobs:
         run: |
           set -euo pipefail
           cat > release-notes.md <<'NOTES'
-          SASV Workspace v6.10.0 — e-Aushadhi data entry and portal entry screens, reporting and stock explorer improvements.
+          SASV Workspace v6.10.1 — Procurement Execution Console item names and alias search, Supply Overrides reliability.
 
-          - NEW: E-Aushadhi Documents and QC Register tabs, governed reopening of approved records, and section tabs through the product window.
-          - IMPROVED: E-Aushadhi Product Details and Composition entry, ingredient suggestions, product-level approval and plain-language messages.
-          - PREVIEW: E-Aushadhi portal entry from the desktop app. Product Details entry has not yet completed a live entry: do not use it until confirmed. Composition and QC saving to the portal remain switched off.
-          - IMPROVED: Periodic Management Reporting export readiness, reasons for missing figures and material supply position.
-          - IMPROVED: Stock & Purchase Explorer sorting and name display modes, forecast readiness panels, lab screen permissions, clearer RM issue allocation messages.
+          - NEW: Procurement Execution Console shows items as Name (Alias), with a choice of Name, Name (Alias) or Alias. Exports follow the choice.
+          - NEW: Its item searches also find items by alias.
+          - NEW: Requested By and Contact Details offer recent entries when exporting a purchase requisition.
+          - IMPROVED: Clearer table text, compact phone cards and month names in the planning horizon.
+          - FIXED: Rate and Amount alignment in the Vendor-wise Buying List.
+          - FIXED: Supply Overrides Apply, Reapply and Undo complete reliably and explain any failure.
+          - E-Aushadhi portal entry remains a PREVIEW: Product Details entry has not yet completed a live entry, so do not use it until confirmed. Composition and QC saving to the portal remain switched off.
           - This installer performs no database migration or permission grant. Existing stable installs may upgrade through the app updater after publication verification.
 
           UNSIGNED WINDOWS INSTALLER: no code-signing certificate; SmartScreen or antivirus may warn. Verify the SHA-256 in SHA256SUMS.txt. Existing stable installs may upgrade through the app updater after publication verification.
