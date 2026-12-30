@@ -36,7 +36,8 @@ ok(copies.length === 2 && copies.every((f) => f.startsWith("public/shared/")), `
 // RPC surface unchanged vs main
 const rpcNames = (t) => new Set([...t.matchAll(/\.rpc\(\s*"([a-z0-9_]+)"/g)].map((m) => m[1]));
 let mainJs = "";
-try { mainJs = sh("git show origin/main:public/shared/js/procurement-execution-console.js"); } catch { /* shallow */ }
+try { mainJs = sh("git show " + (process.env.PEC_GUARD_BASE_SHA || "origin/main") + ":public/shared/js/procurement-execution-console.js"); }
+catch (error) { if (process.env.GITHUB_ACTIONS === "true") throw error; /* shallow local clone */ }
 if (mainJs) {
   const a = rpcNames(mainJs), b = rpcNames(js);
   const added = [...b].filter((x) => !a.has(x));
@@ -150,7 +151,8 @@ ok(/origin === "indent"/.test(js) && /indentAllowsVendorSelection/.test(js), "in
 // Protected paths: inspect the CURRENT PR delta, never skip inherited paths.
 // Fetch the explicit base ref in CI; fail closed if it is missing.
 const gitTry = (command) => { try { return sh(command).trim(); } catch { return ""; } };
-const headBranch = process.env.GITHUB_HEAD_REF || gitTry("git branch --show-current");
+// PEC_GUARD_* are set by scripts/ci/pec-guard-base.mjs so pushes to main and manual runs have a real comparison.
+const headBranch = process.env.PEC_GUARD_HEAD || process.env.GITHUB_HEAD_REF || gitTry("git branch --show-current");
 // CI supplies the exact PR base. Local worktrees derive the base from
 // integration ancestry instead of a hard-coded list of branch names.
 // This only selects the comparison tree: descendant branches NEVER receive
@@ -165,12 +167,13 @@ const baseBranch = process.env.GITHUB_BASE_REF ||
   (headBranch === "integration/pec-erp-staging-20261112" ? "main" :
     derivedFromIntegration ? "integration/pec-erp-staging-20261112" : "main");
 const integrationCandidate = headBranch === "integration/pec-erp-staging-20261112";
-const baseRef = "refs/remotes/origin/" + baseBranch;
+const baseRef = process.env.PEC_GUARD_BASE_SHA || "refs/remotes/origin/" + baseBranch;
 const present = gitTry("git rev-parse --verify " + baseRef);
 ok(Boolean(present), "protected-path comparison base exists (" + baseRef + ")");
+if (process.env.GITHUB_ACTIONS === "true") ok(present !== gitTry("git rev-parse HEAD"), "protected-path comparison base is not the checked-out commit itself");
 if (present) {
   // Two-tree diff deliberately does not need full ancestry (CI uses shallow checkout).
-  const committed = gitTry("git diff --name-only " + baseRef + " HEAD");
+  const committed = sh("git diff --name-only " + baseRef + " HEAD"); // throws: a failed comparison must not look like "no changes"
   // Existing five PEC migrations have mixed CRLF/LF on checkout, despite
   // repository eol=lf normalization. Ignore ONLY line-ending whitespace noise;
   // edits to SQL content and any SW mutation must still fail the guard.

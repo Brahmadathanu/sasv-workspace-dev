@@ -11,7 +11,15 @@ on:
       - 'scripts/wp11-preview-provenance/**'
   push:
     branches: [main]
+    paths:
+      - 'public/**'
+      - 'scripts/wp08-g2-0-shared-master-data/deploy-gate.mjs'
+      - '.github/workflows/wp12-hosted-costing-provenance.yml'
   workflow_dispatch:
+# A newer push to the same pull request cancels the older run. Runs on main and manual runs are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
