@@ -138,7 +138,7 @@ test("on screen only: a compact button ends the Materials Inventory card; the li
   const scr = screenHtml(doc, ctx);
   assert.match(scr, /id="prDiagBtn"[^>]*data-act="diag"|data-act="diag"[^>]*id="prDiagBtn"/); assert.match(scr, /pr-screen-only/);
   assert.doesNotMatch(scr, /data-panel="diag"/, "there is no separate card: every diagnostic group concerns materials or their planning records");
-  const at = scr.indexOf('ps-c-materials'), nextCard = scr.indexOf('<section class="ps-card', at + 10), btn = scr.indexOf('id="prDiagBtn"');
+  const at = scr.indexOf('mi-materials'), nextCard = scr.indexOf('<section class="mi-card', at + 10), btn = scr.indexOf('id="prDiagBtn"');
   assert.ok(at > 0 && btn > at && (nextCard < 0 || btn < nextCard), "the button is inside the Materials Inventory card, at its end");
   assert.match(text(scr), /Records to complete/);
   assert.doesNotMatch(screenHtml(doc, { live: false, loading: new Set() }), /prDiagBtn/, "no diag state, no button");
@@ -175,5 +175,5 @@ test("module tokens: every periodic-reporting import carries the one release tok
   const files = fs.readdirSync(new URL("public/shared/js/", root)).filter((f) => /^periodic-reporting.*\.js$/.test(f));
   const toks = new Set();
   for (const f of files) for (const m of read(`public/shared/js/${f}`).matchAll(/\?v=(\d{8}-pr\d+)/g)) toks.add(m[1]);
-  assert.deepEqual([...toks], ["20261229-pr38"]);
+  assert.deepEqual([...toks], ["20261230-pr39"]);
 });

@@ -135,7 +135,7 @@ test("withheld material evidence is an access statement naming the views; a fail
   for (const kind of KINDS) {
     const held = get(kind, (S) => { S.material_shortages = { ...S.material_shortages, status: "WITHHELD", data: null }; });
     each(held, (t, k) => { assert.ok(t.includes(MATERIAL_ACCESS.replace(/\s+/g, " ")), `${kind} ${k}`); assert.doesNotMatch(t, /Synthetic|could not be read/, `${kind} ${k}`); });
-    assert.equal(managementView(held).headlines.find((h) => h.id === "materials")?.value, "Access restricted");
+    assert.equal(managementView(held).headlines.find((h) => h.id === "materials")?.sub, "shortages: access restricted");
     const failed = get(kind, (S) => { S.material_shortages = { ...S.material_shortages, status: "UNAVAILABLE", data: null }; });
     each(failed, (t, k) => { assert.match(t, /could not be read\. Generate the report again/, `${kind} ${k}`); assert.doesNotMatch(t, /access|restricted/i, `${kind} ${k}`); });
   }
@@ -154,8 +154,8 @@ test("stage names are the same everywhere, FG Bulk and Bottled stay apart, and t
     const doc = get(kind), a = managementView(doc).production, mx = M.pipelineMatrix(doc);
     assert.equal(mx.rows.reduce((t, r) => t + r.batches, 0), mx.total);
     each(doc, (t, k) => { for (const r of mx.rows) if (r.batches) assert.ok(t.includes(M.STAGE_NAME[r.state]), `${kind} ${k}: ${r.state}`); assert.doesNotMatch(t, /in process|work in process|finished bulk|bottled stock|bulk or packed|not started/i, `${kind} ${k}`); });
-    const ig = briefingHtml(doc), list = ig.match(/ig-stagelist">(.*?)<\/ul>/)[1];
-    const shown = [...list.matchAll(/<\/i>([\d,]+) ([^<]+)</g)].map((m) => [Number(m[1].replace(/,/g, "")), m[2]]);
+    const ig = briefingHtml(doc), list = ig.match(/mi-lg">(.*?)<\/ul>/)[1];
+    const shown = [...list.matchAll(/<\/i><b>([\d,]+)<\/b> ([^<]+)</g)].map((m) => [Number(m[1].replace(/,/g, "")), m[2]]);
     assert.equal(shown.reduce((t, x) => t + x[0], 0), mx.total, `${kind}: infographic stages add up`);
     assert.ok(shown.every((x) => names.includes(x[1]))); assert.ok(a.available);
     assert.doesNotMatch(text(detailHtml(doc, "production")), /in process|work in process/i);
@@ -167,10 +167,10 @@ test("materials value: RM, PM and IND parts add up to the total before rounding;
   for (const kind of KINDS) {
     const v = managementView(set(get(kind))).materials.stockValue;
     assert.equal(v.reconciled, true); assert.deepEqual(v.classes.slice(0, 3).map((c) => c.label), ["RM", "PM", "IND"]);
-    each(set(get(kind)), (t, k) => { assert.match(t, /Materials stock value at known rates/, k); if (k !== "infographic") assert.match(t, /the parts add up to the total before rounding/, `${kind} ${k}`); assert.match(t, /RM\s+\S{0,2}\s*10(\.00)? lakh/, `${kind} ${k}`); assert.match(t, /IND\s+\S{0,2}\s*3,000/, `${kind} ${k}`); });
+    each(set(get(kind)), (t, k) => { assert.match(t, /Materials[\s\S]*(stock value|valued at known rates)/, k); if (k === "pdf") assert.match(t, /the parts add up to the total before rounding/, `${kind} ${k}`); assert.match(t, /Raw materials\s+\S{0,2}\s*10(\.00)? lakh/, `${kind} ${k}`); assert.match(t, /Consumables( and utilities)?\s+\S{0,2}\s*3,000/, `${kind} ${k}`); });
   }
   const broken = set(get("daily"), (d) => { d.by_category.find((c) => c.code === "IND").known_value = null; }), gap = managementView(broken).materials.stockValue;
-  assert.match(surfaces(broken).infographic, /IND not available.*Split incomplete: a part has no value/, "a split that does not make up the total is still said on the infographic");
+  assert.match(surfaces(broken).infographic, /Consumables not available.*(Split incomplete|split is incomplete)/i, "a split that does not make up the total is still said on the infographic");
   assert.match(gap.split, /IND not available/); assert.equal(gap.reconciled, false); assert.match(gap.note, /split is incomplete/);
   const off = managementView(set(get("daily"), (d) => { d.scope.known_value = 1300000; })).materials.stockValue;
   assert.match(off.note, /differ from the total/);
@@ -195,8 +195,9 @@ test("payables: net balance, older amount, share of net and the unmatched credit
   assert.equal(Math.round(p.overShare * 100), 91); assert.equal(p.total, "₹2,340"); assert.equal(p.over, "₹2,140"); assert.equal(p.shareText, "91.5% of net"); assert.equal(p.credit, "₹350");
   assert.match(p.note, /after ₹350 of recent payments or advances not yet matched to bills/);
   const s = surfaces(doc);
-  assert.match(s.infographic, /Payables, net ₹2,340 older than 90 days ₹2,140 91\.5% of net, after ₹350 of unmatched payments or advances/);
-  assert.match(s.screen, /₹2,140 older than 90 days, 91\.5% of the net balance/); assert.match(s.pdf, /Net balance/); assert.match(s.pdf, /As % of net balance/);
+  assert.match(s.infographic, /Payables, net ₹2,340/); assert.match(s.screen, /Payables, net ₹2,340/);
+  for (const k of ["infographic", "screen"]) assert.doesNotMatch(s[k], /older than 90 days|unmatched/, "ageing and matching are supporting detail");
+  assert.match(text(detailHtml(doc, "finance")), /payments or advances not set against bills leave a net credit of ₹350/); assert.match(s.pdf, /after \S{0,3}\s*350 of recent payments or advances not yet matched to bills/); assert.match(s.pdf, /Net balance/); assert.match(s.pdf, /As % of net balance/);
   assert.equal(managementView(get("daily")).finance.groups[0].note, ""); assert.equal(managementView(get("daily")).finance.groups[0].credit, "");
 });
 

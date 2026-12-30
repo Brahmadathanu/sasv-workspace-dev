@@ -1,7 +1,7 @@
 // Issue #641: the shared management view model on synthetic documents that follow the P4 contract. Run: node --test scripts/periodic-reporting/client/ind-management-641.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { managementView, materialsView, rowFormat } from "../../../public/shared/js/periodic-reporting-management.js";
+import { rankShortages, managementView, materialsView, rowFormat } from "../../../public/shared/js/periodic-reporting-management.js";
 import { createReportApi } from "../../../public/shared/js/periodic-reporting-api.js";
 import { createMock } from "./mock-server.mjs";
 import { withSupply, SUPPLY_ROWS } from "./fixtures.mjs";
@@ -22,10 +22,11 @@ const FORBIDDEN = /deficit|competing demand|book[- ]stock|still to procure|await
 test("procurement reader: server rank and coverage are shown as supplied; not-fully-covered is the same order filtered", () => {
   const m = materialsView(withSupply(doc));
   assert.equal(m.state, "ASSESSED"); assert.equal(m.access, "FULL"); assert.equal(m.short.total, 5);
-  assert.deepEqual(m.rows.map((r) => r.name), SUPPLY_ROWS.map((r) => r[1]));
-  assert.deepEqual(m.notFull.map((r) => r.name), ["Synthetic cap 28", "Synthetic oil", "Synthetic root (D)"]);
+  assert.deepEqual(m.rows.map((r) => r.name).sort(), SUPPLY_ROWS.map((r) => r[1]).sort(), "the whole population");
+  assert.deepEqual(m.rows.map((r) => r.name), rankShortages(m.rows).map((r) => r.name), "in the shared order");
+  assert.deepEqual(m.notFull.map((r) => r.name).sort(), ["Synthetic cap 28", "Synthetic oil", "Synthetic root (D)"]); assert.deepEqual(m.notFull, m.rows.filter((r) => m.notFull.includes(r)));
   assert.equal(m.coverage.reduce((a, c) => a + c.n, 0), m.short.total, "the coverage classes add to the short count");
-  assert.equal(m.rows[0].short, "1,20,000 Nos"); assert.equal(m.rows[0].uncovered, "1,15,000 Nos"); assert.equal(m.rows[3].short, "180.4 Kg");
+  assert.equal(m.rows[0].short, "1,20,000 Nos"); assert.equal(m.rows[0].uncovered, "1,15,000 Nos"); assert.equal(m.rows.find((r) => r.short.endsWith(".4 Kg")).short, "180.4 Kg");
   assert.equal(m.notAssessedCount, 2); assert.deepEqual(m.notAssessed.map((g) => g.code), ["STOCK_ITEM_NOT_LINKED", "NEGATIVE_STOCK"]);
   assert.equal(m.indentValue.known, "₹1.25 cr or more"); assert.equal(m.further.leading.qty, "90,000 Nos");
 });
@@ -69,7 +70,7 @@ test("headlines: the five fixed subjects for every report kind; main wording is 
   for (const k of ["daily", "weekly", "monthly"]) {
     const v = managementView(withSupply(await get(k)));
     assert.deepEqual(v.headlines.map((h) => h.id), ["sales", "production", "materials", "fg", "finance"]);
-    assert.equal(v.headlines[2].value, "3 not fully covered");
+    assert.match(v.headlines[2].value, /^₹/); assert.match(v.headlines[2].sub, /^short: \d+ raw, \d+ packing$/, "indent coverage is not a headline");
     assert.doesNotMatch(words([v.headlines, v.materials]), FORBIDDEN);
   }
   const d = withSupply(doc); delete d.sections.sales; delete d.sections.finance;
@@ -102,7 +103,7 @@ test("a long shortage queue keeps the report within 3, 4 and 5 pages, and Annexu
     const b = buildReportPdf({ doc: withSupply(await get(kind), { rows }) }), t = Buffer.from(b).toString("latin1");
     assert.ok(b.meta.mainPages <= max, `${kind}: ${b.meta.mainPages} main pages`);
     for (const r of rows) assert.ok(t.includes(r[1]), `${kind}: ${r[1]} is listed`);
-    assert.match(t, /Short, but fully covered by approved indents/);
+    assert.match(t, /Annexure A .* Critical shortages/);
   }
 });
 

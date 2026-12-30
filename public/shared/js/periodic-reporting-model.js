@@ -1,7 +1,7 @@
 // Periodic Management Reporting — presentation model (pure, DOM-free).
 // Arranges server section payloads for display. It never derives a business figure: no growth, no totals across incompatible units,
 // no completion, no plan attainment. Counts are counts of rows the server returned; quantities stay in their own unit.
-import { hasPayload, num, statusInfo, fmtInrFull, fmtInt, fmtDate, fmtDateShort, fmtInstant } from "./periodic-reporting-contract.js?v=20261229-pr38";
+import { hasPayload, num, statusInfo, fmtInrFull, fmtInt, fmtDate, fmtDateShort, fmtInstant } from "./periodic-reporting-contract.js?v=20261230-pr39";
 import { summaryModel, groupBatches, pipelineRow, skuRowModel, exceptionModel, pipelineStateLabel, evidenceLabel, measureLabel, humanise, productLabel } from "./ei-production-model.js?ei-r8=24";
 
 export const sec = (doc, key) => (doc?.sections && doc.sections[key]) || null;
@@ -290,10 +290,19 @@ export function skuOps(doc, key) {
 }
 
 export const PIPELINE_ORDER = Object.freeze(["NOT_INITIATED", "WIP", "FG_BULK", "BOTTLED", "MIXED", "TRANSFERRED_ONLY"]);
-// One stage palette for the screen, the infographic, the share image and the PDF. The colours differ in lightness (grey-scale values about 219/165/129/86/59), so the stages stay readable in black and white.
-export const STAGE_HEX = Object.freeze({ PLANNED: "#d5dde0", NOT_INITIATED: "#9aa9ad", WIP: "#b7791f", FG_BULK: "#0f766e", BOTTLED: "#1e3a8a", MIXED: "#6f56a8", TRANSFERRED_ONLY: "#147a6c" });
+// One stage palette for the screen, the infographic and the PDF: one teal scale that darkens as a batch advances, so the order reads in colour and in black and white; mixed stages stand apart in violet.
+// Amber and red are kept for adverse conditions and are never a stage.
+export const STAGE_HEX = Object.freeze({ PLANNED: "#e2e8e9", NOT_INITIATED: "#c0cbcd", WIP: "#5fab9f", FG_BULK: "#24786d", BOTTLED: "#0c4f46", MIXED: "#7a62b3", TRANSFERRED_ONLY: "#147a6c" });
 export const STAGE_TONE_KEY = Object.freeze({ PLANNED: "stPlan", NOT_INITIATED: "stNot", WIP: "stWip", FG_BULK: "stFg", BOTTLED: "stBot", MIXED: "stMix", TRANSFERRED_ONLY: "stTr" });
 export const PIPELINE_STYLE = STAGE_TONE_KEY;
+/** Distinct SKUs behind the packs transferred to the FG stores: counted from the recorded transfer lines, and stated only when those lines are complete and add up to the reported packs. Otherwise null. */
+export function transferSkus(doc) {
+  const packs = prodSummary(doc, "production_summary")?.transfer?.packs ?? null, ops = skuOps(doc, "filling_packing");
+  if (packs === null || !ops.complete) return null;
+  const lines = ops.rows.filter((r) => r.measure === "FG_TRANSFER" && r.packs !== null);
+  if (!lines.length || lines.some((r) => r.sku === null) || Math.abs(lines.reduce((a, r) => a + r.packs, 0) - packs) > 1e-6) return null;
+  return new Set(lines.filter((r) => r.packs !== 0).map((r) => String(r.sku))).size;
+}
 export function pipelineVm(doc) {
   const s = sec(doc, "pipeline");
   const d = hasPayload(s) ? s.data : null;
@@ -560,6 +569,26 @@ export function fgCoverage(doc) {
   const sum = known ? all.reduce((a, r) => a + r.skus, 0) : null;
   const valueKnown = all.every((r) => r.skus === 0 || r.value !== null);
   return { rows: all, complete: known && by.size >= FG_STATUSES.length, zero: get("ZERO_STOCK"), negative: get("NEGATIVE_STOCK"), below1: get("BELOW_1_MONTH"), unavailable: get("COVER_UNAVAILABLE"), sum, valueSum: known && valueKnown ? all.reduce((a, r) => a + Math.round((r.value || 0) * 100), 0) / 100 : null, valueExact: known && valueKnown ? all.reduce((a, r) => a + (r.value || 0), 0) : null };
+}
+// Finished goods by godown (FG_BY_GODOWN_V1): value, SKUs out of stock and SKUs low at each godown, against that godown's own forecast. Low excludes out of stock, so the two never overlap.
+// A server without the block still states the value of each godown; the counts are then null ("not available"), never zero.
+const FG_GODOWNS = [["HO_IK", "ik", "Head Office – Inside Kerala"], ["HO_OK", "ok", "Head Office – Outside Kerala"], ["KKD", "kkd", "Kozhikode Depot"]];
+export function fgGodowns(doc) {
+  const d = dataOf(doc, "finished_goods"), g = obj(d?.by_godown), sv = obj(d?.scope?.stock_value);
+  if (!sv) return null;
+  const known = g?.contract === "FG_BY_GODOWN_V1" && Array.isArray(g.rows) && g.rows.length > 0, n = (r, k) => (known ? num(r[k]) : null);
+  const rows = known ? g.rows.filter(obj).map((r) => ({ code: String(r.code || ""), name: String(r.name || r.code || "Name not recorded"), value: num(r.stock_value), applicable: n(r, "applicable_skus"), out: n(r, "out_of_stock_skus"), low: n(r, "low_skus"), negative: n(r, "negative_skus"), missing: n(r, "not_assessed_skus") }))
+    : FG_GODOWNS.filter(([, k]) => k in sv).map(([code, k, name]) => ({ code, name, value: num(sv[k]), applicable: null, out: null, low: null, negative: null, missing: null }));
+  if (!rows.length) return null;
+  const total = num(sv.overall), all = total !== null && rows.every((r) => r.value !== null), sum = all ? rows.reduce((a, r) => a + r.value, 0) : null;
+  return { rows, total, sum, counted: known && rows.every((r) => r.out !== null && r.low !== null), reconciled: sum !== null && Math.abs(sum - total) < 0.5, lowMonths: known ? num(g.low_cover_months) ?? 1 : 1 };
+}
+/** Sales by the customer's district (SALES_DISTRICTS_V1), only when it covers the same sales as the territory ranking beside it; otherwise null and the region ranking stands. */
+export function salesDistricts(doc) {
+  const d = obj(dataOf(doc, "sales_territory")?.districts), whole = rankRows(doc, "sales_territory").totals?.cur?.sales ?? null, total = num(d?.scope_value);
+  if (d?.contract !== "SALES_DISTRICTS_V1" || !Array.isArray(d.rows) || total === null || whole === null || Math.abs(total - whole) >= 0.005) return null;
+  const rows = d.rows.filter(obj).map((r) => ({ key: r.key, label: String(r.label || "Name not recorded"), current: num(r.sales_value), share: num(r.contribution_pct) })).filter((r) => r.current !== null).sort((a, b) => b.current - a.current);
+  return rows.length ? { rows, total, without: d.complete === true ? num(d.without_district_value) : null, count: d.complete === true ? num(d.districts) : null } : null;
 }
 // Origin split of the commercial finished-goods position, exactly as the scope analytics state it (stock_value_by_origin, skus_traded). Traded stock is
 // bought-in goods held for resale: it is part of the commercial stock value and has no manufacturing cover. Absent fields are unavailable, never zero.

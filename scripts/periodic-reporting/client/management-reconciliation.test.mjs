@@ -57,7 +57,7 @@ test("a fully observed period states no coverage gap, and sales observation is a
 
 test("one stage palette: the PDF's stage fills are the shared colours and the infographic classes map to the same hex values", async () => {
   const doc = await get("monthly"), bytes = Buffer.from(buildReportPdf({ doc, annexures: buildAnnexures(doc) })).toString("latin1");
-  const rg = (hex) => [1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2), 16) / 255).toFixed(3).replace(/0+$/, "").replace(/\.$/, "")).join(" ");
+  const rg = (hex) => [1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2), 16) / 255).toFixed(3)).join(" ");
   const pw = M.productionView(doc), mx = pw.matrix;
   const states = mx.rows.filter((r) => r.batches > 0).map((r) => r.state);
   assert.ok(states.length >= 2);

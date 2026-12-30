@@ -30,7 +30,7 @@ for (const [w, h] of [[320, 640], [390, 844], [768, 1024]]) {
     await p.click('[data-act="run"]'); await p.waitForSelector(".pr-lens .pr-doc");
     const info = await p.evaluate(() => ({ overflow: document.documentElement.scrollWidth - innerWidth, text: document.querySelector(".pr-lens .pr-doc").innerText }));
     assert.equal(info.overflow, 0);
-    assert.match(info.text, /of \d+ batches[\s\S]{0,40}commenced by[\s\S]{0,80}recorded receipt/i, "plan counts and receipts on the main screen");
+    assert.match(info.text, /plan, to \d+ \w+[\s\S]{0,20}\d+ of \d+ commenced\s+\d+ with receipt/i, "plan counts and receipts on the main screen");
     assert.doesNotMatch(info.text, /material requirement exception/, "requirement exceptions are in Records to complete and Details, not the main screen (issue 641 design, section 7)");
     if (SHOTS) await p.screenshot({ path: `${SHOTS}/monthly-${w}.png`, fullPage: false });
     await app.close();

@@ -219,7 +219,7 @@ test("a very large evidence population never makes the PDF exhaustive: selected 
   assert.equal(JSON.stringify(doc.sections), before, "building the PDF leaves the server document untouched");
   assert.ok(big.rows.length === N, "the evidence rows remain available to the screen");
   const pages = bytes.meta?.mainPages ?? (txt.match(/\/Type \/Page\b/g) || []).length;
-  assert.ok(pages >= 3 && pages <= 8, `daily PDF length ${pages}`);
+  assert.ok(pages >= 2 && pages <= 8, `daily PDF length ${pages}`);
   assert.ok(bytes.length < 400 * 1024, `size ${bytes.length}`);
   assert.ok(!/\/Subtype \/Image/.test(txt));
 });

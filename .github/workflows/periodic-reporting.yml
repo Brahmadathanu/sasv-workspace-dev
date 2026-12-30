@@ -15,6 +15,7 @@ on:
       - 'supabase/migrations/20261228100000_material_refresh_sequence_641.sql'
       - 'supabase/migrations/20261228110000_material_supply_position_641.sql'
       - 'supabase/migrations/20261229150000_periodic_sales_import_evidence.sql'
+      - 'supabase/migrations/20261231090000_periodic_management_indicators.sql'
       - 'scripts/periodic-reporting/sales-import-evidence-*'
       - 'scripts/ind-canonical-641/**'
       - 'docs/executive-intelligence-r2/IND_CANONICAL_CUTOVER_PACKAGE_20261223.md'
@@ -69,6 +70,10 @@ jobs:
           bash scripts/periodic-reporting/sales-import-evidence-run.sh | tee "$RUNNER_TEMP/sales-evidence.out"
           grep -q SALES_IMPORT_EVIDENCE_ACCEPTANCE_PASS "$RUNNER_TEMP/sales-evidence.out"
           grep -q SALES_IMPORT_EVIDENCE_ROLLBACK_AND_REAPPLY_PASS "$RUNNER_TEMP/sales-evidence.out"
+          bash scripts/periodic-reporting/management-indicators-run.sh | tee "$RUNNER_TEMP/management-indicators.out"
+          grep -q MANAGEMENT_INDICATORS_ACCEPTANCE_PASS "$RUNNER_TEMP/management-indicators.out"
+          grep -q MANAGEMENT_INDICATORS_ROLLBACK_AND_REAPPLY_PASS "$RUNNER_TEMP/management-indicators.out"
+          grep -q MANAGEMENT_INDICATORS_COST_PASS "$RUNNER_TEMP/management-indicators.out"
 
   isolated:
     runs-on: ubuntu-24.04

@@ -226,7 +226,7 @@ export const PEQ_TOOLTIP_BLOBS = Object.freeze({
   "scripts/periodic-reporting/client/peq-render-regression.test.mjs": "e234d8b5df0a38fc118d1607dc01d485c3ca79bb",
 });
 export function eiClientApproved(path, branch, committedBlob, workingBlob) {
- const pins = branch === EI_RELIABILITY_BRANCH ? EI_RELIABILITY_BLOBS : branch === IND_EI_INTEGRATION_BRANCH ? { ...IND_EI_INTEGRATION_CLIENT_BLOBS, ...IND_EI_INTEGRATION_CI_BLOBS } : branch === EI_FINAL_CLOSURE_BRANCH ? EI_FINAL_CLOSURE_BLOBS : branch === PEQ_TOOLTIP_BRANCH ? PEQ_TOOLTIP_BLOBS : EI_PMR_MATERIAL_BRANCHES.includes(branch) ? EI_PMR_MATERIAL_BLOBS : branch === EI_PERIODIC_CLIENT_BRANCH ? EI_PERIODIC_CLIENT_BLOBS : branch === EI_PERIODIC_C1_BRANCH ? EI_PERIODIC_C1_BLOBS : branch === EI_KYC_OVERVIEW_CLIENT_BRANCH ? EI_KYC_OVERVIEW_CLIENT_BLOBS : branch === EI_KYC_WORKBENCH_BRANCH ? EI_KYC_WORKBENCH_CLIENT_BLOBS : branch === EI_R8_FINAL_CLIENT_BRANCH ? EI_R8_FINAL_CLIENT_BLOBS : branch === EI_PRODUCTION_ALERTS_CLIENT_BRANCH ? EI_PRODUCTION_ALERTS_CLIENT_BLOBS : branch === EI_MATFG_REFINEMENT_BRANCH ? EI_MATFG_REFINEMENT_BLOBS : branch === EI_FINAL_RETIREMENT_BRANCH ? EI_FINAL_RETIREMENT_BLOBS : branch === EI_EXCEPTIONS_HEALTH_BRANCH ? EI_EXCEPTIONS_HEALTH_BLOBS : branch === EI_TERRITORY_CLOSURE_BRANCH ? EI_TERRITORY_CLOSURE_BLOBS : branch === EI_HISTORY_BRANCH ? EI_HISTORY_BLOBS : branch === EI_PORTFOLIO_FINANCE_BRANCH ? EI_PORTFOLIO_FINANCE_BLOBS : branch === EI_PRODUCTS_GROWTH_BRANCH ? EI_PRODUCTS_GROWTH_BLOBS : branch === EI_SCOPE_TERRITORY_BRANCH ? EI_SCOPE_TERRITORY_BLOBS : branch === EI_SHELL_PRODUCTS_BRANCH ? EI_SHELL_PRODUCTS_BLOBS : branch === EI_FINANCE_ANALYTICS_BRANCH ? EI_FINANCE_ANALYTICS_BLOBS : branch === EI_BRANCH ? EI_CLIENT_BLOBS : branch === EI_R5_BRANCH ? EI_R5_CLIENT_BLOBS : branch === EI_MATURITY_BRANCH ? EI_MATURITY_CLIENT_BLOBS : branch === EI_COSMETIC_BRANCH ? EI_COSMETIC_CLIENT_BLOBS : branch === EI_R6_BRANCH ? EI_R6_CLIENT_BLOBS : branch === EI_R7_BRANCH ? EI_R7_CLIENT_BLOBS : branch === EI_R8_BRANCH ? EI_R8_CLIENT_BLOBS : branch === EI_R8_N1_BRANCH ? EI_R8_N1_CLIENT_BLOBS : branch === EI_KYC_PLACEMENT_BRANCH ? EI_KYC_PLACEMENT_BLOBS : branch === EI_SALES_R8_BRANCH ? EI_SALES_R8_BLOBS : branch === EI_ACCESS_CLIENT_BRANCH ? EI_ACCESS_CLIENT_BLOBS : branch === EI_DEBTOR_KYC_CLIENT_BRANCH ? EI_DEBTOR_KYC_CLIENT_BLOBS : null;
+ const pins = branch === EI_MANAGEMENT_BRANCH ? EI_MANAGEMENT_BLOBS : branch === EI_RELIABILITY_BRANCH ? EI_RELIABILITY_BLOBS : branch === IND_EI_INTEGRATION_BRANCH ? { ...IND_EI_INTEGRATION_CLIENT_BLOBS, ...IND_EI_INTEGRATION_CI_BLOBS } : branch === EI_FINAL_CLOSURE_BRANCH ? EI_FINAL_CLOSURE_BLOBS : branch === PEQ_TOOLTIP_BRANCH ? PEQ_TOOLTIP_BLOBS : EI_PMR_MATERIAL_BRANCHES.includes(branch) ? EI_PMR_MATERIAL_BLOBS : branch === EI_PERIODIC_CLIENT_BRANCH ? EI_PERIODIC_CLIENT_BLOBS : branch === EI_PERIODIC_C1_BRANCH ? EI_PERIODIC_C1_BLOBS : branch === EI_KYC_OVERVIEW_CLIENT_BRANCH ? EI_KYC_OVERVIEW_CLIENT_BLOBS : branch === EI_KYC_WORKBENCH_BRANCH ? EI_KYC_WORKBENCH_CLIENT_BLOBS : branch === EI_R8_FINAL_CLIENT_BRANCH ? EI_R8_FINAL_CLIENT_BLOBS : branch === EI_PRODUCTION_ALERTS_CLIENT_BRANCH ? EI_PRODUCTION_ALERTS_CLIENT_BLOBS : branch === EI_MATFG_REFINEMENT_BRANCH ? EI_MATFG_REFINEMENT_BLOBS : branch === EI_FINAL_RETIREMENT_BRANCH ? EI_FINAL_RETIREMENT_BLOBS : branch === EI_EXCEPTIONS_HEALTH_BRANCH ? EI_EXCEPTIONS_HEALTH_BLOBS : branch === EI_TERRITORY_CLOSURE_BRANCH ? EI_TERRITORY_CLOSURE_BLOBS : branch === EI_HISTORY_BRANCH ? EI_HISTORY_BLOBS : branch === EI_PORTFOLIO_FINANCE_BRANCH ? EI_PORTFOLIO_FINANCE_BLOBS : branch === EI_PRODUCTS_GROWTH_BRANCH ? EI_PRODUCTS_GROWTH_BLOBS : branch === EI_SCOPE_TERRITORY_BRANCH ? EI_SCOPE_TERRITORY_BLOBS : branch === EI_SHELL_PRODUCTS_BRANCH ? EI_SHELL_PRODUCTS_BLOBS : branch === EI_FINANCE_ANALYTICS_BRANCH ? EI_FINANCE_ANALYTICS_BLOBS : branch === EI_BRANCH ? EI_CLIENT_BLOBS : branch === EI_R5_BRANCH ? EI_R5_CLIENT_BLOBS : branch === EI_MATURITY_BRANCH ? EI_MATURITY_CLIENT_BLOBS : branch === EI_COSMETIC_BRANCH ? EI_COSMETIC_CLIENT_BLOBS : branch === EI_R6_BRANCH ? EI_R6_CLIENT_BLOBS : branch === EI_R7_BRANCH ? EI_R7_CLIENT_BLOBS : branch === EI_R8_BRANCH ? EI_R8_CLIENT_BLOBS : branch === EI_R8_N1_BRANCH ? EI_R8_N1_CLIENT_BLOBS : branch === EI_KYC_PLACEMENT_BRANCH ? EI_KYC_PLACEMENT_BLOBS : branch === EI_SALES_R8_BRANCH ? EI_SALES_R8_BLOBS : branch === EI_ACCESS_CLIENT_BRANCH ? EI_ACCESS_CLIENT_BLOBS : branch === EI_DEBTOR_KYC_CLIENT_BRANCH ? EI_DEBTOR_KYC_CLIENT_BLOBS : null;
  return !!pins && Object.hasOwn(pins,path) && committedBlob === pins[path] && workingBlob === committedBlob;
 }
 export function eiRegistryApproved(path, branch, committedBlob, workingBlob, baseBlob) {
@@ -337,7 +337,7 @@ export const EI_PERIODIC_BLOCKER_BLOBS = Object.freeze({
   "supabase/migrations/20261217072142_ei_periodic_canonical_blocker_evidence.sql": "05d9e53d7223c234c7d3036687f97f8b29cd5eda"
 });
 export function eiServerApproved(path,branch,committedBlob,workingBlob) {
- const pins = branch === EI_RELIABILITY_BRANCH ? EI_RELIABILITY_SERVER_BLOBS : branch === IND_EI_INTEGRATION_BRANCH ? IND_EI_INTEGRATION_SERVER_BLOBS : branch === EI_FINAL_CLOSURE_BRANCH ? EI_FINAL_CLOSURE_SERVER_BLOBS : branch === EI_PERIODIC_BLOCKER_BRANCH ? EI_PERIODIC_BLOCKER_BLOBS : branch === EI_PERIODIC_EVIDENCE_BRANCH ? EI_PERIODIC_EVIDENCE_BLOBS : branch === EI_FG_PRIORITY_SERVER_BRANCH ? EI_FG_PRIORITY_SERVER_BLOBS : branch === EI_ALERTS_CLOSURE_BRANCH ? EI_ALERTS_CLOSURE_SERVER_BLOBS : branch === EI_ALERTS_RECOVERY_BRANCH ? EI_ALERTS_RECOVERY_SERVER_BLOBS : branch === EI_PRODUCTION_SCOPE_BRANCH ? EI_PRODUCTION_SCOPE_BLOBS : branch === EI_PRODUCTION_ALERTS_BRANCH ? EI_PRODUCTION_ALERTS_SERVER_BLOBS : branch === EI_ACCESS_GOVERNANCE_BRANCH ? EI_ACCESS_GOVERNANCE_SERVER_BLOBS
+ const pins = branch === EI_MANAGEMENT_BRANCH ? EI_MANAGEMENT_SERVER_BLOBS : branch === EI_RELIABILITY_BRANCH ? EI_RELIABILITY_SERVER_BLOBS : branch === IND_EI_INTEGRATION_BRANCH ? IND_EI_INTEGRATION_SERVER_BLOBS : branch === EI_FINAL_CLOSURE_BRANCH ? EI_FINAL_CLOSURE_SERVER_BLOBS : branch === EI_PERIODIC_BLOCKER_BRANCH ? EI_PERIODIC_BLOCKER_BLOBS : branch === EI_PERIODIC_EVIDENCE_BRANCH ? EI_PERIODIC_EVIDENCE_BLOBS : branch === EI_FG_PRIORITY_SERVER_BRANCH ? EI_FG_PRIORITY_SERVER_BLOBS : branch === EI_ALERTS_CLOSURE_BRANCH ? EI_ALERTS_CLOSURE_SERVER_BLOBS : branch === EI_ALERTS_RECOVERY_BRANCH ? EI_ALERTS_RECOVERY_SERVER_BLOBS : branch === EI_PRODUCTION_SCOPE_BRANCH ? EI_PRODUCTION_SCOPE_BLOBS : branch === EI_PRODUCTION_ALERTS_BRANCH ? EI_PRODUCTION_ALERTS_SERVER_BLOBS : branch === EI_ACCESS_GOVERNANCE_BRANCH ? EI_ACCESS_GOVERNANCE_SERVER_BLOBS
    : branch === EI_KYC_OVERVIEW_SERVER_BRANCH ? EI_KYC_OVERVIEW_SERVER_BLOBS
    : branch === EI_KYC_SERVER_FINAL_BRANCH ? EI_KYC_SERVER_FINAL_BLOBS
    : branch === EI_DEBTOR_KYC_BRANCH ? EI_DEBTOR_KYC_SERVER_BLOBS
@@ -556,9 +556,9 @@ export const EI_FINAL_CLOSURE_SERVER_BLOBS = Object.freeze({
 export const EI_FINAL_CLOSURE_CI_BLOBS = Object.freeze({
   ".github/workflows/periodic-reporting.yml": "1cfec6aaf677709809216c7e277a2e6ed6b3aa12"
 });
-export const eiFinalClosurePins = (branch) => (branch === EI_RELIABILITY_BRANCH ? [...Object.entries(EI_RELIABILITY_BLOBS), ...Object.entries(EI_RELIABILITY_SERVER_BLOBS), ...Object.entries(EI_RELIABILITY_GUARD_BLOBS), ...Object.entries(EI_RELIABILITY_CI_BLOBS)] : branch === IND_EI_INTEGRATION_BRANCH ? [...Object.entries(IND_EI_INTEGRATION_CLIENT_BLOBS), ...Object.entries(IND_EI_INTEGRATION_SERVER_BLOBS), ...Object.entries(IND_EI_INTEGRATION_CI_BLOBS)] : branch === EI_FINAL_CLOSURE_BRANCH ? [...Object.entries(EI_FINAL_CLOSURE_BLOBS), ...Object.entries(EI_FINAL_CLOSURE_SERVER_BLOBS), ...Object.entries(EI_FINAL_CLOSURE_CI_BLOBS)] : []);
+export const eiFinalClosurePins = (branch) => (branch === EI_MANAGEMENT_BRANCH ? [...Object.entries(EI_MANAGEMENT_BLOBS), ...Object.entries(EI_MANAGEMENT_SERVER_BLOBS), ...Object.entries(EI_MANAGEMENT_GUARD_BLOBS), ...Object.entries(EI_MANAGEMENT_CI_BLOBS)] : branch === EI_RELIABILITY_BRANCH ? [...Object.entries(EI_RELIABILITY_BLOBS), ...Object.entries(EI_RELIABILITY_SERVER_BLOBS), ...Object.entries(EI_RELIABILITY_GUARD_BLOBS), ...Object.entries(EI_RELIABILITY_CI_BLOBS)] : branch === IND_EI_INTEGRATION_BRANCH ? [...Object.entries(IND_EI_INTEGRATION_CLIENT_BLOBS), ...Object.entries(IND_EI_INTEGRATION_SERVER_BLOBS), ...Object.entries(IND_EI_INTEGRATION_CI_BLOBS)] : branch === EI_FINAL_CLOSURE_BRANCH ? [...Object.entries(EI_FINAL_CLOSURE_BLOBS), ...Object.entries(EI_FINAL_CLOSURE_SERVER_BLOBS), ...Object.entries(EI_FINAL_CLOSURE_CI_BLOBS)] : []);
 // A migration addition is approved only for the exact branch, exact path, status "A" (added, never modified, deleted or renamed) and exact blob.
-export const eiFinalClosureMigrationApproved = (path, branch, status, blob) => status === "A" && ((branch === EI_FINAL_CLOSURE_BRANCH && Object.hasOwn(EI_FINAL_CLOSURE_SERVER_BLOBS, path) && EI_FINAL_CLOSURE_SERVER_BLOBS[path] === blob) || (branch === IND_EI_INTEGRATION_BRANCH && Object.hasOwn(IND_EI_INTEGRATION_SERVER_BLOBS, path) && IND_EI_INTEGRATION_SERVER_BLOBS[path] === blob) || (branch === EI_RELIABILITY_BRANCH && Object.hasOwn(EI_RELIABILITY_SERVER_BLOBS, path) && EI_RELIABILITY_SERVER_BLOBS[path] === blob));
+export const eiFinalClosureMigrationApproved = (path, branch, status, blob) => status === "A" && ((branch === EI_FINAL_CLOSURE_BRANCH && Object.hasOwn(EI_FINAL_CLOSURE_SERVER_BLOBS, path) && EI_FINAL_CLOSURE_SERVER_BLOBS[path] === blob) || (branch === IND_EI_INTEGRATION_BRANCH && Object.hasOwn(IND_EI_INTEGRATION_SERVER_BLOBS, path) && IND_EI_INTEGRATION_SERVER_BLOBS[path] === blob) || (branch === EI_RELIABILITY_BRANCH && Object.hasOwn(EI_RELIABILITY_SERVER_BLOBS, path) && EI_RELIABILITY_SERVER_BLOBS[path] === blob) || (branch === EI_MANAGEMENT_BRANCH && Object.hasOwn(EI_MANAGEMENT_SERVER_BLOBS, path) && EI_MANAGEMENT_SERVER_BLOBS[path] === blob));
 
 // ---------------------------------------------------------------------------------------------------------------
 // e-Aushadhi EA-SERVER-FINAL-CLOSURE server lane (draft PR #661). Active on the exact head branch below and nowhere else.
@@ -932,3 +932,63 @@ export const EI_RELIABILITY_CI_BLOBS = Object.freeze({
   ".github/workflows/periodic-reporting.yml": "2cf576d726cf98fd174f9e6237daa342d3a81169"
 });
 // EI_RELIABILITY_PINS_END
+// EI_MANAGEMENT_PINS_BEGIN
+// Periodic Reporting management refinement, 30 Dec 2026: exact committed blobs, this head branch only. A draft until the owner accepts it; the one migration is approved for development
+// and testing only and is not applied. No wildcard, no service worker or module registry. Any later change to a listed file fails the guards until it is reviewed again.
+export const EI_MANAGEMENT_BRANCH = "claude/bold-albattani-jk5tnc";
+export const EI_MANAGEMENT_BLOBS = Object.freeze({
+  "public/shared/executive-mis-dashboard.html": "eb7b1013bca6a15e5a57de6c6a98515f1dc8fbea",
+  "public/shared/js/executive-mis-dashboard.js": "e5e22891a4c276735591a44df61ea9c0024467bd",
+  "public/shared/js/periodic-reporting-annex.js": "f7a88d0dcf7db9c33588c626fb3c9be37a04cf2d",
+  "public/shared/js/periodic-reporting-api.js": "486fbbb0cc4ae677d9c166ed3ab7a9cf5a74c2e5",
+  "public/shared/js/periodic-reporting-brief.js": "95ef32bcf5dae95d3f026315574844a09303fc33",
+  "public/shared/js/periodic-reporting-charts.js": "52768762e02be748809419683f66a7148783b012",
+  "public/shared/js/periodic-reporting-detail.js": "27938c610d4d811384a2d30c60c0f79c833c5338",
+  "public/shared/js/periodic-reporting-diagnostics.js": "d25a2224dca126738ea9e4a91b12abbd8c3cc3c4",
+  "public/shared/js/periodic-reporting-evidence.js": "bab46164bb5c0aeee38d129e6027704d22208038",
+  "public/shared/js/periodic-reporting-export.js": "14c6170b489a50cb78c4cc9d60ad440152891501",
+  "public/shared/js/periodic-reporting-management.js": "ace3ea9c31c417e7c57bb52d577286af4e9273ad",
+  "public/shared/js/periodic-reporting-matrix.js": "15b53719568bfb012de300a71dc26009978dae90",
+  "public/shared/js/periodic-reporting-model.js": "c4450f09ea211ca7ea5a969f08be8a4a8f337ca6",
+  "public/shared/js/periodic-reporting-readiness.js": "c0ad0cababa2093ed52ad84526e695dd4325a902",
+  "public/shared/js/periodic-reporting-report.js": "31bf24555832aae4699f70c1cd673958e90ad911",
+  "public/shared/js/periodic-reporting-statement.js": "46f9f1f9b458f1a33cbdb5da1f7fe948a375b4ad",
+  "public/shared/js/periodic-reporting-story.js": "30727c8681d8c3928c971c6d50d5050be7f06e4c",
+  "public/shared/js/periodic-reporting-view.js": "0d4bca0df1e684e66644372a5191b3a4fc3f1ace",
+  "public/shared/js/periodic-reporting.js": "6a9c88dc0f648e964213307a0f689ed5dcfe3a12",
+  "public/shared/js/production-execution-queue.js": "dde65bdc874124164ccdb2ed6518048c4ae947f7",
+  "public/shared/periodic-reporting/sasv-periodic-reporting.css": "b7302209addc58f5f2fa340add9e69930b4b9afa",
+  "scripts/periodic-reporting/client/client.test.mjs": "0af5042fd38755a8564590c68a03f1bc5424b191",
+  "scripts/periodic-reporting/client/final-c1-browser.test.mjs": "cf0d783f5139c5565f160c1edffbf47aac709074",
+  "scripts/periodic-reporting/client/fixtures.mjs": "7c20088b2c50c98835eb75e5da90389b401196f2",
+  "scripts/periodic-reporting/client/harness.mjs": "3b06b49dc77a0a3d04bdf390740c4b038ad3a098",
+  "scripts/periodic-reporting/client/ind-client-641-browser.test.mjs": "95258ba2bd47be179a6524f90e179453470ff277",
+  "scripts/periodic-reporting/client/ind-client-641.test.mjs": "1fe3c75b41075a7d238995d89860c51affcbc3bf",
+  "scripts/periodic-reporting/client/ind-management-641-shots.mjs": "2a64bc637358fadd3b8ac2ee7974eeb35ba2594b",
+  "scripts/periodic-reporting/client/ind-management-641.test.mjs": "09464eee32bca8f27e7ff5bcfa9d00e6775c7db0",
+  "scripts/periodic-reporting/client/integration.test.mjs": "7db0da9bde8830738dcc73771b281f7f4622e76a",
+  "scripts/periodic-reporting/client/management-indicators.test.mjs": "73b82bea07bb99a9b7bdde5d05a7d779ae28b402",
+  "scripts/periodic-reporting/client/management-reconciliation.test.mjs": "fc190f2d891be00bb673629088baab0511f3fcb4",
+  "scripts/periodic-reporting/client/mock-server.mjs": "d310752734fe5448ca5b3e3cc34a390bbacd5a2e",
+  "scripts/periodic-reporting/client/peq-pwa.test.mjs": "84daac32321ccafeffcd9c0a4aa57552c0b1a1fc",
+  "scripts/periodic-reporting/client/refinement.test.mjs": "6ecd5fcc11979253236151f69ea8a9a52fa10624",
+  "scripts/periodic-reporting/client/reliability-browser.test.mjs": "2c713c13f259e8fd52d49e5f1f1e779f58a39e77",
+  "scripts/periodic-reporting/client/reliability.test.mjs": "a12ade094fe8b6c4163d62e62e96c1f0a1545225",
+  "scripts/periodic-reporting/management-indicators-acceptance.sql": "2905d69de9426dae545662a53d30398e1d89c6fc",
+  "scripts/periodic-reporting/management-indicators-fixture.sql": "9463ff12ec6901f79fce365060a5bd725b6c55ce",
+  "scripts/periodic-reporting/management-indicators-rollback.sql": "ece6b2a09fa5102c7be023706812e66e829e1d73",
+  "scripts/periodic-reporting/management-indicators-run.sh": "d9a51300418ece196fa3cb69e7622d37ea51859d",
+  "scripts/periodic-reporting/management-indicators-sales-cost.mjs": "1c80755d20a9931fd669cca9fa641a43b301f142"
+});
+export const EI_MANAGEMENT_SERVER_BLOBS = Object.freeze({
+  "supabase/migrations/20261231090000_periodic_management_indicators.sql": "eef0531fdf8f98be22a5781ea56694ba43931ee7"
+});
+// The two protected-path guard files, changed only to register that migration.
+export const EI_MANAGEMENT_GUARD_BLOBS = Object.freeze({
+  "scripts/lib/pec-protected-path-guard.mjs": "dd914e2cfd742f2ee359f2457be63f9ef68bf452",
+  "scripts/pec-protected-path-guard.test.mjs": "ff4a014e84756b6c1f68b2b3d57fe4184a218549"
+});
+export const EI_MANAGEMENT_CI_BLOBS = Object.freeze({
+  ".github/workflows/periodic-reporting.yml": "3cd808a6cacbe3d1299f4e12fee88af6615ca37b"
+});
+// EI_MANAGEMENT_PINS_END

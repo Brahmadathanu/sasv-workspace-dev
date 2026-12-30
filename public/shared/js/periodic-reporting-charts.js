@@ -4,7 +4,7 @@ export const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&a
 
 export const TONES = Object.freeze({
   green: "#147a6c", leaf: "#3aa897", amber: "#b45309", rust: "#b91c1c", blue: "#0369a1", violet: "#6f56a8", teal: "#1f8f7e", grey: "#9aa9ad", ink: "#152528", gold: "#7a5c14",
-  stPlan: "#d5dde0", stNot: "#9aa9ad", stWip: "#b7791f", stFg: "#0f766e", stBot: "#1e3a8a", stMix: "#6f56a8", stTr: "#147a6c",
+  stPlan: "#e2e8e9", stNot: "#c0cbcd", stWip: "#5fab9f", stFg: "#24786d", stBot: "#0c4f46", stMix: "#7a62b3", stTr: "#147a6c",
 });
 
 // Status chip: the reader label of a server status. Neutral for COMING_SOON.

@@ -1,12 +1,12 @@
 // Periodic Management Reporting — the "More detail" overlay of each on-screen card.
 // Compact ERP tables and plain figures only (no charts, no tiles). Every number is a server figure; nothing is derived beyond shares the server returned.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, periodLabel } from "./periodic-reporting-contract.js?v=20261229-pr38";
-import { esc } from "./periodic-reporting-charts.js?v=20261229-pr38";
-import * as M from "./periodic-reporting-model.js?v=20261229-pr38";
-import * as E from "./periodic-reporting-evidence.js?v=20261229-pr38";
-import { matrixModel, numericCol } from "./periodic-reporting-matrix.js?v=20261229-pr38";
-import { materialsView } from "./periodic-reporting-management.js?v=20261229-pr38";
-import { inrWords, longDate, pipelineTable, coverStatus, materialsMatrix, priorityMaterialLine } from "./periodic-reporting-brief.js?v=20261229-pr38";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, periodLabel } from "./periodic-reporting-contract.js?v=20261230-pr39";
+import { esc } from "./periodic-reporting-charts.js?v=20261230-pr39";
+import * as M from "./periodic-reporting-model.js?v=20261230-pr39";
+import * as E from "./periodic-reporting-evidence.js?v=20261230-pr39";
+import { matrixModel, numericCol } from "./periodic-reporting-matrix.js?v=20261230-pr39";
+import { materialsView, managementView, SHORTAGE_BASIS, INDIRECT_BASIS, COVERAGE_LABEL } from "./periodic-reporting-management.js?v=20261230-pr39";
+import { inrWords, longDate, pipelineTable, coverStatus, materialsMatrix, priorityMaterialLine } from "./periodic-reporting-brief.js?v=20261230-pr39";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation, STATUS_TEXT } from "./ei-alerts-model.js?ei-r8=24";
 
@@ -43,7 +43,11 @@ function sales(doc) {
   const tot = M.dataOf(doc, "sales_territory") ? M.rankRows(doc, "sales_territory").totals : null;
   if (tot && (tot.cur || tot.pre || tot.ya)) out.push(table(["SKU units and customers", { h: labs[0], n: 1 }, { h: labs[1], n: 1 }, { h: labs[2], n: 1 }],
     [["SKU units billed", "billed"], ["Actual SKU units", "actual"]].map(([l, f]) => [esc(l), esc(pk(tot.cur?.[f])), esc(pk(tot.pre?.[f])), esc(pk(tot.ya?.[f]))]).concat([["Purchasing customers (distinct)", ...["cur", "pre", "ya"].map((p) => esc(fmtInt(tot[p]?.customers)))]]), "Volume in the period"));
-  const wide = [rankTable(doc, "sales_territory", "Territory", "By territory"), rankTable(doc, "sales_products", "Product", "By product"), rankTable(doc, "sales_skus", "SKU", "By SKU")].filter(Boolean);
+  const ms = managementView(doc).sales, share = (x) => (x === null || x === undefined ? "—" : esc(fmtPct(x)));
+  if (ms.held) out.push(note(ms.held));
+  if (ms.basis === "district" && ms.territories.length) out.push(table(["District", { h: "Sales value", n: 1 }, { h: "Share", n: 1 }], ms.territories.map((r) => [esc(r.label), esc(money(r.current)), share(r.share)]), `By district (leading ${fmtInt(ms.territories.length)})`));
+  if (ms.unmapped) out.push(kv([["All unmapped sales", esc([ms.unmapped.value, ms.unmapped.share].filter(Boolean).join(", "))], ...ms.unmapped.causes.map((c) => [c.label.charAt(0).toUpperCase() + c.label.slice(1), esc(money(c.value))])], "Unmapped sales by cause"), note("Unmapped sales are never counted as a territory. A territory is called leading without qualification only when its lead over the next one is larger than the unmapped sales."));
+  const wide = [rankTable(doc, "sales_territory", ms.basis === "district" ? "Region" : "Territory", ms.basis === "district" ? "By region" : "By territory"), rankTable(doc, "sales_products", "Product", "By product"), rankTable(doc, "sales_skus", "SKU", "By SKU")].filter(Boolean);
   if (k === "weekly" && M.dataOf(doc, "sales_daily")) {
     const r = M.salesDaily(doc);
     wide.push(table(["Day", { h: "Sales value", n: 1 }], r.map((x) => [esc(fmtDate(x.from)), esc(x.amount != null ? money(x.amount) : x.text || "Not reported")]), "By day"));
@@ -100,9 +104,11 @@ function fg(doc) {
   if (cr.lowCover?.findings != null) act.push(["Under-one-month positions with recorded demand", esc(fmtInt(cr.lowCover.findings))]);
   const c = cr.critical;
   if (c) act.push(["Critical stock item", `${esc(c.name)}${c.location ? `, ${esc(String(c.location).replace(/_/g, " "))}` : ""}${c.stock != null ? `; ${esc(fmtPkg(c.stock))} packs in stock` : ""}${c.demand != null ? `; demand ${esc(fmtPkg(c.demand))} packs a month` : ""}; ${esc(coverStatus(c).toLowerCase().replace(/^out of stock$/, "out of stock"))}`]);
+  const gd = managementView(doc).fg.godowns, cnt = (v) => esc(v === null ? "—" : fmtInt(v));
+  const godowns = gd ? table(["Godown", { h: "Stock value", n: 1 }, ...(gd.counted ? [{ h: "SKUs with demand", n: 1 }, { h: "Out of stock", n: 1 }, { h: "Low", n: 1 }, { h: "Negative", n: 1 }, { h: "Not assessed", n: 1 }] : [])], gd.rows.map((r) => [esc(r.name), esc(r.value), ...(gd.counted ? [cnt(r.applicable), cnt(r.out), cnt(r.low), cnt(r.negative), cnt(r.missing)] : [])]), "By godown") + note([gd.basis, gd.gap, gd.counted ? "One SKU can be low in more than one godown, so the counts are not added across godowns." : ""].filter(Boolean).join(" ")) : "";
   const statusTbl = cov ? table(["Stock cover (every SKU in exactly one status)", { h: "SKUs", n: 1 }, { h: "Stock value", n: 1 }], cov.rows.map((r) => [esc(r.label), esc(fmtInt(r.skus)), esc(r.value === null ? (r.skus === 0 ? "—" : "n/a") : money(r.value))]).concat([[`<b>All SKUs</b>`, `<b>${esc(fmtInt(cov.sum))}</b>`, `<b>${esc(cov.valueSum === null ? "n/a" : money(cov.valueSum))}</b>`]]), "Items by stock cover") : "";
   const gap = c ? "" : note(cr.assessed ? "Named SKU evidence is not part of this report yet: the governed finished-goods alerts return counts but no listed items. A named most-critical SKU needs a server addition (see the on-demand reporting documentation)." : "Named SKU evidence comes from the governed finished-goods alerts, which are not part of this report for your access.");
-  return { title: "Finished Goods", sub: sd.asOf ? `Stock as at ${fmtDate(sd.asOf)}` : "Latest stock position", body: `<div class="ps-two">${act.length ? kv(act, "Priority items") : ""}${kv(rows, "Position")}</div>${statusTbl}${gap}`, fine: "A stock-out with recorded demand is more actionable than a zero-stock SKU without demand evidence. Positions are SKU-and-godown pairs; SKUs are counted once in exactly one cover status." };
+  return { title: "Finished Goods", sub: sd.asOf ? `Stock as at ${fmtDate(sd.asOf)}` : "Latest stock position", body: `<div class="ps-two">${act.length ? kv(act, "Priority items") : ""}${kv(rows, "Position")}</div>${godowns}${statusTbl}${gap}`, fine: "A stock-out with recorded demand is more actionable than a zero-stock SKU without demand evidence. Positions are SKU-and-godown pairs; SKUs are counted once in exactly one cover status." };
 }
 
 function materials(doc) {
@@ -175,6 +181,8 @@ function materials(doc) {
 function finance(doc) {
   const out = [];
   const f = M.dataOf(doc, "finance") ? M.financeVm(doc) : null;
+  const pos = managementView(doc).finance.position;
+  if (pos) out.push(kv([["Net payables", esc(money(pos.payables))], ["Net receivables", esc(money(pos.receivables))], ["Receivables to payables", esc(pos.coverage ?? "Not shown")], ["Difference", esc(pos.text || "Not available")]], "Position"), note(`${pos.why ? `${pos.why} ` : ""}This compares two recorded balances. It does not measure cash or the ability to pay.`));
   if (f?.groups?.length) {
     const labs = M.bandLabels(f.bounds);
     const cols = ["Days outstanding", ...f.groups.slice(0, 3).map((g) => ({ h: g.label, n: 1 }))];
@@ -218,11 +226,14 @@ function supplyDetail(doc) {
   const m = materialsView(doc);
   if (m.state === "D") return note([m.headline, m.lastAssessed, m.why].filter(Boolean).join(" "));
   const head = `${m.interimText ? note(m.interimText) : ""}${m.note ? note(m.note) : ""}<h3>${esc(m.headline)}</h3>`, cls = (r) => (r.kind === "PM" ? "Packing" : "Raw");
-  if (m.access !== "FULL") return head + (m.rows.length ? table(["Material", "Class", { h: "Batches short", n: 1 }, { h: "In WIP", n: 1 }], m.rows.map((r) => [esc(r.name), cls(r), esc(fmtInt(r.batches)), esc(fmtInt(r.inProcess))])) : "") + unassessedHtml(m.notAssessed);
-  return head + note("Indent approval does not confirm ordering or receipt. Batches short are split into those whose own need exceeds the recorded stock and those claimed by other batches too.")
-    + (m.rows.length ? table(["Material", "Class", { h: "Batches", n: 1 }, { h: "In WIP", n: 1 }, { h: "Own need / shared", n: 1 }, { h: "Short by", n: 1 }, { h: "In stock", n: 1 }, { h: "Outstanding indents", n: 1 }, { h: "Not covered", n: 1 }, "Cover"],
+  // the whole population by class and cause, then every material in the shared order; nothing is left out of it
+  const n = (v) => esc(v === null ? "—" : fmtInt(v)), classes = note(INDIRECT_BASIS) + (m.short.total ? note(SHORTAGE_BASIS) + table(["Critical shortages", { h: "Short", n: 1 }, { h: "In ongoing production", n: 1 }, { h: "Stock below a batch’s need", n: 1 }, { h: "Only shared demand", n: 1 }], m.critical.map((c) => [esc(c.label), n(c.short), n(c.inProduction), n(c.belowNeed), n(c.sharedOnly)])) : "");
+  if (m.access !== "FULL") return head + classes + (m.rows.length ? table(["Material", "Class", { h: "Batches short", n: 1 }, { h: "In production", n: 1 }, "Cause"], m.rows.map((r) => [esc(r.name), cls(r), n(r.batches), n(r.inProcess), esc(r.cause)])) : "") + unassessedHtml(m.notAssessed);
+  const v = m.indentValue, cover = m.short.total ? table(["Cover by approved indents", { h: "Materials", n: 1 }], m.coverage.map((c) => [esc(COVERAGE_LABEL[c.code]), n(c.n)])) + (v ? note(`Outstanding indent value ${v.known}: approved indents not recorded as received.${v.olderValue ? ` ${v.older} was approved over 180 days ago.` : ""}${v.withoutValue ? ` ${fmtInt(v.withoutValue)} of ${fmtInt(v.lines)} lines have no value yet.` : ""}`) : "") : "";
+  return head + classes + cover + note("Indent approval does not confirm ordering or receipt. Batches short are split into those whose own need exceeds the recorded stock and those claimed by other batches too.")
+    + (m.rows.length ? table(["Material", "Class", { h: "Batches", n: 1 }, { h: "In production", n: 1 }, { h: "Own need / shared", n: 1 }, { h: "Short by", n: 1 }, { h: "In stock", n: 1 }, { h: "Outstanding indents", n: 1 }, { h: "Not covered", n: 1 }, "Cover"],
         m.rows.map((r) => [esc(r.name), cls(r), esc(fmtInt(r.batches)), esc(fmtInt(r.inProcess)), esc(`${fmtInt(r.ownNeed)} / ${fmtInt(r.competing)}`), esc(r.short), esc(r.stock), esc(r.indent), esc(r.uncovered), esc(r.reason ? `${r.coverageLabel}: ${r.reason}` : r.coverageLabel)])) : "")
-    + (m.further?.available && m.further.items.length ? table(["Material", "Class", { h: "Further indent", n: 1 }, "Basis"], m.further.items.map((x) => [esc(x.name), cls(x), esc(x.qty), x.provisional ? "Provisional" : "Established"]), `Further indents needed for ${m.further.month}: whole month’s plan`) : "")
+    + (m.further && !m.further.available ? note(m.further.note) : "") + (m.further?.available && m.further.items.length ? table(["Material", "Class", { h: "Further indent", n: 1 }, "Basis"], m.further.items.map((x) => [esc(x.name), cls(x), esc(x.qty), x.provisional ? "Provisional" : "Established"]), `Further indents needed for ${m.further.month}: whole month’s plan`) : "")
     + unassessedHtml(m.notAssessed);
 }
 export function detailHtml(doc, id) {
