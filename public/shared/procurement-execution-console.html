@@ -2020,7 +2020,7 @@
         #ccfPreviewModalBackdrop .pec-ccf-table td:first-child { padding-bottom: 5px; margin-bottom: 3px; }
         #ccfPreviewModalBackdrop .pec-ccf-table td:first-child strong { font-size: 13px; line-height: 1.25; }
         #ccfPreviewModalBackdrop .pec-ccf-desktop-evidence { display: none !important; }
-        #ccfPreviewModalBackdrop .pec-ccf-item-evidence { display: block; margin-top: 2px; font-size: 10px; color: var(--muted,#64748b); }
+        #ccfPreviewModalBackdrop .pec-ccf-item-evidence { display: block; margin-top: 2px; font-size: 10px; }
         #ccfPreviewModalBackdrop .pec-ccf-item-evidence summary { display: list-item; cursor: pointer; padding: 2px 0; }
         #ccfPreviewModalBackdrop .pec-ccf-item-evidence span { display: block; line-height: 1.3; margin-bottom: 3px; }
         #ccfPreviewModalBackdrop .pec-ccf-table td:nth-child(7) .muted { font-size: 10px; margin-top: 1px; }
@@ -2218,7 +2218,7 @@
       .pec-s4-item { padding:6px 2px; border-bottom:1px solid var(--border,#e4e7ed); }
       .pec-s4-item-top { display:flex; align-items:baseline; justify-content:space-between; gap:10px; }
       .pec-s4-item-name { font-weight:600; overflow-wrap:anywhere; min-width:0; }
-      .pec-s4-item-uom { font-weight:400; color:var(--muted,#64748b); font-size:12px; }
+      .pec-s4-item-uom { font-weight:400; font-size:12px; }
       .pec-s4-item-qty { font-variant-numeric:tabular-nums; font-weight:700; white-space:nowrap; text-align:right; }
       .pec-s4-item-qty small { display:block; font-weight:400; font-size:10px; color:var(--muted,#64748b); }
       .pec-s4-item-sub { display:flex; flex-wrap:wrap; gap:6px; margin-top:3px; align-items:center; }
@@ -2228,7 +2228,7 @@
       }
       .pec-s4-badge.is-review { border-color:rgba(180,83,9,.5); background:rgba(245,158,11,.14); }
       .pec-s4-badge.is-auto { border-color:rgba(16,112,100,.45); background:rgba(16,112,100,.10); }
-      .pec-s4-item details { margin-top:2px; font-size:12px; color:var(--muted,#64748b); }
+      .pec-s4-item details { margin-top:2px; font-size:12px; }
       .pec-s4-item summary { cursor:pointer; padding:2px 0; color:var(--primary,#0b605a); }
       .pec-s4-item details p { margin:3px 0; line-height:1.4; overflow-wrap:anywhere; }
       .pec-s4-review-foot {
@@ -2256,7 +2256,7 @@
       }
       #ccfPreviewModalBackdrop .pec-ccf-compact-main .lbl { font-size:11px; color:var(--muted,#64748b); }
       #ccfPreviewModalBackdrop .pec-ccf-compact-main .val { font-weight:700; font-variant-numeric:tabular-nums; font-size:15px; }
-      #ccfPreviewModalBackdrop .pec-ccf-compact-main .uom { font-weight:400; font-size:11px; color:var(--muted,#64748b); margin-left:3px; }
+      #ccfPreviewModalBackdrop .pec-ccf-compact-main .uom { font-weight:400; font-size:11px; margin-left:3px; }
       #ccfPreviewModalBackdrop .pec-ccf-compact-dl { display:grid; grid-template-columns:1fr auto; gap:2px 12px; margin:4px 0; }
       #ccfPreviewModalBackdrop .pec-ccf-compact-dl dt { color:var(--muted,#64748b); }
       #ccfPreviewModalBackdrop .pec-ccf-compact-dl dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; }
@@ -2373,7 +2373,7 @@
       }
 </style>
     <!-- PEC-ERP-C1: SASV Workspace specialisation after inline legacy styles so token rules win the cascade -->
-    <link rel="stylesheet" href="../shared/css/sasv-procurement-execution-console.css?v=20261230-names" />
+    <link rel="stylesheet" href="../shared/css/sasv-procurement-execution-console.css?v=20261230-names2" />
   </head>
 
   <body class="sasv-pec" data-theme="system">
@@ -6731,7 +6731,7 @@
     </div>
 
     <script type="module" src="js/supabaseClient.js"></script>
-    <script type="module" src="js/procurement-execution-console.js?v=20261230-names"></script>
+    <script type="module" src="js/procurement-execution-console.js?v=20261230-names2"></script>
     <script>
       /* ── PEC filter badges and mobile tab selector ──── */
       (function () {

@@ -47,6 +47,9 @@ function mock({ aliases, failAlias }) {
       return ok(p.p_offset > 0 ? [] : [{ total_count: 1, material_class_id: 1, material_class_code: "RM", stock_item_id: 11, stock_item_name: "Alpha Root", uom_id: 1, uom_code: "Kg", purchase_fact_count: 1, gross_qty: 5, effective_qty: 5, allocated_qty: 5, matching_allocated_qty: 5, unallocated_qty: 0, accepted_qty: 0, net_unallocated_qty: 0 }]
         .map((r) => ({ ...r, row_data: r })));
     }
+    if (name === "proc_pec_purchase_alloc_trail_paged") {
+      return ok(p.p_offset > 0 ? [] : [{ total_count: 1, row_data: { purchase_fact_id: 1, voucher_date: "2026-12-01", vendor_key: "vendor:5", vendor_id: 5, supplier_name: "Vendor A", material_class_id: 1, material_class_code: "RM", stock_item_id: 11, stock_item_name: "Alpha Root", uom_id: 1, uom_code: "Kg", gross_qty: 5, effective_qty: 5, receipt_allocated_qty: 5, unallocated_qty: 0, accepted_qty: 0, net_unallocated_qty: 0, indent_id: 101, indent_number: "IND-26-101", indent_line_id: 1, indent_line_sort_no: 1, approved_date: "2026-11-01", requested_qty: 5, allocated_qty: 5, opening_balance: 5, period_new_demand_qty: 0, period_allocated_qty: 5, closing_balance: 0, current_balance: 0, row_kind: "allocation" } }]);
+    }
     return undefined;
   };
   // Enough of jsPDF for the requisition export to run to the end (or to fail on demand).
@@ -55,6 +58,7 @@ function mock({ aliases, failAlias }) {
     if (k === "lastAutoTable" || k === "previousAutoTable") return { finalY: 60 };
     if (k === "splitTextToSize") return (s) => [String(s)];
     if (k === "getTextWidth" || k === "getFontSize") return () => 8;
+    if (k === "text") return (t) => { (globalThis.__pdfText ||= []).push([t].flat().join(" ")); return doc; };
     if (k === "autoTable") return (o) => { globalThis.__pdfTable = o.body; };
     if (k === "save") return (n) => { if (globalThis.__pdfFail) throw new Error("fixture save failure"); (globalThis.__pdfSaved ||= []).push(n); };
     return () => doc;
@@ -331,4 +335,89 @@ test("Narrow screens: no sideways scroll, one-line toolbar, name and alias are o
     assert.deepEqual(errors, []);
     await ctx.close();
   }
+});
+
+test("Every export carries the name view chosen on screen; the horizon reads as months", async () => {
+  await Promise.all([["name", "Alpha Root", "Synthetic Line Item"], ["name_alias", "Alpha Root (ALIAS-11)", "Synthetic Line Item (LINE-101)"], ["alias", "ALIAS-11", "LINE-101"]].map(async ([mode, item, prItem]) => {
+    const { ctx, page, errors } = await open(DESK, { scenario: { ccfDraft: true } });
+    await page.evaluate((m) => localStorage.setItem("pec.itemNameMode", m), mode);
+    await page.reload();
+    await page.waitForSelector("#mainPanel:not([hidden])");
+    // whole cells, so that "Alpha Root" does not pass for "Alpha Root (ALIAS-11)"
+    const has = (what, text, want) => assert.ok(text.split(/[\t\n\r,<>]/).map((c) => c.replace(/^"|"$/g, "")).includes(want), `${mode} ${what}: ${want}\n${text.slice(0, 600)}`);
+    const pdfItems = () => page.evaluate(() => window.__pdfTable.map((row) => row.map((c) => (typeof c === "object" ? c.content : c))).flat());
+    const click = (id) => page.evaluate((x) => document.getElementById(x).click(), id);
+
+    await lens(page, DESK, "vendor-buylist");
+    has("Buying List CSV", await csv(page, "#vwlExportBtn", "#vwlExportCsv"), item);
+    has("Buying List TSV", await csv(page, "#vwlExportBtn", "#vwlExportTsv"), item);
+    await click("vwlExportPdf");
+    await page.waitForFunction(() => window.__pdfSaved?.length === 1);
+    assert.ok((await pdfItems()).includes(item), `${mode} Buying List PDF`);
+
+    await lens(page, DESK, "pr");
+    assert.equal(await page.textContent("#prTbody tr td:nth-child(4)"), "Nov 2026 - Dec 2026");
+    await page.click("#tab-pr tbody tr");
+    await page.waitForSelector("#prLinesTbody tr .pec-item-name");
+    assert.match(await page.textContent("#prDetailMeta"), /Horizon: Nov 2026 - Dec 2026/);
+    has("PR CSV", await csv(page, "#btnPrExportMenu", "#btnPrExportCsv"), prItem);
+    await click("btnPrExportPdf");
+    await page.waitForFunction(() => window.__pdfSaved?.length === 2);
+    assert.ok((await pdfItems()).includes(prItem), `${mode} PR PDF`);
+    assert.match(await page.evaluate(() => window.__pdfText.join("\n")), /Horizon: Nov 2026 - Dec 2026/);
+    await page.keyboard.press("Escape");
+
+    await lens(page, DESK, "purchase-allocations");
+    await page.click('#paModeSeg [data-pa-mode="indent"]');
+    await page.waitForTimeout(300);
+    has("Allocations by indent CSV", await csv(page, "#btnPaExportMenu", "#btnPaExportCsv"), item);
+    await page.click('#paModeSeg [data-pa-mode="material"]');
+    await page.waitForTimeout(300);
+    has("Allocations by material CSV", await csv(page, "#btnPaExportMenu", "#btnPaExportCsv"), item);
+    await click("btnPaPrint");
+    await page.waitForSelector("iframe[srcdoc]", { state: "attached" });
+    has("Allocations statement", await page.getAttribute("iframe[srcdoc]", "srcdoc"), item);
+
+    await h.openIndentModal(page, DESK);
+    has("Indent CSV", await csv(page, "#btnIExportMenu", "#btnIExportDropdownCsv"), item);
+    has("Indent TSV", await csv(page, "#btnIExportMenu", "#btnIExportDropdownTsv"), item);
+    await click("btnIExportDropdownPdf");
+    await page.waitForSelector("#exportIndentModalBackdrop.show");
+    await page.click("#btnExpExportPdf");
+    await page.waitForFunction(() => window.__pdfSaved?.length === 3);
+    assert.ok((await pdfItems()).includes(item), `${mode} Indent PDF`);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }));
+});
+
+test("Table data is never grey, and phone cards keep one compact size", async () => {
+  await Promise.all([DESK, { width: 390, height: 844 }].map(async (vp) => {
+    const { ctx, page } = await open(vp, { scenario: { ccfDraft: true } });
+    const phone = vp.width < 640;
+    assert.equal(await page.$eval("body", (b) => getComputedStyle(b).webkitTextSizeAdjust || getComputedStyle(b).textSizeAdjust), "100%", "no automatic enlarging");
+    const check = async (tbody) => {
+      const cells = await page.$$eval(`${tbody} td:not([colspan])`, (tds) => {
+        const muted = document.createElement("i"); muted.style.color = "var(--sasv-text-muted)"; document.body.append(muted);
+        const grey = getComputedStyle(muted).color; muted.remove();
+        return tds.flatMap((td) => [td, ...td.querySelectorAll("*")]).filter((e) => e.getClientRects().length && !e.closest("button, svg") && [...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim())).map((e) => {
+          let opacity = 1; for (let p = e; p && p.tagName !== "TR"; p = p.parentElement) opacity *= Number(getComputedStyle(p).opacity);
+          return { text: e.textContent.trim().slice(0, 30), grey: getComputedStyle(e).color === grey || opacity < 1, size: parseFloat(getComputedStyle(e).fontSize), title: !!e.closest('[data-role="title"]') };
+        });
+      });
+      assert.ok(cells.length, `${tbody} has rows`);
+      assert.deepEqual(cells.filter((c) => c.grey), [], `${tbody} at ${vp.width}`);
+      if (phone) assert.deepEqual(cells.filter((c) => c.size > (c.title ? 13 : 12)), [], `${tbody} sizes at ${vp.width}`);
+    };
+    await lens(page, vp, "pr"); await check("#prTbody"); await shot(page, `grey-pr-${vp.width}`);
+    await lens(page, vp, "indents"); await check("#iTbody"); await shot(page, `grey-indents-${vp.width}`);
+    await lens(page, vp, "action"); await check("#aqTbody"); await shot(page, `grey-action-${vp.width}`);
+    await lens(page, vp, "vendor-buylist"); await check("#vwlTbody"); await shot(page, `grey-vwl-${vp.width}`);
+    await lens(page, vp, "purchase-allocations"); await page.click('#paModeSeg [data-pa-mode="material"]'); await page.waitForTimeout(300);
+    await check("#paMaterialTbody"); await shot(page, `grey-pa-${vp.width}`);
+    await lens(page, vp, "pr"); await page.click("#tab-pr tbody tr"); await page.waitForSelector("#prLinesTbody tr .pec-item-name");
+    await check("#prLinesTbody"); await shot(page, `grey-prlines-${vp.width}`); await page.keyboard.press("Escape");
+    await h.openIndentModal(page, vp); await check("#iLinesTbody"); await shot(page, `grey-ilines-${vp.width}`);
+    await ctx.close();
+  }));
 });

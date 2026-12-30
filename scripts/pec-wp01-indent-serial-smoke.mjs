@@ -145,7 +145,7 @@ try {
 
 function firstCell(rowEl) {
   const match = String(rowEl?.innerHTML || "").match(
-    /<td class="muted" style="text-align:center">([^<]*)<\/td>/,
+    /<td style="text-align:center">([^<]*)<\/td>/,
   );
   return match ? match[1] : "";
 }

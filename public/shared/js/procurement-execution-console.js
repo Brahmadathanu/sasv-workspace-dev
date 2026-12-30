@@ -7,9 +7,9 @@ import { mountModuleHome } from "./sasv-module-chrome.js";
 // cache-first path for a new module is made safe by bumping this suffix on every edit.
 import { createModalStack } from "./pec-modal-stack.js?v=20261124b";
 // Purchase Allocations lens (core + V1 adapter + controller). Versioned for the same reason as above.
-import { initPurchaseAllocationsLens } from "./pec-purchase-allocations.js?v=20261230-names";
-import { createItemNames, DEFAULT_NAME_MODE, NAME_MODES } from "./pec-item-names.js?v=20261230-names";
-import { rememberRecent, wireRecentEntries } from "./pec-recent-entries.js?v=20261230-names";
+import { initPurchaseAllocationsLens } from "./pec-purchase-allocations.js?v=20261230-names2";
+import { createItemNames, DEFAULT_NAME_MODE, NAME_MODES } from "./pec-item-names.js?v=20261230-names2";
+import { rememberRecent, wireRecentEntries } from "./pec-recent-entries.js?v=20261230-names2";
 
 // Single owner of dialog stacking + Escape dismissal (see pec-modal-stack.js).
 const modalStack = createModalStack();
@@ -987,15 +987,26 @@ function observeResponsiveActionLabels() {
  * column heading as `data-label`; rows that open a detail are made keyboard
  * reachable (Enter/Space activate them like a click).
  */
+/** "2027-01-01" or "2027-01" → "Jan 2027". */
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function monthLabel(iso) {
+  const [, y, m] = /^(\d{4})-(\d{2})/.exec(String(iso ?? "")) || [];
+  return MONTH_NAMES[Number(m) - 1] ? `${MONTH_NAMES[Number(m) - 1]} ${y}` : "";
+}
+/** The planning horizon as people read it: "Jan 2027 - Mar 2027". */
+function horizonLabel(start, end) {
+  return [monthLabel(start), monthLabel(end)].filter(Boolean).join(" - ");
+}
+
 /**
  * Compact ERP record card (≤640px, one CSS mechanism in the shared stylesheet).
  * Field priority per list is declared here by column heading, not by CSS position:
  *   title  = the record identifier (first line, bold)
  *   status = status/band pill, trailing the title (label suppressed, name kept in title attr)
  *   key    = the one decisive number, trailing the title
- *   sub    = a muted second line without label (context that explains the title)
+ *   sub    = a second line without label (context that explains the title)
  *   note   = long free text on its own full-width line
- *   aux    = low-frequency fields, shown muted at the end
+ *   aux    = low-frequency fields, shown at the end
  *   field  = cells holding inputs/selects/buttons (label stacked above the control)
  *   meta   = everything else: inline "Label value" pairs (default)
  */
@@ -5464,7 +5475,7 @@ function createIndentLineRow(row) {
   const resolvedRate =
     row.resolved_rate != null ? fmt(row.resolved_rate) : "&mdash;";
   tr.innerHTML = `
-      <td class="muted" style="text-align:center">${esc(formatIndentLineSortLabel(row.indent_line_sort_no))}</td>
+      <td style="text-align:center">${esc(formatIndentLineSortLabel(row.indent_line_sort_no))}</td>
       <td>${itemNames.html(row.stock_item_id, row.stock_item_name)}</td>
       <td>${esc(displayMaterialClassCode(row.material_class_code ?? ""))}</td>
       <td>${esc(row.uom_code ?? "")}</td>
@@ -5472,11 +5483,11 @@ function createIndentLineRow(row) {
       <td>${fmt(row.allocated_qty)}</td>
       <td>${fmt(row.remaining_qty)}</td>
       <td>${resolvedVendor}</td>
-      <td class="muted">${resolvedRate}</td>
+      <td>${resolvedRate}</td>
       <td>${recVendor}</td>
-      <td class="muted">${recRate}</td>
+      <td>${recRate}</td>
       <td>${selVendor}</td>
-      <td class="muted">${selRate}</td>
+      <td>${selRate}</td>
     `;
   const selectThisLine = () => {
     state.selectedIndentLine = row;
@@ -7857,7 +7868,7 @@ function wireAddPrLineItemSearch() {
       const li = document.createElement("li");
       li.setAttribute("role", "option");
       li.dataset.idx = String(idx);
-      li.innerHTML = `<b>${esc(item.code ?? "")}</b> \u2014 ${esc(itemNames.text(item.stock_item_id, item.name))} <span style="opacity:0.5;font-size:11px">${esc(classLabel)}</span>`;
+      li.innerHTML = `<b>${esc(item.code ?? "")}</b> \u2014 ${esc(itemNames.text(item.stock_item_id, item.name))} <span style="font-size:11px">${esc(classLabel)}</span>`;
       li.addEventListener("mousedown", (e) => {
         e.preventDefault();
         selectItem(item);
@@ -8070,7 +8081,7 @@ function wireAddIndentLineItemSearch() {
       const li = document.createElement("li");
       li.setAttribute("role", "option");
       li.dataset.idx = String(idx);
-      li.innerHTML = `<b>${esc(item.stock_item_code ?? "")}</b> — ${esc(itemNames.text(item.stock_item_id, item.stock_item_name))} <span style="opacity:0.5;font-size:11px">${esc(classLabel)}</span>`;
+      li.innerHTML = `<b>${esc(item.stock_item_code ?? "")}</b> — ${esc(itemNames.text(item.stock_item_id, item.stock_item_name))} <span style="font-size:11px">${esc(classLabel)}</span>`;
       li.addEventListener("mousedown", (e) => {
         e.preventDefault();
         selectItem(item);
@@ -8357,14 +8368,12 @@ function renderPrHeaders() {
     if (state.selectedPr?.pr_id === row.pr_id) {
       tr.style.background = "rgba(10,100,200,.06)";
     }
-    const horizonStr = row.horizon_start_month
-      ? `${row.horizon_start_month.slice(0, 7)}${row.horizon_end_month ? ` – ${row.horizon_end_month.slice(0, 7)}` : ""}`
-      : "";
+    const horizonStr = horizonLabel(row.horizon_start_month, row.horizon_end_month);
     tr.innerHTML = `
       <td>${esc(row.pr_number ?? "")}</td>
       <td><span class="pill ${statusPillClass(row.status)}">${esc(row.status ?? "")}</span></td>
       <td>${esc(row.effective_from_date ?? "")}</td>
-      <td class="muted">${esc(horizonStr)}</td>
+      <td>${esc(horizonStr)}</td>
       <td>${esc(prClassText(row))}</td>
       <td>${esc(prScopeText(row))}</td>
       <td>${fmt(row.line_count ?? "")}</td>
@@ -8970,9 +8979,7 @@ function refreshPrViewModal(row) {
   qs("prLinesTitle").textContent = row.pr_number ?? "";
   qs("prDetailStatus").textContent = row.status ?? "";
   setPillVariant(qs("prDetailStatus"), statusPillClass(row.status));
-  const horizonStr = row.horizon_start_month
-    ? `${row.horizon_start_month.slice(0, 7)}${row.horizon_end_month ? ` – ${row.horizon_end_month.slice(0, 7)}` : ""}`
-    : "";
+  const horizonStr = horizonLabel(row.horizon_start_month, row.horizon_end_month);
   const metaParts = [];
   if (row.effective_from_date)
     metaParts.push(`Eff. from: ${row.effective_from_date}`);
@@ -9073,9 +9080,7 @@ function toSafeFilenamePart(value, fallback = "export") {
 
 function buildPrFormExportRows(pr) {
   const lines = Array.isArray(prLineFiltered) ? prLineFiltered : [];
-  const horizonStr = pr.horizon_start_month
-    ? `${pr.horizon_start_month.slice(0, 7)}${pr.horizon_end_month ? ` – ${pr.horizon_end_month.slice(0, 7)}` : ""}`
-    : "—";
+  const horizonStr = horizonLabel(pr.horizon_start_month, pr.horizon_end_month) || "—";
   const classText = prClassText(pr);
   const scopeText = prScopeText(pr);
 
@@ -9394,7 +9399,7 @@ async function openCcfPreview() {
   ccfPreviewRows = [];
   const seq = ++ccfPreviewRequestSeq;
   qs("ccfPreviewFilter").value = canonicalConsumption ? "all" : "gaps";
-  qs("ccfPreviewPrContext").textContent = `${pr.pr_number || ""} · ${pr.status || ""} · ${pr.horizon_start_month || "?"} to ${pr.horizon_end_month || "?"}`;
+  qs("ccfPreviewPrContext").textContent = `${pr.pr_number || ""} · ${pr.status || ""} · ${horizonLabel(pr.horizon_start_month, pr.horizon_end_month) || "?"}`;
   qs("ccfPreviewSummary").textContent = "Retrieving read-only consumption, stock and approved-indent evidence…";
   qs("ccfPreviewTbody").innerHTML = "";
   backdrop.classList.add("show");
@@ -9816,7 +9821,7 @@ async function s4PreviewForGenerate() {
   const classLabel=params.p_class===1?"RM":params.p_class===2?"PM":"IND";
   const scopeLabel=params.p_class===1?(params.p_rm_scope==="jit"?" (JIT Only)":params.p_rm_scope==="all"?" (All)":" (Normal)"):"";
   qs("s4ReviewContext").textContent=
-    `${params.p_start.slice(0,7)} to ${params.p_end.slice(0,7)} · ${classLabel}${scopeLabel}`;
+    `${horizonLabel(params.p_start, params.p_end)} · ${classLabel}${scopeLabel}`;
   qs("s4ReviewMethodNote").textContent=`Method: ${pecMethodLabel(params.p_method)}`;
   qs("s4ReviewMethodHelpText").textContent=pecMethodHelp(params);
   qs("genS4CompareHint").textContent=pecCompareHint(params);
@@ -9893,9 +9898,6 @@ function indPlanCurrentMonth() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
 }
-function indPlanMonthLabel(iso) {
-  return new Date(`${iso}T00:00:00`).toLocaleString("en-GB", { month: "short", year: "numeric" });
-}
 async function indPlanLoadItems() {
   if (indPlanItems) return indPlanItems;
   const { data, error } = await supabase
@@ -9928,10 +9930,10 @@ function indPlanRender() {
   list.innerHTML = [...byItem.entries()]
     .sort((a, b) => String(a[1].name).localeCompare(String(b[1].name)))
     .map(([id, it]) => `<div class="pec-ind-plan-item"><strong>${itemNames.html(id, it.name || String(id))}</strong>
-      <span class="muted">· ${esc(it.uom || "—")}</span>
+      <span>· ${esc(it.uom || "—")}</span>
       <div class="pec-ind-plan-months">${months.map((m) => {
         const e = indPlanEntryFor(id, m);
-        const lbl = indPlanMonthLabel(m);
+        const lbl = monthLabel(m);
         const text = e ? `${lbl}: ${fmtQty(Number(e.planned_qty))}${e.is_active ? "" : " (off)"}` : `${lbl}: missing`;
         const cls = !e ? "is-missing" : e.is_active ? "" : "is-off";
         return `<button type="button" class="pec-ind-plan-chip ${cls}" data-ind-item="${Number(id)}" data-ind-month="${m}" ${m < current ? "disabled" : ""}
@@ -9994,13 +9996,13 @@ async function openIndPlanEditor() {
   const modal = qs("indPlanModalBackdrop");
   const months = indPlanMonths(h);
   const current = indPlanCurrentMonth();
-  qs("indPlanContext").textContent = `${h.start.slice(0, 7)} to ${h.end.slice(0, 7)}`;
+  qs("indPlanContext").textContent = horizonLabel(h.start, h.end);
   qs("indPlanStatus").textContent = "Loading the operational plan…";
   qs("indPlanError").textContent = "";
   qs("indPlanList").textContent = "";
   const monthSel = qs("indPlanMonth");
   const editable = months.filter((m) => m >= current);
-  monthSel.innerHTML = editable.map((m) => `<option value="${m}">${esc(indPlanMonthLabel(m))}</option>`).join("");
+  monthSel.innerHTML = editable.map((m) => `<option value="${m}">${esc(monthLabel(m))}</option>`).join("");
   const writable = canWriteModule() && editable.length > 0;
   ["indPlanItem", "indPlanMonth", "indPlanQty", "indPlanActive", "indPlanReason"].forEach((id) => { qs(id).disabled = !writable; });
   modal.classList.add("show");
