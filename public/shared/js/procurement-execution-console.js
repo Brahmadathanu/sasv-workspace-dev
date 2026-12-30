@@ -7,9 +7,9 @@ import { mountModuleHome } from "./sasv-module-chrome.js";
 // cache-first path for a new module is made safe by bumping this suffix on every edit.
 import { createModalStack } from "./pec-modal-stack.js?v=20261124b";
 // Purchase Allocations lens (core + V1 adapter + controller). Versioned for the same reason as above.
-import { initPurchaseAllocationsLens } from "./pec-purchase-allocations.js?v=20261230-names2";
-import { createItemNames, DEFAULT_NAME_MODE, NAME_MODES } from "./pec-item-names.js?v=20261230-names2";
-import { rememberRecent, wireRecentEntries } from "./pec-recent-entries.js?v=20261230-names2";
+import { initPurchaseAllocationsLens } from "./pec-purchase-allocations.js?v=20261230-names3";
+import { createItemNames, DEFAULT_NAME_MODE, NAME_MODES } from "./pec-item-names.js?v=20261230-names3";
+import { rememberRecent, wireRecentEntries } from "./pec-recent-entries.js?v=20261230-names3";
 
 // Single owner of dialog stacking + Escape dismissal (see pec-modal-stack.js).
 const modalStack = createModalStack();
@@ -7699,6 +7699,22 @@ function closeStockItemPicker() {
   hideModalBackdrop(qs("stockPickerModalBackdrop"));
 }
 
+// Item pickers: name, code or Tally alias. The text is quoted, so commas and brackets in it are
+// searched for rather than read as filter syntax. Without the alias answer it is a name/code search.
+async function itemPickerFilter(q, { idCol, nameCol, codeCol, classId }) {
+  const like = `"%${q.replace(/["\\]/g, "\\$&")}%"`;
+  const terms = [`${nameCol}.ilike.${like}`, `${codeCol}.ilike.${like}`];
+  try {
+    const { data, error } = await supabase.rpc("proc_pec_item_ids_by_alias", {
+      p_q: q,
+      p_material_class_id: classId ? Number(classId) : null,
+    });
+    if (!error && Array.isArray(data) && data.length) terms.push(`${idCol}.in.(${data.map(Number).join(",")})`);
+  } catch { /* name and code still work */ }
+  return terms.join(",");
+}
+const CLASSED_ITEM_COLS = { idCol: "stock_item_id", nameCol: "name", codeCol: "code" };
+
 async function runStockPickerSearch(query) {
   const status = qs("stockPickerStatus");
   const q = (query || "").trim();
@@ -7723,7 +7739,7 @@ async function runStockPickerSearch(query) {
       ].join(","),
     )
     .eq("active", true)
-    .or(`name.ilike.%${q}%,code.ilike.%${q}%`)
+    .or(await itemPickerFilter(q, { ...CLASSED_ITEM_COLS, classId: _pickerClassFilter }))
     .order("name", { ascending: true })
     .limit(50);
   if (_pickerClassFilter) req = req.eq("category_id", _pickerClassFilter);
@@ -7827,13 +7843,15 @@ function wireAddPrLineItemSearch() {
     }
     const seq = searchSeq;
     const classVal = qs("prAddLineClass").value || null;
+    const filter = await itemPickerFilter(q, { ...CLASSED_ITEM_COLS, classId: classVal });
+    if (seq !== searchSeq) return;
     let req = supabase
       .from("v_inv_stock_item_with_class")
       .select(
         "stock_item_id,code,name,default_uom_id,category_code,category_id",
       )
       .eq("active", true)
-      .or(`name.ilike.%${q}%,code.ilike.%${q}%`)
+      .or(filter)
       .order("name", { ascending: true })
       .limit(50);
     if (classVal) req = req.eq("category_id", Number(classVal));
@@ -8037,6 +8055,9 @@ function wireAddIndentLineItemSearch() {
       return;
     }
 
+    const seq = searchSeq;
+    const filter = await itemPickerFilter(q, { idCol: "stock_item_id", nameCol: "stock_item_name", codeCol: "stock_item_code", classId: classVal });
+    if (seq !== searchSeq) return;
     let req = supabase
       .from("v_stock_item_picker")
       .select(
@@ -8044,14 +8065,13 @@ function wireAddIndentLineItemSearch() {
         "stock_item_id,stock_item_code,stock_item_name,default_uom_id,default_uom_code,category_code,is_rm,is_plm,is_ind",
       )
       .eq("active", true)
-      .or(`stock_item_name.ilike.%${q}%,stock_item_code.ilike.%${q}%`)
+      .or(filter)
       .order("stock_item_name", { ascending: true })
       .limit(50);
 
     const classFilter = getIndentMaterialClassPickerFilter(classVal);
     if (classFilter) req = req.eq(classFilter.column, classFilter.value);
 
-    const seq = searchSeq;
     const { data, error } = await req;
     await itemNames.ensure((data || []).map((r) => r.stock_item_id));
     if (seq !== searchSeq) return; // a newer search, a choice or a class change has started

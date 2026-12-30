@@ -182,7 +182,7 @@ export const supabase = {
     if (name in data) return mk(data[name]);
     return mk([]);
   },
-  from: (table) => { const rows = table === "v_inv_stock_item_with_class" ? [{ stock_item_id: 701, code: "IND-701", name: "Synthetic IND Gloves", default_uom_id: 2 }, { stock_item_id: 702, code: "IND-702", name: "Synthetic IND Missing Month", default_uom_id: 2 }] : []; const one = () => Promise.resolve(mk(table === "inv_uom" ? { code: "Nos" } : null)); const b = { select: () => b, eq: () => b, limit: () => b, order: () => b, in: () => b, ilike: () => b, or: () => b, single: one, maybeSingle: one, then: (r) => r(mk(rows)) }; return b; },
+  from: (table) => { const rows = table === "v_inv_stock_item_with_class" ? [{ stock_item_id: 701, code: "IND-701", name: "Synthetic IND Gloves", default_uom_id: 2 }, { stock_item_id: 702, code: "IND-702", name: "Synthetic IND Missing Month", default_uom_id: 2 }] : []; const one = () => Promise.resolve(mk(table === "inv_uom" ? { code: "Nos" } : null)); const b = { select: () => b, eq: () => b, limit: () => b, order: () => b, in: () => b, ilike: () => b, or: (f) => { (globalThis.__orFilters ||= []).push(f); return b; }, single: one, maybeSingle: one, then: (r) => r(mk(rows)) }; return b; },
   schema: () => ({ from: () => ({}) }),
 };
 export const labSupabase = supabase; export const hrSupabase = supabase;

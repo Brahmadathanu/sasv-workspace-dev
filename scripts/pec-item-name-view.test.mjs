@@ -38,6 +38,10 @@ function mock({ aliases, failAlias }) {
       if (failAlias) return { data: null, error: { message: "fixture alias failure" } };
       return ok(p.p_item_ids.flatMap((id) => (aliases[id] || []).map((alias_text) => ({ stock_item_id: id, alias_text }))));
     }
+    if (name === "proc_pec_item_ids_by_alias") {
+      (globalThis.__aliasSearches ||= []).push(p);
+      return globalThis.__aliasSearchFails ? { data: null, error: { message: "fixture: not available" } } : ok([701, 702]);
+    }
     if (name === "proc_vendorwise_buylist_operational_paged") return paged(vwl, p);
     if (name === "proc_vendorwise_buylist_operational_options") return ok([]);
     if (name === "proc_procurement_action_queue_paged") return ok([{ total_count: 1, row_data: { indent_line_id: 1, indent_id: 101, indent_number: "IND-26-101", stock_item_id: 11, stock_item_name: "Alpha Root", remaining_qty: 5, priority_band_final: "P1", priority_score_system: 80, material_class_code: "RM", uom_code: "Kg" } }]);
@@ -253,6 +257,14 @@ test("PR dialog: names, alias search; an added line saves the same values", asyn
   await page.fill("#prAddLineItemSearch", "glo");
   await page.waitForSelector("#prAddLineItemResults li");
   assert.match(await page.textContent("#prAddLineItemResults li"), /IND-701 — Synthetic IND Gloves \(GLOVE-701\)/);
+  // the picker also asks for alias matches, and quotes text that would otherwise be filter syntax
+  assert.deepEqual(await page.evaluate(() => window.__orFilters.at(-1)), 'name.ilike."%glo%",code.ilike."%glo%",stock_item_id.in.(701,702)');
+  await page.evaluate(() => { window.__aliasSearchFails = true; });
+  await page.fill("#prAddLineItemSearch", 'a "b" (c), d');
+  await page.waitForFunction(() => window.__aliasSearches.at(-1).p_q === 'a "b" (c), d');
+  await page.waitForTimeout(200);
+  assert.deepEqual(await page.evaluate(() => window.__orFilters.at(-1)), 'name.ilike."%a \\"b\\" (c), d%",code.ilike."%a \\"b\\" (c), d%"', "a failed alias search leaves the name and code search");
+  assert.equal(await page.$$eval("#prAddLineItemResults li", (l) => l.length), 2);
   await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter");
   assert.equal(await page.inputValue("#prAddLineItemSearch"), "IND-701 — Synthetic IND Gloves (GLOVE-701)");
   assert.equal(await page.$eval("#prAddLineModalBackdrop", (b) => b.dataset.stockItemId), "701");
