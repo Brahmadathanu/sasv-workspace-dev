@@ -6437,6 +6437,7 @@ body.sasv-eaushadhi-review:not(#ea-never) .eap-portal-btn[data-portal-action="re
 body.sasv-eaushadhi-review:not(#ea-never) .eap-portal-btn[data-portal-action="submitted"] { background: #e3eefc; border-color: #9dbbe8; color: #1d4a85; }
 body.sasv-eaushadhi-review:not(#ea-never) .eap-portal-btn[data-portal-action="checked"] { background: #e2f3e6; border-color: #93cba2; color: #1c6131; }
 body.sasv-eaushadhi-review:not(#ea-never) .eap-portal-btn[data-portal-action="referback"] { background: #fbe7ea; border-color: #e2a6b0; color: #8a2334; }
+body.sasv-eaushadhi-review:not(#ea-never) .eap-portal-btn[data-portal-action]:disabled { background: #eef0f2; border-color: #cfd4da; color: #7a828c; cursor: not-allowed; }
 @media (max-width: 700px) {
   body.sasv-eaushadhi-review:not(#ea-never) .eap-lock-banner { margin: 6px 12px; }
   body.sasv-eaushadhi-review .eap-portal-text, body.sasv-eaushadhi-review .eap-portal-label { display: none; }

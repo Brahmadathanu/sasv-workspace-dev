@@ -58,3 +58,13 @@ test("a reopened product says Unchanged only where the approval comes back by it
   assert.equal(one("Regulatory purpose", { description: true }), "To approve");
   assert.equal(one("Pharmacological action", { description: true }), "Unchanged");
 });
+
+test("Reopen is greyed out, with the reason, for a person who cannot reopen", () => {
+  const banner = portalBanner("verified", { tab: "overview" });
+  const blocked = portalBannerHtml(banner, { canWrite: true, reopenBlock: "REOPEN_SAME_PERSON" });
+  assert.match(blocked, /data-portal-action="reopen" disabled/);
+  assert.doesNotMatch(blocked, /data-portal-action="submitted" disabled/);
+  assert.match(blocked, /another approver must reopen it/);
+  assert.doesNotMatch(blocked, /press Reopen product/);
+  assert.doesNotMatch(portalBannerHtml(banner, { canWrite: true }), /disabled/);
+});
