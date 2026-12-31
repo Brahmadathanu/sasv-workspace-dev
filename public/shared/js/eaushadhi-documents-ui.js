@@ -20,6 +20,7 @@ function sizeText(n) {
 
 const svg = (body) => `<svg class="ea-doc-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`;
 const DOC_ICONS = {
+  save: svg('<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>'),
   choose: svg('<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>'),
   upload: svg('<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>'),
   replace: svg('<path d="M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5"/>'),

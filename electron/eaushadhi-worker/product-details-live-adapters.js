@@ -456,7 +456,11 @@ function buildProductDetailsLiveAdapters(deps = {}) {
     async fillForm({ fillPlan, classificationSteps, permissionResolution } = {}) {
       // without this line a fill that stops half way leaves no trace of which field stopped it
       const noteFailure = (error) => {
-        log({ phase: "product-details-fill", productId, detail: "fill_failed", error: String(error?.message || error || "").split("\n")[0].slice(0, 300) });
+        // each log record is cut at 500 characters, so a long reason goes in pieces
+        const reason = String(error?.message || error || "").split("\n")[0];
+        for (let at = 0; at < Math.min(reason.length, 2700); at += 450) {
+          log({ phase: "product-details-fill", productId, detail: "fill_failed", error: reason.slice(at, at + 450) });
+        }
         throw error;
       };
       const result = await page.evaluate(

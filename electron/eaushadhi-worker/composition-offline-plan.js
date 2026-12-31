@@ -21,6 +21,8 @@ const PLAN_CODE = Object.freeze({
 const CONTROLLED_REPRESENTATIONS = new Set(["VALUE", "PROVEN_LABEL"]);
 const PORTAL_ROW_ID = /^[A-Za-z0-9_-]{1,96}$/;
 const PLAIN_DECIMAL = /^\+?\d+(?:\.\d+)?$/;
+// what the portal itself puts in Quantity for a classical product
+const AS_PER_TEXT = "AS PER TEXT";
 
 function normalizeText(value) {
   if (typeof value !== "string") return null;
@@ -29,6 +31,7 @@ function normalizeText(value) {
 }
 
 function canonicalizeQuantity(value) {
+  if (value === AS_PER_TEXT) return value;
   if (typeof value !== "string" || !PLAIN_DECIMAL.test(value)) return null;
   const unsigned = value.startsWith("+") ? value.slice(1) : value;
   const [integerPart, fractionalPart = ""] = unsigned.split(".");
@@ -53,12 +56,17 @@ function normalizeAuditId(value) {
   return null;
 }
 
+function normalizeSourceLineId(value) {
+  if (Number.isSafeInteger(value) && value < 0) return { value, key: String(value) };
+  return normalizeAuditId(value);
+}
+
 function normalizeControlledValue(value) {
   return normalizeText(value);
 }
 
 function projectGovernedLine(line) {
-  const sourceId = normalizeAuditId(line?.source_composition_line_id);
+  const sourceId = normalizeSourceLineId(line?.source_composition_line_id);
   const projection = {
     sourceCompositionLineId: sourceId?.value ?? null,
     ingredientName: normalizeText(line?.ingredient_name),

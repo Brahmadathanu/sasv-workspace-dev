@@ -662,7 +662,7 @@ const portalCardsSrc = controlSrc.slice(
   controlSrc.indexOf("function productDetailsPortalCardHtml"),
   controlSrc.indexOf("function paintPortalCards"),
 );
-assert(portalCardsSrc.includes("btnWorkerProductDetailsPreview"), "the Product Details card checks the portal");
+assert(portalCardsSrc.includes("btnWorkerProductDetailsStart"), "the Product Details card offers entry");
 for (const id of ["btnWorkerConnect", "btnWorkerRecheckLogin", "btnWorkerStop", "btnWorkerCapture", "btnWorkerOpenCapture", "workerBrowserStatus", "workerCaptureResult"]) {
   assert(!portalCardsSrc.includes(id), `the portal cards do not render ${id}`);
 }
@@ -714,7 +714,7 @@ assert(!controlSrc.includes("fetchWorkerRunResume"), "controller does not call r
 assert(!controlSrc.includes("fetchWorkerMarkEntered"), "controller does not call mark_entered");
 assert(!controlSrc.includes("fetchWorkerMarkPortalVerified"), "controller does not call mark_portal_verified");
 assert(!/Enter Product/.test(controlSrc), "UI does not expose Enter Product");
-assert(controlSrc.includes('label: "Check portal"'), "UI exposes the Product Details portal check");
+assert(controlSrc.includes("submitWorkerProductDetailsPreview({ quiet: true })"), "every press checks the portal page first");
 assert(controlSrc.includes('label: "Enter on portal"'), "UI exposes Product Details entry");
 assert(controlSrc.includes("btnWorkerProductDetailsPreview"), "Product Details preview action exists");
 assert(controlSrc.includes("btnWorkerProductDetailsStart"), "Product Details start action exists");

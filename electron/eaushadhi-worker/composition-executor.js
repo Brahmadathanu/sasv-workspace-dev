@@ -20,9 +20,10 @@ function upper(value) {
   return String(value ?? "").toUpperCase();
 }
 
+// negative = a classical product's one "AS PER TEXT" row, which is not a recipe line
 function sourceId(value) {
   const id = Number(value);
-  return Number.isSafeInteger(id) && id > 0 ? id : null;
+  return Number.isSafeInteger(id) && id !== 0 ? id : null;
 }
 
 function workflowVersion(value) {
@@ -608,6 +609,20 @@ function createCompositionExecutor() {
         }
         if (disposition !== "PRESENT_EXACT_ONE") {
           return fail("SAVE_AMBIGUOUS", "Interrupted Save remains ambiguous; no Save was retried.", { runStatus: recorded?.run_status || null });
+        }
+      } else if (disposition === "ABSENT_PROVEN") {
+        // the complete portal list shows the line never arrived: close the attempt so it can be entered again
+        try {
+          const recorded = await deps.recordSave({
+            runId: active.runId,
+            expectedStageRowVersion: active.stageRowVersion,
+            expectedContentHash: active.contentHash,
+            outcome: "REJECTED",
+            saveEvidence: { outcome: "REJECTED", reason: "RECOVERY_COMPLETE_LIST_TARGET_ABSENT", invoked: true, invokeCount: 1, settled: true, coverageComplete: true },
+          });
+          return { ok: true, code: "SAVE_REJECTED", message: "The complete portal list shows the line was not saved.", mutated: false, runStatus: recorded?.run_status || null };
+        } catch {
+          return fail("SAVE_AMBIGUOUS", "The line is not on the portal, but the attempt could not be closed yet. Compare again in a few minutes.");
         }
       } else if (disposition !== "PRESENT_EXACT_ONE") {
         return fail("SAVE_AMBIGUOUS", "Ambiguous run is not yet exactly recoverable.");

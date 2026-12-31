@@ -6,8 +6,8 @@ const EXPECTED_ORIGIN = "https://www.e-aushadhi.gov.in";
 const EXPECTED_ROUTE = "/admin/addcomposition";
 const LIST_INITIAL_LENGTH = 10;
 const LIST_MAX_ROWS = 50;
-const REFERENCE_WAIT_MS = 5000;
-const BASE_OPTION_WAIT_MS = 5000;
+const REFERENCE_WAIT_MS = 15000;
+const BASE_OPTION_WAIT_MS = 15000;
 const SAVE_OBSERVE_TIMEOUT_MS = 8000;
 const SAVE_ENDPOINT_PATH = "/admin/SaveCompositionData";
 
@@ -185,7 +185,7 @@ function buildCompositionLiveAdapters({ productId: rawProductId, page, callRpc, 
       p_expected_workflow_row_version: Number(preflight.workflow_row_version),
     });
     const identity = await pageIdentity(preflight, requireSaveCapability === true);
-    if (!identity.ok) return { ok: false, code: identity.code, message: "Composition page identity failed.", pageIdentityDiagnostics: identity.diagnostics || null };
+    if (!identity.ok) return { ok: false, code: identity.code, message: "Could not open this product's Composition page. Open it on the portal, then try again.", pageIdentityDiagnostics: identity.diagnostics || null };
     const portalListEvidence = await captureCompleteList(identity.transportToken);
     if (!portalListEvidence.coverageComplete) {
       return { ok: false, code: portalListEvidence.code || "LIST_COVERAGE_INCOMPLETE", message: "Complete Composition list was not proven." };
@@ -206,15 +206,28 @@ function buildCompositionLiveAdapters({ productId: rawProductId, page, callRpc, 
     };
     if (Object.values(fields).some((value) => value == null || String(value).trim() === "")) throw new Error("TARGET_PROJECTION_INCOMPLETE");
     const result = await page.evaluate(async ({ fields: values, waitMs }) => {
+      // which field stopped the fill, and what its list held, for the worker log
+      let stoppedAt = null;
+      const seen = (selectors, value) => {
+        const el = selectors.map((s) => document.querySelector(s)).find(Boolean);
+        stoppedAt = { field: selectors[0], present: Boolean(el), disabled: Boolean(el?.disabled), options: el?.options ? el.options.length : null, wanted: String(value), has: Boolean(el?.options && [...el.options].some((o) => String(o.value) === String(value))) };
+      };
+      try {
       const one = (selectors) => selectors.map((s) => document.querySelector(s)).find(Boolean) || null;
       const text = (selectors, value) => {
         const el = one(selectors); if (!el) throw new Error("FIELD_MISSING");
+        // the portal fills "AS PER TEXT" itself, and its typing rule on Quantity would delete the letters again
+        if (String(value) === "AS PER TEXT") { el.value = String(value); return; }
         el.value = String(value); el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true }));
       };
+      // the portal locks Form of Ingredients itself; a locked list is fine only when it already holds the approved value
+      const lockedAsWanted = (el, selectors, value) => selectors.includes("#ingredientFormId") && el.disabled && el.value === String(value);
       const select = (selectors, value) => {
         const el = one(selectors); if (!el) throw new Error("SELECT_MISSING");
+        if (lockedAsWanted(el, selectors, value)) return el;
+        if (el.disabled) { seen(selectors, value); throw new Error("SELECT_VALUE_UNPROVEN"); }
         const options = [...el.options].filter((o) => String(o.value) === String(value));
-        if (options.length !== 1 || !String(value) || String(value) === "-1") throw new Error("SELECT_VALUE_UNPROVEN");
+        if (options.length !== 1 || !String(value) || String(value) === "-1") { seen(selectors, value); throw new Error("SELECT_VALUE_UNPROVEN"); }
         el.value = String(value); el.dispatchEvent(new Event("change", { bubbles: true })); return el;
       };
       const waitForSelect = async (selectors, value) => {
@@ -222,9 +235,10 @@ function buildCompositionLiveAdapters({ productId: rawProductId, page, callRpc, 
         while (Date.now() < end) {
           const el = one(selectors);
           const options = el ? [...el.options].filter((o) => String(o.value) === String(value)) : [];
-          if (el && !el.disabled && String(value) && String(value) !== "-1" && options.length === 1) return el;
+          if (el && (!el.disabled || lockedAsWanted(el, selectors, value)) && String(value) && String(value) !== "-1" && options.length === 1) return el;
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
+        seen(selectors, value);
         throw new Error("BASE_OPTION_NOT_READY");
       };
       const typeSelectors = ["#ddlType1", "#ingredientTypeId", "select[name='ingredientTypeId']"];
@@ -248,7 +262,7 @@ function buildCompositionLiveAdapters({ productId: rawProductId, page, callRpc, 
         }
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
-      if (!referenceReady) throw new Error("REFERENCE_OPTION_NOT_READY");
+      if (!referenceReady) { seen(["#referenceId", "#ddlRef1"], values.reference); throw new Error("REFERENCE_OPTION_NOT_READY"); }
       select(["#ddlRef1", "#referenceId", "select[name='referenceId']"], values.reference);
       text(["#txtIng1", "#ingredientName", "input[name='ingredientName']"], values.ingredientName);
       text(["#txtBotanical1", "#botanicalName", "input[name='botanicalName']"], values.scientificName);
@@ -257,8 +271,14 @@ function buildCompositionLiveAdapters({ productId: rawProductId, page, callRpc, 
       text(["#txtQty1", "#quantity", "input[name='quantity']"], values.quantity);
       select(unitSelectors, values.measurement);
       return { ok: true };
+      } catch (error) {
+        return { ok: false, code: String(error?.message || "COMPOSITION_FILL_FAILED"), stoppedAt };
+      }
     }, { fields, waitMs: Math.max(REFERENCE_WAIT_MS, BASE_OPTION_WAIT_MS) });
-    if (!result?.ok) throw new Error("COMPOSITION_FILL_FAILED");
+    if (!result?.ok) {
+      writeLog({ phase: "composition-fill", productId: localProductId, error: `${result?.code} ${JSON.stringify(result?.stoppedAt || null)}` });
+      throw new Error(result?.code || "COMPOSITION_FILL_FAILED");
+    }
     return result;
   }
 
@@ -277,10 +297,11 @@ function buildCompositionLiveAdapters({ productId: rawProductId, page, callRpc, 
     const preflight = { portal_product_ref: expectedPortalProductRef };
     const identity = await pageIdentity(preflight, true);
     if (!identity.ok) return identity;
-    return page.evaluate(({ expected: values }) => {
+    const checked = await page.evaluate(({ expected: values }) => {
       const one = (selectors) => selectors.map((s) => document.querySelector(s)).find(Boolean) || null;
       const read = (selectors) => String(one(selectors)?.value ?? "").normalize("NFC").trim();
       const canonicalQuantity = (value) => {
+        if (value === "AS PER TEXT") return value;
         if (!/^\+?\d+(?:\.\d+)?$/.test(value)) return null;
         const [whole, fraction = ""] = value.replace(/^\+/, "").split(".");
         const integer = whole.replace(/^0+(?=\d)/, "") || "0";
@@ -306,7 +327,9 @@ function buildCompositionLiveAdapters({ productId: rawProductId, page, callRpc, 
       };
       const unprovenSelects = Object.entries(selectProofs).filter(([key, selectors]) => {
         const el = one(selectors);
-        return !el || el.disabled || !values[key] || values[key] === "-1" || [...el.options].filter((option) => String(option.value) === values[key]).length !== 1;
+        // Form of Ingredients is locked by the portal after filling: accept it only holding the approved value
+        const locked = el?.disabled && !(key === "ingredientForm" && el.value === values[key]);
+        return !el || locked || !values[key] || values[key] === "-1" || [...el.options].filter((option) => String(option.value) === values[key]).length !== 1;
       }).map(([key]) => key);
       if (unprovenSelects.length) {
         return { ok: false, code: "POST_FILL_SELECT_MISMATCH", diagnostics: { mismatchFields: unprovenSelects.slice(0, 5) } };
@@ -320,11 +343,18 @@ function buildCompositionLiveAdapters({ productId: rawProductId, page, callRpc, 
         ? { ok: false, code: "POST_FILL_FIELD_MISMATCH", diagnostics: { mismatchFields: mismatches.slice(0, 8) } }
         : { ok: true, code: "POST_FILL_VERIFIED" };
     }, { expected });
+    if (!checked?.ok) {
+      // which fields the last check before Save refused, for the worker log (names only)
+      writeLog({ phase: "composition-check", productId: localProductId, error: `${checked?.code} ${JSON.stringify(checked?.diagnostics || null)}` });
+    }
+    return checked;
   }
 
   async function invokeSaveOnce(runId) {
     if (liveArmed !== true) return { invoked: false, invokeCount: 0, settled: true, noMutationProven: true };
     writeLog({ phase: "composition-save", runId, productId: localProductId });
+    // the portal refuses a second save from the same page load, so the next line starts on a reloaded page
+    await page.evaluate(() => { window.__sasvSaved = true; });
     const capability = await page.evaluate(() => ({
       actionMode: String(document.querySelector("#actiontype")?.value ?? document.querySelector("input[name='actiontype']")?.value ?? ""),
       saveAvailable: typeof window.SaveData === "function",

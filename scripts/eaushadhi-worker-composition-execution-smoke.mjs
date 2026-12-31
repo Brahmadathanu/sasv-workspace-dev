@@ -1096,6 +1096,18 @@ const activeRun = (status) => ({
   assert.equal(deps.calls.some(([name]) => ["fillTarget", "invokeSaveOnce", "armRun", "recordSave"].includes(name)), false);
 }
 
+// Existing SAVE_AMBIGUOUS with the line proven absent -> REJECTED, so it can be entered again.
+{
+  const executor = createCompositionExecutor();
+  const deps = fakeDeps([authority(beforeRows, activeRun("SAVE_AMBIGUOUS"))]);
+  const result = await executor.recoverRun(deps, { runId, userConfirmed: true });
+  assert.equal(result.code, "SAVE_REJECTED");
+  const record = deps.calls.find(([name]) => name === "recordSave")[1];
+  assert.equal(record.outcome, "REJECTED");
+  assert.equal(record.saveEvidence.reason, "RECOVERY_COMPLETE_LIST_TARGET_ABSENT");
+  assert.equal(deps.calls.some(([name]) => ["fillTarget", "invokeSaveOnce", "armRun"].includes(name)), false);
+}
+
 // Final-stage eligibility is distinct from Phase-2 row-entry eligibility.
 {
   const offlinePlanner = {
@@ -1356,14 +1368,14 @@ assert.match(
   /recheckMutationIdentity: \(portalProductRef\) =>\s*getAdapters\(\)\.recheckMutationIdentity\(portalProductRef\)/,
 );
 assert.doesNotMatch(trustedDepsBuilder, /page\.evaluate|rawOptions|renderer|rpcName/);
-assert.match(files.adapter, /BASE_OPTION_WAIT_MS = 5000/);
+assert.match(files.adapter, /BASE_OPTION_WAIT_MS = 15000/);
 assert.match(files.adapter, /Promise\.all\(\[/);
 assert.ok(files.adapter.indexOf("await Promise.all") < files.adapter.indexOf("text([\"#txtIng1\""));
 assert.ok(files.adapter.indexOf("select(typeSelectors") < files.adapter.indexOf("REFERENCE_OPTION_NOT_READY"));
 assert.match(files.adapter, /async function verifyFilledTarget/);
 assert.match(files.adapter, /POST_FILL_SELECT_MISMATCH/);
 assert.match(files.control, /executionEligibleSourceLineIds/);
-assert.match(files.control, /`Enter \$\{lineNames\.get\(Number\(id\)\)\}`/);
+assert.match(files.control, /`Enter \$\{lineNames\.get\(Number\(missing\[0\]\)\)/);
 assert.match(files.control, /entryEligible/);
 assert.match(files.control, /finalStageVerifyEligible/);
 assert.match(files.control, /btnWorkerCompositionVerifyStage/);

@@ -57,6 +57,7 @@ const { captureOpenPages } = require("./capture");
 const { capturesRoot, isPathInsideRoot } = require("./capture/persist");
 const { probeAuthenticatedSession } = require("./auth-probe");
 const { openAddProductPage } = require("./open-add-product");
+const { openCompositionPage } = require("./open-composition");
 
 const CONNECT_PHASES = Object.freeze({
   CONTRACT: "connect:contract",
@@ -975,15 +976,38 @@ function createEaushadhiWorker({
     };
   }
 
+  // The Composition actions open this product's Composition page themselves (page moves only; nothing is filled or saved).
+  async function ensureCompositionPage(accessToken, id) {
+    if (machine.get() !== STATES.READY || !controlledPage) return;
+    try {
+      const preflight = await rpcCall(accessToken, "rpc_eaushadhi_composition_execution_preflight", { p_product_id: id });
+      const readiness = await rpcCall(accessToken, "rpc_eaushadhi_product_readiness_v1", { p_product_id: id });
+      const identity = readiness?.licence_identity || {};
+      const opened = await openCompositionPage(controlledPage, {
+        portalProductRef: preflight?.portal_product_ref,
+        productName: identity.portal_product_name || readiness?.canonical_product_name,
+      });
+      if (!opened.ok) log({ phase: "open-composition", productId: id, error: sanitizeText(opened.reason) });
+    } catch (error) {
+      log({ phase: "open-composition", productId: id, error: sanitizeText(error?.message || "open_failed") });
+    }
+  }
+
   async function previewCompositionExecution(rawProductId, rawAccessToken) {
     const id = validateProductId(rawProductId);
     const accessToken = validateAccessToken(rawAccessToken);
+    await ensureCompositionPage(accessToken, id);
     return compositionExecutor.preview(buildCompositionTrustedDeps(accessToken, id));
   }
 
   async function startCompositionLineExecution(rawProductId, rawAccessToken, rawOptions = {}) {
     const id = validateProductId(rawProductId);
     const accessToken = validateAccessToken(rawAccessToken);
+    if (machine.get() === STATES.READY && controlledPage) {
+      const used = await controlledPage.evaluate(() => window.__sasvSaved === true).catch(() => false);
+      if (used) await controlledPage.reload({ waitUntil: "networkidle", timeout: 30000 }).catch((error) => log({ phase: "open-composition", productId: id, error: sanitizeText(error?.message || "reload_failed") }));
+    }
+    await ensureCompositionPage(accessToken, id);
     const command = sanitizeRendererCommand(rawOptions);
     const sourceCompositionLineId = sourceIdFromRenderer(rawOptions?.sourceCompositionLineId);
     if (sourceCompositionLineId === null) {
@@ -997,7 +1021,7 @@ function createEaushadhiWorker({
 
   function sourceIdFromRenderer(value) {
     const id = Number(value);
-    return Number.isSafeInteger(id) && id > 0 ? id : null;
+    return Number.isSafeInteger(id) && id !== 0 ? id : null;
   }
 
   function runIdFromRenderer(value) {
@@ -1008,6 +1032,7 @@ function createEaushadhiWorker({
   async function recoverCompositionRunExecution(rawProductId, rawAccessToken, rawOptions = {}) {
     const id = validateProductId(rawProductId);
     const accessToken = validateAccessToken(rawAccessToken);
+    await ensureCompositionPage(accessToken, id);
     const command = sanitizeRendererCommand(rawOptions);
     return compositionExecutor.recoverRun(buildCompositionTrustedDeps(accessToken, id), {
       runId: runIdFromRenderer(rawOptions?.runId),
@@ -1018,6 +1043,7 @@ function createEaushadhiWorker({
   async function verifyCompositionStageExecution(rawProductId, rawAccessToken, rawOptions = {}) {
     const id = validateProductId(rawProductId);
     const accessToken = validateAccessToken(rawAccessToken);
+    await ensureCompositionPage(accessToken, id);
     const command = sanitizeRendererCommand(rawOptions);
     return compositionExecutor.verifyStage(buildCompositionTrustedDeps(accessToken, id), {
       userConfirmed: command.userConfirmed === true,

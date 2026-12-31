@@ -466,12 +466,20 @@ function compareProductDetailsReread(expected, retained, options = {}) {
   const actInd = Array.isArray(retained?.indications)
     ? retained.indications.map((v) => normalizeText(v)).filter(Boolean).sort()
     : [];
+  // the portal may spell a value with "&" or brackets where ours does not
+  const actionSet = (list) =>
+    JSON.stringify(
+      (Array.isArray(list) ? list : [])
+        .map((v) => String(v || "").toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]/g, ""))
+        .filter(Boolean)
+        .sort(),
+    );
   push(
     "indications",
     expInd,
     actInd,
-    JSON.stringify(expInd) === JSON.stringify(actInd) ? COMPARE_RESULT.MATCH : COMPARE_RESULT.MISMATCH,
-    "exact_portal_value_set_sorted",
+    actionSet(expInd) === actionSet(actInd) ? COMPARE_RESULT.MATCH : COMPARE_RESULT.MISMATCH,
+    "portal_value_set_spelling_tolerant",
   );
 
   push(

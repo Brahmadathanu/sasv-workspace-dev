@@ -3,6 +3,7 @@
  * No rendering. No direct regulatory table access.
  */
 import { supabase } from "./supabaseClient.js";
+import { loadClassicalReference } from "./eaushadhi-classical.js";
 import {
   classifyRpcError,
   DOCUMENT_PURPOSE,
@@ -1020,6 +1021,7 @@ export async function loadProductWorkspace(productId) {
     portalText,
     referenceMappings,
     unlinkedLines,
+    classicalReference,
   ] = await Promise.all([
     fetchProductReview(id),
     fetchReviewQueue(id),
@@ -1033,6 +1035,7 @@ export async function loadProductWorkspace(productId) {
     fetchProductPortalText(id).catch(() => null),
     fetchReferenceMappings(id),
     fetchUnlinkedLines(id).catch(() => null),
+    loadClassicalReference(id),
   ]);
   const typeId =
     optionId(classification?.selected_product_type_option_id) ??
@@ -1043,7 +1046,7 @@ export async function loadProductWorkspace(productId) {
     [classificationCategoryOptions, classificationSubtypeOptions] = await Promise.all([
       fetchProductClassificationOptions("PRODUCT_CATEGORY", typeId),
       fetchProductClassificationOptions("PRODUCT_SUBTYPE", typeId),
-    ]);
+  ]);
   }
   return {
     review,
@@ -1057,6 +1060,7 @@ export async function loadProductWorkspace(productId) {
     portalText,
     referenceMappings,
     unlinkedLines,
+    classicalReference,
     classificationOptions: {
       PRODUCT_TYPE: classificationTypeOptions,
       PRODUCT_CATEGORY: classificationCategoryOptions,

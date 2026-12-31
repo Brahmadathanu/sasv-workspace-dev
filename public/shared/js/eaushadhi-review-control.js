@@ -24,6 +24,7 @@ import { createQcRegisterUi } from "./eaushadhi-qc-register-ui.js";
 import { createQcPortalPanel } from "./eaushadhi-qc-portal-panel.js";
 import { enterCompositionLines, explainBlockers, lockedCard, note, noteList, plainCode, portalButton, portalCard, portalRow } from "./eaushadhi-portal-cards.js";
 import { stageList } from "./eaushadhi-programme-model.js";
+import { approveClassicalReference, classicalCardStates, classicalEntryHtml, classicalErrorText, classicalPortalRows, classicalSelectedId, loadClassicalReference, reopenClassicalReference, saveClassicalReference } from "./eaushadhi-classical.js";
 import {
   AUTOSAVE_DEBOUNCE_MS,
   CLASS_LENSES,
@@ -259,6 +260,7 @@ import {
   executeQcPrepRun,
   previewWorkerProductDetails,
   previewWorkerComposition,
+  recoverWorkerCompositionRun,
   rebasePortalProjectionProductDetails,
   reconcileAmbiguousSaveProductDetails,
   recoverAmbiguousSaveExactOneProductDetails,
@@ -1112,7 +1114,7 @@ function syncProductLock() {
   let model = state.selectedProductId
     ? portalBanner(stage, { status: state.portalStatus, approved: whole, reopened, tab: state.tab })
     : null;
-  if (!model && approved && state.tab === "composition") model = { chip: "Approved", tone: "neutral", actions: [], text: "Composition approved. To change it, open a line and reopen it." };
+  if (!model && approved && state.tab === "composition" && !classicalEntry()) model = { chip: "Approved", tone: "neutral", actions: [], text: "Composition approved. To change it, open a line and reopen it." };
   banner.innerHTML = portalBannerHtml(model, { canWrite: canWrite() });
   banner.hidden = !model;
 }
@@ -1776,7 +1778,11 @@ function linkCardHtml(row) {
   const id = escapeHtml(String(row.source_composition_line_id));
   const unlinked = isUnlinkedLine(row);
   const head = `<div class="ea-link-head"><span class="ea-link-title">${lineIcon("M6.8 9.2l2.4-2.4M7.2 4.8l.9-.9a2.8 2.8 0 0 1 4 4l-.9.9M8.8 11.2l-.9.9a2.8 2.8 0 0 1-4-4l.9-.9")}Ingredient link</span>${chip(unlinked ? "warning" : "success", unlinked ? "Required" : "Linked")}</div>`;
-  if (!unlinked) return `<section class="ea-link-card is-linked">${head}</section>`;
+  if (!unlinked) {
+    // a saved link stays changeable until the line is approved
+    if (!canWrite() || isVerifiedStatus(row.review_status)) return `<section class="ea-link-card is-linked">${head}</section>`;
+    return `<section class="ea-link-card is-linked" data-link-card="${id}">${head}<div class="ea-link-buttons">${linkButton('data-link-other aria-expanded="false"', "search", "Change link")}</div></section>`;
+  }
   const note = !canWrite() ? "No entry linked yet." : isVerifiedStatus(row.review_status) ? "Reopen the line to link it." : "";
   if (note) return `<section class="ea-link-card">${head}<p class="ea-link-note">${note}</p></section>`;
   return `<section class="ea-link-card" data-link-card="${id}">${head}<p class="ea-link-note" data-link-loading>Loading...</p></section>`;
@@ -1791,7 +1797,8 @@ async function fillLinkCard(lineId) {
   const written = safeText(line.raw_ingredient_name);
   const scientific = safeText(line.raw_scientific_name);
   const productId = state.selectedProductId;
-  let found = state.linkCache.get(String(lineId));
+  const linked = card.classList.contains("is-linked");
+  let found = linked ? { suggested: [], others: 0 } : state.linkCache.get(String(lineId));
   if (!found) {
     found = { suggested: [], others: 0 };
     try {
@@ -1813,7 +1820,9 @@ async function fillLinkCard(lineId) {
   // One question, chosen by what the list already holds. Adding is offered only when the list has nothing
   // under this scientific name, so the same plant is not entered twice.
   let body;
-  if (suggested.length === 1) {
+  if (linked) {
+    body = ""; // the "Change link" button is already on the card
+  } else if (suggested.length === 1) {
     const match = safeText(suggested[0].canonical_name);
     const named = sameText(match, scientific) ? `<i>${escapeHtml(match)}</i>` : `<strong>${escapeHtml(match)}</strong> (<i>${escapeHtml(scientific)}</i>)`;
     body = `<p class="ea-link-ask">Is ${who} the same as ${named} in the ingredient list?</p>
@@ -1885,7 +1894,7 @@ async function submitIngredientLink(card, lineId, pick, others, entry) {
   const all = others > 0;
   const confirmed = await openQcConfirm({
     title: pick === "new" ? "Add to the list and link?" : "Link this ingredient?",
-    message: `${written} will be linked to \u201c${entry}\u201d${pick === "new" ? ", a new entry in the ingredient list" : ""}.${all ? ` ${others} other line${others === 1 ? "" : "s"} written the same way will be linked too.` : ""} The link cannot be changed from this screen afterwards.`,
+    message: `${written} will be linked to \u201c${entry}\u201d${pick === "new" ? ", a new entry in the ingredient list" : ""}.${all ? ` ${others} other line${others === 1 ? "" : "s"} written the same way will be linked too.` : ""} You can change the link until the line is approved.`,
     okLabel: pick === "new" ? "Add and link" : "Link",
     cancelLabel: "Cancel",
     idPrefix: "linkIngredientConfirm",
@@ -1936,7 +1945,11 @@ async function submitIngredientLink(card, lineId, pick, others, entry) {
   await reloadSelected({ preserveDrafts: true, restoreComposition: true, focusLineId: String(lineId) });
 }
 
+/** Set only for a classical product, once the database offers its book reference. */
+const classicalEntry = () => (state.classicalReference?.product_id === Number(state.selectedProductId) ? state.classicalReference : null);
+
 function compositionCardStates() {
+  if (classicalEntry()) return classicalCardStates(classicalEntry());
   const lines = Array.isArray(state.lines) ? state.lines : [];
   // the same four rows for every product, with or without lines, so the Overview card never changes shape
   const count = (title, done, word) => ({ title, state: lines.length && done === lines.length ? "done" : "todo", label: lines.length ? `${done} of ${lines.length} ${word}` : "No lines yet" });
@@ -2675,6 +2688,14 @@ function renderComposition({ resetChunk = false, preserveModal = true } = {}) {
   const priorTableScroll = $("compositionTableScroll")?.scrollTop ?? state.compositionView.scrollTop ?? 0;
   renderCompositionToolbarActions();
   syncProductLock();
+  // a classical product has no lines here: no search, filters or line buttons, just the one portal row
+  const classical = classicalEntry();
+  if (state.tab === "composition" && $("compositionFilters")) $("compositionFilters").hidden = Boolean(classical);
+  if (classical) {
+    if (state.compositionModalLineId) closeCompositionLineModalNow();
+    host.innerHTML = compositionPortalExecutionHtml();
+    return;
+  }
   const modalLineId = preserveModal ? state.compositionModalLineId : null;
   const activeView = state.compositionView;
   state.compositionView = { ...activeView, search: "", reviewLens: "all", attention: "all" };
@@ -4547,7 +4568,7 @@ async function submitWorkerStop() {
   }
 }
 
-async function submitWorkerProductDetailsPreview() {
+async function submitWorkerProductDetailsPreview({ quiet = false } = {}) {
   if (!canWrite() || state.busy || !isProductDetailsEntryProduct(state.selectedProductId)) return;
   state.busy = true;
   syncWorkerToolbarUi();
@@ -4559,6 +4580,7 @@ async function submitWorkerProductDetailsPreview() {
       result?.ok === true &&
       (result?.code === "RECOVERY_PREFLIGHT_PASS" ||
         result?.preview?.ambiguousSaveExactOneRecoverable === true);
+    if (quiet) return;
     if (recoveryReady) {
       showToast("Recovery preview ready.", "success");
     } else if (result?.ok === false || result?.preview?.startEnabled !== true) {
@@ -4757,6 +4779,40 @@ async function submitWorkerRecoverExactOneIdentity() {
   }
 }
 
+async function submitPortalDetails() {
+  if (!canWrite() || state.busy || !isProductDetailsEntryProduct(state.selectedProductId)) return;
+  const productId = state.selectedProductId;
+  const sent = portalDetailsUnconfirmed();
+  state.workerProductDetailsResult = null;
+  state.workerReconcileResult = null;
+  state.workerRebaseResult = null;
+  state.workerExactOneRecoveryResult = null;
+  await submitWorkerProductDetailsPreview({ quiet: true });
+  if (state.selectedProductId !== productId) return;
+  const check = state.workerProductDetailsPreview;
+  const flag = (name) => check?.preview?.[name] === true || check?.[name] === true;
+  if (flag("ambiguousSaveExactOneRecoverable")) return submitWorkerRecoverExactOneIdentity();
+  if (sent && flag("ambiguousSaveRecoverable")) {
+    await submitWorkerReconcileAmbiguousSave();
+    // nothing on the portal: get the earlier entry ready again; entering it stays a separate press
+    if (reconcileIsNoneReady(state.workerReconcileResult)) return submitWorkerRebasePortalProjection();
+    return;
+  }
+  if (check?.preview?.resumeEnabled === true) return submitWorkerProductDetailsResume();
+  if (check?.preview?.startEnabled === true) return submitWorkerProductDetailsStart();
+  showToast("Not ready to enter yet. See the Product Details entry card.", "info");
+}
+
+/** Something was sent to the portal and nothing has confirmed it yet. */
+function portalDetailsUnconfirmed() {
+  const stage = stageList(programme?.workspaceItem?.() || null).find((s) => s.tab === "details");
+  const check = state.workerProductDetailsPreview;
+  return lastWorkerResultIsSaveAmbiguous()
+    || (stage?.portalVerified !== true && String(stage?.lastOutcome || "").toUpperCase() === "AMBIGUOUS")
+    || check?.preview?.ambiguousSaveRecoverable === true || check?.ambiguousSaveRecoverable === true
+    || check?.preview?.ambiguousSaveExactOneRecoverable === true || check?.ambiguousSaveExactOneRecoverable === true;
+}
+
 function refreshOverviewCards() {
   if (state.tab === "overview") paintPortalCards();
 }
@@ -4773,19 +4829,40 @@ async function submitWorkerCompositionPreview() {
   state.busy = true;
   renderComposition();
   refreshOverviewCards();
+  let changed = false;
   try {
     const token = await sessionAccessToken();
-    const result = await previewWorkerComposition(state.selectedProductId, token);
+    const productId = state.selectedProductId;
+    let result = await previewWorkerComposition(productId, token);
+    // a save left unclear is settled from the portal's own list; nothing is saved or retried
+    let settled = null;
+    const run = result?.activeRun;
+    if (result?.ok === true && ["SAVE_ARMED", "SAVE_AMBIGUOUS"].includes(run?.runStatus)) {
+      settled = await recoverWorkerCompositionRun(productId, run.runId, token, { userConfirmed: true });
+      result = await previewWorkerComposition(productId, token);
+      changed = true;
+    }
     state.workerCompositionPreview = result;
-    showToast(
-      result?.ok === true ? "Compared with the portal." : result?.message || "The portal could not be compared.",
-      result?.ok === true ? "info" : "error",
+    const unclear = settled && settled.ok !== true;
+    if (classicalEntry() && !unclear && result?.ok === true) {
+      const blockers = explainBlockers(result.blockers);
+      const found = (result.matchedSourceLineIds || []).length > 0;
+      showToast(blockers.length ? blockers.join(" ")
+        : found ? "The row is on the portal."
+        : result.liveArmed === false ? "Composition entry is switched off in this app."
+        : "The row is not on the portal yet.", blockers.length ? "error" : "info");
+    } else showToast(
+      unclear ? "The last line could not be found on the portal. Check it there before anything else."
+        : settled?.code === "SAVE_REJECTED" ? "The last line was not saved on the portal. It can be entered again."
+        : result?.ok === true ? "Compared with the portal." : result?.message || "The portal could not be compared.",
+      unclear || result?.ok !== true ? "error" : "info",
     );
   } finally {
     state.busy = false;
     renderComposition();
     refreshOverviewCards();
   }
+  if (changed) await reloadSelected({ preserveDrafts: true, restoreComposition: true });
 }
 
 async function submitWorkerCompositionStart(trigger) {
@@ -4820,10 +4897,17 @@ async function submitWorkerCompositionEnterAll() {
   if (!canWrite() || state.busy || !productId || first?.entryEligible !== true) return;
   const names = (first.missingSourceLineIds || []).map((id) => compositionLineName(first, id));
   const product = $("workspaceTitle")?.textContent || "Product";
-  const accepted = await confirmDialog({
-    title: `Enter ${names.length} lines on the government portal?`,
+  const classical = classicalEntry();
+  const book = classical?.options?.find((o) => o.id === classical.record?.reference_option_id)?.label || "";
+  const accepted = await confirmDialog(classical ? {
+    title: "Enter the row on the government portal?",
+    bodyHtml: `<p>${escapeHtml(product)}</p><p>AS PER TEXT \u00b7 ${escapeHtml(book)}</p><p>It is saved on the portal and read back to check it.</p>`,
+    confirmLabel: "Enter on portal",
+    returnFocus: $("btnWorkerCompositionEnterAll"),
+  } : {
+    title: `Enter ${names.length === 1 ? "1 line" : `${names.length} lines`} on the government portal?`,
     bodyHtml: `<p>${escapeHtml(product)}</p><ol>${names.map((name) => `<li>${escapeHtml(name)}</li>`).join("")}</ol><p>Each line is saved on the portal and read back before the next one. Entry stops at the first line that does not check out. You can stop it after any line.</p>`,
-    confirmLabel: `Enter ${names.length} lines`,
+    confirmLabel: names.length === 1 ? "Enter the line" : `Enter ${names.length} lines`,
     returnFocus: $("btnWorkerCompositionEnterAll"),
   });
   if (!accepted || state.busy || state.selectedProductId !== productId || state.workerCompositionPreview !== first) return;
@@ -4831,6 +4915,7 @@ async function submitWorkerCompositionEnterAll() {
   state.compositionBulk = bulk;
   state.busy = true;
   renderComposition();
+  refreshOverviewCards();
   try {
     const outcome = await enterCompositionLines({
       first,
@@ -4843,6 +4928,7 @@ async function submitWorkerCompositionEnterAll() {
         if (state.selectedProductId !== productId) return;
         state.workerCompositionPreview = progress.preview;
         renderComposition();
+        refreshOverviewCards();
       },
     });
     const done = `${outcome.entered.length} of ${outcome.total} lines entered and checked.`;
@@ -4857,6 +4943,7 @@ async function submitWorkerCompositionEnterAll() {
       error: `Stopped at ${at}: the result is unclear. Check this line on the portal before trying again.`,
     }[outcome.reason];
     bulk.text = why ? `${done} ${why}` : done;
+    if (classical) bulk.text = why ? `${outcome.message || "The row was not verified."} Check it on the portal.` : "Entered on the portal and checked.";
     if (state.selectedProductId === productId) {
       state.workerCompositionPreview = outcome.preview;
       state.workerCompositionResult = outcome.result || null;
@@ -4868,6 +4955,7 @@ async function submitWorkerCompositionEnterAll() {
     renderComposition();
     refreshOverviewCards();
   }
+  await reloadSelected({ preserveDrafts: true, restoreComposition: true });
 }
 
 async function submitWorkerCompositionVerifyStage() {
@@ -4882,6 +4970,7 @@ async function submitWorkerCompositionVerifyStage() {
   if (!(await openCompositionStageVerifyConfirmModal($("btnWorkerCompositionVerifyStage")))) return;
   state.busy = true;
   renderComposition();
+  refreshOverviewCards();
   try {
     const token = await sessionAccessToken();
     const result = await verifyWorkerCompositionStage(state.selectedProductId, token, {
@@ -4901,6 +4990,7 @@ async function submitWorkerCompositionVerifyStage() {
   } finally {
     state.busy = false;
     renderComposition();
+    refreshOverviewCards();
   }
 }
 
@@ -5012,44 +5102,32 @@ function productDetailsPortalCardHtml() {
   const id = "portalCardDetails";
   if (!workerApiAvailable()) return lockedCard({ id, title, text: LOCKED_TEXT.details, cls: "worker-product-details-card" });
   const facts = portalFacts();
-  const busy = state.busy;
   const connected = portalConnected();
   const preview = state.workerProductDetailsPreview;
-  const startEnabled = preview?.preview?.startEnabled === true;
-  const resume = preview?.preview?.resumeEnabled === true;
-  const ready = !facts.detailsDone && facts.productApproved && connected && !busy;
-  const textVerified = isPortalDiseasesVerified(state.portalTextRow);
-  const ambiguous = preview?.preview?.ambiguousSaveRecoverable === true || preview?.ambiguousSaveRecoverable === true;
-  const exactOne = preview?.preview?.ambiguousSaveExactOneRecoverable === true || preview?.ambiguousSaveExactOneRecoverable === true;
-  const showReconcile = textVerified && (ambiguous || lastWorkerResultIsSaveAmbiguous());
-  const showExactOne = textVerified && exactOne;
-  const showRebase = showReconcile && reconcileIsNoneReady(state.workerReconcileResult);
-  const recovery = !busy && connected;
-
-  const rows = facts.detailsDone
-    ? portalRow(true, "Product Details are on the portal")
-    : portalRow(facts.productApproved, "Product approved") + portalRow(connected, "Portal browser connected") + portalRow(startEnabled || resume, "Portal page checked");
-  const actions = [
-    portalButton({ id: "btnWorkerProductDetailsPreview", icon: "search", label: "Check portal", enabled: ready }),
-    resume
-      ? portalButton({ id: "btnWorkerProductDetailsResume", icon: "resume", label: "Resume entry", enabled: ready, primary: true })
-      : portalButton({ id: "btnWorkerProductDetailsStart", icon: "upload", label: "Enter on portal", enabled: ready && startEnabled, primary: true }),
-    showExactOne ? portalButton({ id: "btnWorkerRecoverExactOneIdentity", icon: "search", label: "Recover Saved Portal Identity", enabled: recovery }) : "",
-    showReconcile ? portalButton({ id: "btnWorkerReconcileAmbiguous", icon: "search", label: "Check what was saved", enabled: recovery }) : "",
-    showRebase ? portalButton({ id: "btnWorkerRebasePortalProjection", icon: "resume", label: "Continue the earlier entry", enabled: recovery }) : "",
-  ].join("");
   const result = state.workerProductDetailsResult;
+  const usable = facts.productApproved && connected;
+  const unconfirmed = portalDetailsUnconfirmed();
+  const stage = stageList(programme?.workspaceItem?.() || null).find((s) => s.tab === "details");
+  const interrupted = preview?.preview?.resumeEnabled === true || Boolean(stage?.activeRunId)
+    || String(state.queueRow?.entry_status || "").toUpperCase() === "IN_PROGRESS";
+  const blockers = preview && preview.preview?.startEnabled !== true && preview.preview?.resumeEnabled !== true && !unconfirmed;
+  // one line saying where the entry stands, and at most one button
+  const [status, button] = facts.detailsDone ? ["Saved on the portal and confirmed.", null]
+    : !facts.productApproved ? ["Approve the product first.", null]
+    : !connected ? ["Connect the portal browser and sign in.", null]
+    : unconfirmed ? ["Sent to the portal, not yet confirmed.", { id: "btnWorkerReconcileAmbiguous", icon: "search", label: "Confirm on portal" }]
+    : interrupted ? [result?.ok === false ? "Stopped before saving. Nothing was saved." : "An earlier attempt did not finish.", { id: "btnWorkerProductDetailsResume", icon: "resume", label: "Try again" }]
+    : ["Ready to enter.", { id: "btnWorkerProductDetailsStart", icon: "upload", label: "Enter on portal" }];
+  const failed = !facts.detailsDone && result?.ok === false ? result.message || plainCode(result.code) : "";
+  const recoverFailed = !facts.detailsDone && state.workerExactOneRecoveryResult?.ok === false ? state.workerExactOneRecoveryResult : null;
   const body = [
-    facts.detailsDone ? "" : note("This saves Product Details only. Composition is entered separately, and nothing is submitted."),
-    preview ? workerProductDetailsPreviewHtml(preview) : "",
-    resume ? note(preview?.preview?.resumeMessage || "An earlier entry was interrupted. Resume it to finish.", 'id="workerProductDetailsResumeNotice"') : "",
-    result ? note(result.message || plainCode(result.code), 'id="workerProductDetailsStartResult" role="status"') : "",
-    showExactOne ? note("Nothing is saved: the product already on the portal is read again and taken over only if every field matches.") : "",
-    showExactOne && state.workerExactOneRecoveryResult ? note(workerExactOneRecoverySummary(state.workerExactOneRecoveryResult), 'id="workerExactOneRecoveryResult" role="status"') + workerExactOneRecoveryMismatchHtml(state.workerExactOneRecoveryResult) : "",
-    showReconcile && state.workerReconcileResult ? note(workerReconcileSummary(state.workerReconcileResult), 'id="workerReconcileResult" role="status"') : "",
-    showReconcile && state.workerRebaseResult?.ok === true ? note(`${state.workerRebaseResult.message || "The earlier entry is ready to continue."} Press Resume entry when you are ready.`, 'id="workerRebaseResult"') : "",
+    note(status, 'role="status"'),
+    usable && blockers ? workerProductDetailsPreviewHtml(preview) : "",
+    failed && failed !== status ? note(failed, 'id="workerProductDetailsStartResult"') : "",
+    recoverFailed ? note(recoverFailed.message || plainCode(recoverFailed.code), 'id="workerExactOneRecoveryResult"') + workerExactOneRecoveryMismatchHtml(recoverFailed) : "",
   ].join("");
-  return portalCard({ id, title, cls: "worker-product-details-card", state: facts.detailsDone ? "done" : facts.productApproved ? "next" : "waiting", rows, body, actions, openTab: "details" });
+  const actions = button ? portalButton({ ...button, enabled: usable && !state.busy, primary: true }) : "";
+  return portalCard({ id, title, cls: "worker-product-details-card", state: facts.detailsDone ? "done" : facts.productApproved ? "next" : "waiting", body, actions, openTab: "details" });
 }
 
 /** The Composition card. On its own tab it carries the line buttons; on the Overview it sends you there for them. */
@@ -5058,43 +5136,124 @@ function compositionPortalExecutionHtml({ overview = false } = {}) {
   const title = "Composition entry";
   const id = overview ? "portalCardComposition" : "";
   const cls = overview ? "" : "composition-portal-execution";
+  const classical = classicalEntry();
+  if (classical && !workerApiAvailable()) return classicalCompositionHtml(classical, { overview, title, id });
   if (!workerApiAvailable()) return lockedCard({ id, title, text: LOCKED_TEXT.composition, cls, button: "Compare with portal" });
   const facts = portalFacts();
   const preview = state.workerCompositionPreview;
   const connected = portalConnected();
   const done = facts.compositionDone;
-  const ready = !done && facts.productApproved && facts.detailsOnPortal && connected && !state.busy;
-  const rows = done
-    ? portalRow(true, "Composition is on the portal")
-    : portalRow(facts.productApproved, "Product approved") + portalRow(facts.detailsOnPortal, "Product Details on the portal") + portalRow(connected, "Portal browser connected");
+  const bookApproved = !classical || classical.record?.review_status === "VERIFIED";
+  const usable = !done && facts.productApproved && facts.detailsOnPortal && connected && bookApproved;
+  const ready = usable && !state.busy;
   const missing = Array.isArray(preview?.missingSourceLineIds) ? preview.missingSourceLineIds : [];
-  const eligible = new Set(Array.isArray(preview?.executionEligibleSourceLineIds) ? preview.executionEligibleSourceLineIds.map(Number) : []);
   const lineNames = new Map((preview?.missingLines || []).map((line) => [Number(line.sourceCompositionLineId), line.ingredientName]));
-  const lineButtons = overview ? "" : missing.map((id) => portalButton({ icon: "upload", label: lineNames.get(Number(id)) ? `Enter ${lineNames.get(Number(id))}` : `Enter line ${id}`, primary: true, editAction: true,
-    data: `data-composition-start-line="${escapeHtml(id)}"`, enabled: ready && eligible.has(Number(id)) && preview?.entryEligible === true })).join("");
-  const verify = preview?.stageVerifyEnabled === true && preview?.finalStageVerifyEligible === true;
   const bulk = state.compositionBulk?.productId === state.selectedProductId ? state.compositionBulk : null;
-  const enterAll = overview ? "" : bulk?.running
-    ? portalButton({ id: "btnWorkerCompositionStopAll", icon: "lock", label: bulk.stopAsked ? "Stopping after this line" : "Stop after this line", enabled: !bulk.stopAsked, editAction: false })
-    : missing.length > 1 ? portalButton({ id: "btnWorkerCompositionEnterAll", icon: "upload", label: "Enter all remaining lines", primary: true,
-      enabled: ready && preview?.entryEligible === true }) : "";
-  const actions = [
-    portalButton({ id: overview ? "btnWorkerCompositionCompare" : "btnWorkerCompositionPreview", icon: "search", label: "Compare with portal", enabled: facts.productApproved && facts.detailsOnPortal && connected && !state.busy }),
-    overview
-      ? ""
-      : enterAll + lineButtons + (preview ? portalButton({ id: "btnWorkerCompositionVerifyStage", icon: "check", label: "Confirm all lines", enabled: ready && verify }) : ""),
-  ].join("");
   const matched = Array.isArray(preview?.matchedSourceLineIds) ? preview.matchedSourceLineIds.length : 0;
-  const blockerText = explainBlockers(preview?.blockers);
-  const body = preview
-    ? [
-      bulk?.text ? note(bulk.text, 'role="status"') : "",
-      note(`${matched} of ${preview.governedCount ?? 0} approved lines are on the portal.${preview.activeRun ? " An entry is still in progress." : ""}`, 'role="status"'),
-      noteList("Needs attention:", blockerText),
-      preview.liveArmed === false ? note("Composition entry is switched off in this app.") : "",
-    ].join("")
-    : "";
-  return portalCard({ id, title, cls, state: done ? "done" : ready ? "next" : "waiting", rows, body, actions, openTab: overview ? "composition" : "" });
+  const verify = preview?.stageVerifyEnabled === true && preview?.finalStageVerifyEligible === true;
+  const off = preview?.liveArmed === false;
+  const compare = { id: overview ? "btnWorkerCompositionCompare" : "btnWorkerCompositionPreview", icon: "search", label: "Compare with portal" };
+  const button = !usable ? null
+    : bulk?.running ? { id: "btnWorkerCompositionStopAll", icon: "lock", label: bulk.stopAsked ? "Stopping after this line" : "Stop after this line", enabled: !bulk.stopAsked, editAction: false }
+    : !preview ? compare
+    : verify ? { id: "btnWorkerCompositionVerifyStage", icon: "check", label: classical ? "Confirm on portal" : "Confirm all lines" }
+    : missing.length && preview.entryEligible === true && !off ? { id: "btnWorkerCompositionEnterAll", icon: "upload", label: classical ? "Enter on portal" : missing.length === 1 ? `Enter ${lineNames.get(Number(missing[0])) || "the last line"}` : `Enter ${missing.length} lines` }
+    : { ...compare, label: "Compare again" };
+  if (classical) {
+    // no sentences in the cards: what is still needed is a tick row, and pressing the button says it in a toast
+    const waitingFor = done ? null
+      : !facts.productApproved ? ["Product approved", "To do", "Approve the product first."]
+      : !facts.detailsOnPortal ? ["Product Details on the portal", "To do", "Enter the Product Details on the portal first."]
+      : !connected ? ["Portal browser", "Not connected", "Connect the portal browser and sign in."]
+      : null;
+    const shownButton = button && portalButton({ enabled: ready, ...button, primary: true });
+    const why = !done && bookApproved && !usable && waitingFor
+      ? portalButton({ ...compare, id: "btnClassicalWhy", enabled: !state.busy, primary: true, data: `data-classical="why" data-why="${escapeHtml(waitingFor[2])}"` })
+      : "";
+    return classicalCompositionHtml(classical, { overview, title, id, waitingFor, found: matched > 0,
+      portalAction: !done && bookApproved ? why || shownButton || "" : "", state: done ? "done" : ready ? "next" : "waiting" });
+  }
+  const status = done ? "On the portal and confirmed."
+    : !facts.productApproved ? "Approve the product first."
+    : !facts.detailsOnPortal ? "Enter the Product Details on the portal first."
+    : !connected ? "Connect the portal browser and sign in."
+    : bulk?.running ? bulk.text || "Entering."
+    : !preview ? "Not yet compared with the portal."
+    : `${matched} of ${preview.governedCount ?? 0} lines are on the portal.${preview.activeRun ? " An entry is still in progress." : ""}`;
+  const body = [
+    note(status, 'role="status"'),
+    !done && bulk && !bulk.running ? note(bulk.text) : "",
+    usable && preview ? noteList("Needs attention:", explainBlockers(preview.blockers)) : "",
+    usable && off ? note("Composition entry is switched off in this app.") : "",
+  ].join("");
+  const actions = button ? portalButton({ enabled: ready, ...button, primary: true }) : "";
+  return portalCard({ id, title, cls, state: done ? "done" : ready ? "next" : "waiting", body, actions, openTab: overview ? "composition" : "" });
+}
+
+function classicalCompositionHtml(ref, { overview, title, id, waitingFor = null, found = false, portalAction = "", state: cardState = "" }) {
+  const onPortal = portalFacts().compositionDone;
+  if (overview) {
+    const state_ = cardState || (onPortal ? "done" : ref.record?.review_status === "VERIFIED" ? "waiting" : "next");
+    // the "why" button answers on the Composition tab; here the tick rows say it
+    const actions = portalAction.includes('data-classical="why"') ? "" : portalAction;
+    return portalCard({ id, title, cls: "", state: state_, rows: classicalPortalRows(ref, { onPortal, found, waitingFor }), actions, openTab: "composition" });
+  }
+  // the class is what renderComposition carries over between redraws
+  return `<div class="composition-portal-execution ea-classical">${classicalEntryHtml(ref, {
+    canWrite: canWrite(),
+    isApprover: state.myRoles?.is_approver === true,
+    busy: state.busy,
+    onPortal,
+    portalAction,
+  })}</div>`;
+}
+
+async function handleClassicalAction(event) {
+  const button = event.target.closest("[data-classical]");
+  const ref = classicalEntry();
+  if (!button || !ref || button.disabled) return;
+  const action = button.dataset.classical;
+  if (action === "why") return showToast(button.dataset.why, "info");
+  const done = async (message) => {
+    await reloadSelected({ preserveDrafts: true, restoreComposition: true });
+    showToast(message, "success");
+  };
+  if (action === "reopen") {
+    openLineDialog({
+      title: "Reopen the book reference",
+      bodyHtml: '<div class="form-field"><label for="eaClassicalReason">Reason</label><input id="eaClassicalReason" class="sasv-control" type="text"></div>',
+      okLabel: "Reopen",
+      trigger: button,
+      onSubmit: async ({ close, showError }) => {
+        const reason = $("eaClassicalReason")?.value.trim();
+        if (!reason) return showError("Say why it is being reopened.");
+        try {
+          await reopenClassicalReference(ref, reason);
+        } catch (err) {
+          return showError(classicalErrorText(err));
+        }
+        close();
+        await done("Reopened.");
+      },
+    });
+    return;
+  }
+  button.disabled = true;
+  try {
+    if (action === "save") await saveClassicalReference(ref, classicalSelectedId(ref));
+    else await approveClassicalReference(ref);
+    await done(action === "save" ? "Saved for review." : "Approved.");
+  } catch (err) {
+    button.disabled = false;
+    showToast(classicalErrorText(err), "error");
+  }
+}
+
+function handleClassicalChoice(event) {
+  if (event.target.id !== "eaClassicalReference" || !classicalEntry()) return;
+  state.classicalReference.draftOptionId = event.target.value;
+  renderComposition();
+  $("eaClassicalReference")?.focus({ preventScroll: true });
 }
 
 function qcPortalOverviewCardHtml() {
@@ -5142,11 +5301,16 @@ function renderReadiness() {
   const promoteOk = canPromoteFormulation(promoteArgs);
   const showPromote = evidence.approved_formulation_present !== true;
   const showVerify = normalizeReviewStatus(review.review_status ?? row.review_status) !== "VERIFIED";
-  const rows = itemRow({ kind: showPromote ? "warn" : "ok", label: "Official formulation saved", state: showPromote ? "Waiting" : "Done" })
+  // a classical product is approved on its book reference; no formulation is built from the recipe for it
+  const classical = classicalEntry();
+  const referenceDone = classical?.record?.review_status === "VERIFIED";
+  const rows = (classical
+    ? itemRow({ kind: referenceDone ? "ok" : "warn", label: "Book reference approved", state: referenceDone ? "Done" : "Waiting" })
+    : itemRow({ kind: showPromote ? "warn" : "ok", label: "Official formulation saved", state: showPromote ? "Waiting" : "Done" }))
     + itemRow({ kind: showVerify ? "warn" : "ok", label: "Product approved", state: showVerify ? "Waiting" : "Done" });
   const info = docInfo("Final approval", "Nothing to press here. When the last item above is approved or uploaded, the system saves the official formulation and marks the product verified. It needs Product Details, every composition line, the QC Register and the approved product copy. Nothing is sent to the government portal.");
   // said as soon as it is known, not only once the composition is approved: the formulation cannot be saved without the link
-  const unlinked = showPromote ? (state.lines || []).filter(isUnlinkedLine).map((line) => sourceFieldDisplay(line.raw_ingredient_name)) : [];
+  const unlinked = showPromote && !classical ? (state.lines || []).filter(isUnlinkedLine).map((line) => sourceFieldDisplay(line.raw_ingredient_name)) : [];
   const stuck = unlinked.length
     ? `<p class="disabled-reason" id="finalApprovalStuck">${unlinked.length} ingredient${unlinked.length === 1 ? " is" : "s are"} not linked to the ingredient list, so the official formulation cannot be saved: ${escapeHtml(unlinked.join(", "))}.</p>`
     : showPromote && promoteOk
@@ -5662,6 +5826,11 @@ async function loadProductReferences() {
 
 function refreshCompositionLineModal(lineId, { focus = false, focusNext = false } = {}) {
   const id = String(lineId || state.compositionModalLineId || "");
+  // the card is drawn from a copy kept from the last full draw, so redraw first if a save has changed the line since
+  if (state.compositionCardsStale) {
+    state.compositionCardsStale = false;
+    renderComposition({ preserveModal: false });
+  }
   const dialog = $("compositionLineModalDialog");
   const body = $("compositionLineModalBody");
   const row = state.lines.find((item) => idsEqual(item.source_composition_line_id, id));
@@ -6114,6 +6283,7 @@ function applyWorkspacePayload(payload, { preserveDrafts = false } = {}) {
   state.evidence = payload.evidence;
   state.issues = payload.issues || [];
   state.copy = payload.copy || null;
+  state.classicalReference = payload.classicalReference || null;
   state.classification = payload.classification || null;
   state.dossierPortalFields = payload.dossierPortalFields || null;
   state.portalTextRow = payload.portalText || null;
@@ -6602,6 +6772,23 @@ async function persistLine(lineId, verify, { refresh = true } = {}) {
   if (result?.row_version != null) draft.rowVersion = result.row_version;
   state.lineBaselines.set(id, { ...draft });
   if (row && result?.review_status) row.review_status = result.review_status;
+  if (row) {
+    // the list and later actions read the row, so it takes what was just saved
+    Object.assign(row, {
+      selected_ingredient_type_option_id: draft.ingredientTypeOptionId,
+      selected_ingredient_form_option_id: draft.ingredientFormOptionId,
+      selected_part_used_option_id: draft.partUsedOptionId,
+      selected_measurement_option_id: draft.measurementOptionId,
+      review_notes: draft.reviewNotes,
+      row_version: draft.rowVersion,
+    });
+    const listed = document.querySelector(`#compositionTableBody tr[data-line-id="${id}"]`);
+    if (listed) {
+      listed.outerHTML = compositionTableRowHtml(row);
+      applyCompositionRowRoving();
+    }
+  }
+  state.compositionCardsStale = true;
   state.lineSaveStatus.set(id, "saved");
   patchAutosaveEl(`line-save-${id}`, "saved");
   if (!verify && !document.querySelector(".sasv-toast")) showToast("Saved for review.", "success", 1800);
@@ -8326,7 +8513,7 @@ function handleCompositionLineInput(event) {
     if (draft) el.value = normalizeReviewNotesForDisplay(draft.reviewNotes || "");
     return true;
   }
-  if (draft) draft.reviewNotes = el.value;
+  if (draft) draft.reviewNotes = [...splitLineNotes(draft.reviewNotes).history, el.value].filter(Boolean).join("\n");
   patchAutosaveEl(`line-save-${lineId}`, "unsaved");
   queueLineAutosave(lineId, false);
   syncLineSaveReviewUi(lineId);
@@ -9000,7 +9187,7 @@ function wireEvents() {
       if (draft) el.value = normalizeReviewNotesForDisplay(draft.reviewNotes || "");
       return;
     }
-    if (draft) draft.reviewNotes = el.value;
+    if (draft) draft.reviewNotes = [...splitLineNotes(draft.reviewNotes).history, el.value].filter(Boolean).join("\n");
     queueLineAutosave(lineId, false);
     syncLineSaveReviewUi(lineId);
   });
@@ -9014,6 +9201,8 @@ function wireEvents() {
     flushDebounced(autosaveTimers, `line:${lineId}`);
     void autosaveLine(lineId).then(() => syncLineSaveReviewUi(lineId));
   });
+  $("tab-composition")?.addEventListener("click", (event) => void handleClassicalAction(event));
+  $("tab-composition")?.addEventListener("change", handleClassicalChoice);
   $("tab-composition")?.addEventListener("click", (event) => {
     const tableRow = event.target.closest("tr.composition-table-row[data-line-id]");
     if (tableRow) {
@@ -9191,11 +9380,13 @@ function wireEvents() {
     if (button?.dataset.openTab && !button.disabled) selectWorkflowTab(button.dataset.openTab, { focusTab: true });
     if (id === "btnWorkerCompositionCompare") submitWorkerCompositionPreview();
     if (id === "btnWorkerProductDetailsPreview") submitWorkerProductDetailsPreview();
-    if (id === "btnWorkerProductDetailsStart") submitWorkerProductDetailsStart();
-    if (id === "btnWorkerProductDetailsResume") submitWorkerProductDetailsResume();
-    if (id === "btnWorkerReconcileAmbiguous") {
-      void submitWorkerReconcileAmbiguousSave();
+    if (id === "btnWorkerCompositionEnterAll") void submitWorkerCompositionEnterAll();
+    if (id === "btnWorkerCompositionStopAll" && state.compositionBulk) {
+      state.compositionBulk.stopAsked = true;
+      refreshOverviewCards();
     }
+    if (id === "btnWorkerCompositionVerifyStage") void submitWorkerCompositionVerifyStage();
+    if (["btnWorkerProductDetailsStart", "btnWorkerProductDetailsResume", "btnWorkerReconcileAmbiguous"].includes(id)) void submitPortalDetails();
     if (id === "btnWorkerRebasePortalProjection") {
       void submitWorkerRebasePortalProjection();
     }

@@ -247,7 +247,14 @@ export function describeStage(stage) {
 
 export function stageList(item) {
   if (!item) return [];
-  return [item.product_details, item.composition, item.qc_register].map(describeStage).filter(Boolean);
+  const stages = [item.product_details, item.composition, item.qc_register].map(describeStage).filter(Boolean);
+  if (String(item.classification || "").toLowerCase() !== "classical") return stages;
+  // a classical composition is its book reference, so "no lines" wording would mislead
+  const noLines = ["COMPOSITION_SOURCE_MISSING", "COMPOSITION_LINES_NOT_SEEDED", "COMPOSITION_REVIEW_NOT_SEEDED"];
+  return stages.map((stage) => stage.tab !== "composition" ? stage : {
+    ...stage,
+    blockers: stage.blockers.map((b) => noLines.includes(b.code) ? { ...b, label: "Book reference not confirmed", action: "Open the product and confirm the book reference on the Composition tab." } : b),
+  });
 }
 
 /**
