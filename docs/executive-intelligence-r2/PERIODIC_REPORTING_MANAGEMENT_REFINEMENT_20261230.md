@@ -1,6 +1,6 @@
 # Periodic Reporting: management refinement (30 December 2026)
 
-Status: **draft for owner acceptance.** Not merged and not published. The first migration (`20261231090000`) was applied to production on 30 December 2026 with the owner's approval; the second (`20261231100000`) is not applied. Every figure below comes from synthetic fixtures.
+Status: **accepted and published.** Merged on 31 December 2026 as pull request 735 (merge commit `b690ea5a`), with the owner's approval. The live PWA serves release token `20261230-pr42`; all 22 changed public files matched `main` byte for byte. Both migrations are applied to production with the owner's approval: `20261231090000` on 30 December and `20261231100000` on 31 December 2026. Every figure below comes from synthetic fixtures.
 
 The daily, weekly and monthly reports keep one reading, `managementView`, for the screen, the infographic and the PDF. This work changes which indicators lead, how they are defined and how they look. It does not change any safeguard on access, export, sales evidence or material readiness.
 
@@ -62,7 +62,7 @@ Synthetic infographics are 2,612 px (daily), 2,658 px (weekly) and 2,654 px (mon
 
 The release token is `20261230-pr42`, so an installed app cannot serve older files.
 
-## Second server package (proposed, not applied)
+## Second server package (applied 31 December 2026)
 
 | File | SHA-256 (LF) |
 | --- | --- |
@@ -104,7 +104,7 @@ The district figures use 240 districts that all sold, more than the reader's pag
 
 ## Limits and separate follow-ups
 
-- Production cost of the second package is not measured. That needs the approved deployment.
+- After the second package was applied, the installed function had the reviewed fingerprint and its grants were unchanged. The list's counts and all 30 rows equalled `v_stock_checker`. One read of the function took about 0.7 seconds; no repeated timing was run on production.
 - With more than 200 selling districts in a period, the unmapped figure comes from the region list.
 - The monthly region read could use the faster reader the districts use (about 160 ms in place of 610 ms), but it would lose two evidence fields. Left unchanged.
 - **IND:** decide which items are stock-maintained, which are consumed on purchase and which are managed otherwise; then agree monitoring and replenishment rules. No minimum level, mapping or replenishment assumption was added here.
