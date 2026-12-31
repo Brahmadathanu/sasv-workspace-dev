@@ -270,7 +270,9 @@ function createInPageFillScript() {
       // The portal can still be loading its list of actions; give it time before judging what is in it.
       // Its values need not be spelled as ours ("&" for "and", brackets). The label alone never selects anything.
       if (actionsField) {
-        var wantedActions = (actionsField.expected || []).map(function(v) { return String(v).trim(); }).filter(Boolean);
+        var typedActions = actionsField.typed || [];
+        var wantedActions = (actionsField.expected || []).map(function(v) { return String(v).trim(); })
+          .filter(function(v) { return v && typedActions.indexOf(v) < 0; });
         var actionsDeadline = Date.now() + timeoutMs;
         while (Date.now() < actionsDeadline) {
           var list = q('select#indications');
@@ -362,7 +364,17 @@ function createInPageFillScript() {
       if (field.key === 'indications') {
         const el = q('select#indications');
         if (!el) throw new Error('missing indications');
-        const wanted = (field.expected || []).map(function(value) { return String(value).trim(); }).filter(Boolean);
+        const typed = field.typed || [];
+        const wanted = (field.expected || []).map(function(value) { return String(value).trim(); })
+          .filter(function(value) { return value && typed.indexOf(value) < 0; });
+        // Own wording becomes an entry of its own, as typing it into the box and pressing Enter does.
+        typed.forEach(function(text) {
+          if (!Array.from(el.options).some(function(o) { return o.value === text; })) {
+            const entry = new Option(text, text);
+            entry.setAttribute('data-select2-tag', 'true');
+            el.add(entry);
+          }
+        });
         const options = Array.from(el.options);
         const picked = [];
         const missing = wanted.filter(function(value) {
@@ -377,6 +389,9 @@ function createInPageFillScript() {
           actionsError.code = 'PORTAL_INDICATION_OPTION_NOT_READY';
           throw actionsError;
         }
+        typed.forEach(function(text) {
+          picked.push(options.find(function(o) { return o.value === text; }));
+        });
         options.forEach(function(o) {
           o.selected = picked.indexOf(o) >= 0;
         });
@@ -385,7 +400,7 @@ function createInPageFillScript() {
           try { window.jQuery(el).trigger('change'); } catch (e) {}
         }
         const selected = options.filter(function(o) { return o.selected; });
-        if (selected.length !== wanted.length || picked.some(function(o) { return !o.selected; })) {
+        if (selected.length !== wanted.length + typed.length || picked.some(function(o) { return !o.selected; })) {
           failControl('PORTAL_INDICATION_VALUE_MISMATCH', 'indications');
         }
         result.filled.push('indications');
