@@ -9,6 +9,7 @@
 const { FIRST_CONTROLLED_PRODUCT_ID } = require("./product-lock");
 const { namesEqualExact, normalizeLookupName } = require("./lookup-equality");
 const { PILOT_ENTRY_TARGET } = require("./entry-target");
+const { actionsToEnter } = require("./action-specify");
 
 const FIELD_CLASS = Object.freeze({
   REQUIRED_GOVERNED: "REQUIRED_GOVERNED",
@@ -449,10 +450,19 @@ function buildFillPlan(content, options = {}) {
           message: "Governed actions/indications are empty.",
         });
       }
+      const { expected, typed, unusable } = actionsToEnter(values, content);
+      if (unusable) {
+        blockers.push({
+          key: "indications",
+          code: "INDICATION_SPECIFY_UNUSABLE",
+          message: 'The wording to enter in place of "Other" is missing or contains a comma.',
+        });
+      }
       fields.push({
         ...spec,
         governed: true,
-        expected: values,
+        expected,
+        typed,
         fill: values.length > 0 && missingPortalValues.length === 0,
       });
       continue;

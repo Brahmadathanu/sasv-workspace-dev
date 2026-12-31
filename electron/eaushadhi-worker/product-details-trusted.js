@@ -10,6 +10,7 @@
 
 const isProductId = (value) => Number.isInteger(Number(value)) && Number(value) > 0;
 const { entryTargetFor, requireEntryTarget, portalNameFor } = require("./entry-target");
+const { withActionSpecify } = require("./action-specify");
 const {
 } = require("./product-details-field-map");
 const {
@@ -837,6 +838,7 @@ async function collectAuthoritativeProductDetailsContext(deps = {}) {
       };
     }
   }
+  if (content) content = await withActionSpecify(content, deps.callRpc);
   if (!content || typeof content !== "object") missing.push("content");
   const contentHash = content?.content_hash || null;
   if (!contentHash) missing.push("content_hash");
