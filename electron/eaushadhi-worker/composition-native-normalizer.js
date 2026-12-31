@@ -55,7 +55,7 @@ function normalizeCompositionReread(reread, expectedId) {
   ]) {
     if (!normalized[key]) missing.push(key);
   }
-  if (!quantity || !PLAIN_DECIMAL.test(quantity)) missing.push("quantity");
+  if (!quantity || (quantity !== "AS PER TEXT" && !PLAIN_DECIMAL.test(quantity))) missing.push("quantity");
   if (!normalized.measurement.value) missing.push("measurement.value");
   if (!normalized.reference.value) missing.push("reference.value");
   return missing.length

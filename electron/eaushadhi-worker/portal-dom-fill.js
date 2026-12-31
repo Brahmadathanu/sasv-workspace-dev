@@ -41,6 +41,11 @@ function createInPageFillScript() {
     var CONTROL_READY_TIMEOUT_MS = 8000;
     var CONTROL_READY_POLL_MS = 50;
     function q(sel) { return document.querySelector(sel); }
+    function actionKey(v) { return String(v || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]/g, ''); }
+    function actionOptions(list, wantedValue) {
+      var key = actionKey(wantedValue);
+      return Array.from(list.options).filter(function(o) { return actionKey(o.value) === key; });
+    }
     function optionsOf(sel) {
       const el = q(sel);
       if (!el || !el.options) return [];
@@ -263,13 +268,13 @@ function createInPageFillScript() {
       var actionsField = fields.find(function(f) { return f && f.fill && f.key === 'indications'; });
 
       // The portal can still be loading its list of actions; give it time before judging what is in it.
+      // Its values need not be spelled as ours ("&" for "and", brackets). The label alone never selects anything.
       if (actionsField) {
         var wantedActions = (actionsField.expected || []).map(function(v) { return String(v).trim(); }).filter(Boolean);
         var actionsDeadline = Date.now() + timeoutMs;
         while (Date.now() < actionsDeadline) {
           var list = q('select#indications');
-          var offered = list ? Array.from(list.options).map(function(o) { return String(o.value).trim(); }) : [];
-          if (wantedActions.every(function(v) { return offered.indexOf(v) >= 0; })) break;
+          if (list && wantedActions.every(function(v) { return actionOptions(list, v).length === 1; })) break;
           await new Promise(function(r) { setTimeout(r, 100); });
         }
       }
@@ -359,25 +364,28 @@ function createInPageFillScript() {
         if (!el) throw new Error('missing indications');
         const wanted = (field.expected || []).map(function(value) { return String(value).trim(); }).filter(Boolean);
         const options = Array.from(el.options);
+        const picked = [];
         const missing = wanted.filter(function(value) {
-          return !options.some(function(option) { return String(option.value).trim() === value; });
+          var found = actionOptions(el, value);
+          if (found.length !== 1) return true;
+          picked.push(found[0]);
+          return false;
         });
         if (missing.length > 0) {
-          failControl('PORTAL_INDICATION_OPTION_NOT_READY', 'indications');
+          var offeredList = options.map(function(o) { return String(o.value) + '=' + String(o.textContent || '').trim(); }).join('; ');
+          var actionsError = new Error('PORTAL_INDICATION_OPTION_NOT_READY missing [' + missing.join('; ') + '] offered ' + options.length + ': ' + offeredList);
+          actionsError.code = 'PORTAL_INDICATION_OPTION_NOT_READY';
+          throw actionsError;
         }
         options.forEach(function(o) {
-          o.selected = wanted.indexOf(String(o.value).trim()) >= 0;
+          o.selected = picked.indexOf(o) >= 0;
         });
         el.dispatchEvent(new Event('change', { bubbles: true }));
         if (window.jQuery) {
           try { window.jQuery(el).trigger('change'); } catch (e) {}
         }
-        const selected = options.filter(function(o) { return o.selected; })
-          .map(function(o) { return String(o.value).trim(); })
-          .filter(Boolean)
-          .sort();
-        const expected = wanted.slice().sort();
-        if (JSON.stringify(selected) !== JSON.stringify(expected)) {
+        const selected = options.filter(function(o) { return o.selected; });
+        if (selected.length !== wanted.length || picked.some(function(o) { return !o.selected; })) {
           failControl('PORTAL_INDICATION_VALUE_MISMATCH', 'indications');
         }
         result.filled.push('indications');

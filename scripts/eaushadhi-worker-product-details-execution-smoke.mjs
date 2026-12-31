@@ -3432,7 +3432,7 @@ assert(toMarkPortalVerifiedReport(compareMatch).equal === true, "portal_verified
   assert(reordered.overall === OVERALL_COMPARE.MATCH, "indication values compare as an order-independent exact set");
   assert(
     reordered.items.find((item) => item.path === "indications")?.normalization_applied ===
-      "exact_portal_value_set_sorted",
+      "portal_value_set_spelling_tolerant",
     "indication compare reports exact portal-value set normalization",
   );
   const labelInsteadOfValue = compareProductDetailsReread(expected, {
@@ -3716,7 +3716,7 @@ assert(controlSrc.includes("resumeWorkerProductDetails"), "Review UI imports res
     "Start flow does not use window.confirm",
   );
 }
-assert(controlSrc.includes("Composition is entered separately"), "warning mentions no Composition");
+assert(controlSrc.includes("Will NOT add Composition"), "warning mentions no Composition");
 assert(!controlSrc.includes("submitProduct"), "UI does not reference submitProduct");
 assert(!/Enter Product/.test(controlSrc), "UI does not expose Enter Product");
 assert(

@@ -82,8 +82,8 @@ ok(
   /id="btnVerifyPortalDiseases"[\s\S]{0,400}>Approve<\/button>/.test(controlSrc),
   "UI has the Approve button for portal text",
 );
-ok(controlSrc.includes("Check what was saved"), "UI has Reconcile Ambiguous Save");
-ok(controlSrc.includes("Continue the earlier entry"), "UI has Rebase action");
+ok(controlSrc.includes('label: "Confirm on portal"'), "UI offers to confirm an unconfirmed save");
+ok(/reconcileIsNoneReady\(state\.workerReconcileResult\)\) return submitWorkerRebasePortalProjection\(\)/.test(controlSrc), "rebase follows only a proven NONE");
 ok(controlSrc.includes("fldPortalDiseases"), "portal textarea present");
 ok(controlSrc.includes("fldDiseases"), "canonical field retained");
 ok(
@@ -196,16 +196,16 @@ ok(migrationSql.includes("is distinct from 'VERIFIED'"), "35. backfill skips VER
     "trusted active_run maps last_save_outcome and last_save_observed_at",
   );
   ok(
-    /const ambiguous = [^;]*ambiguousSaveRecoverable/.test(controlSrc),
-    "renderer showReconcile uses trusted Preview recovery + same-session OR",
+    /function portalDetailsUnconfirmed[\s\S]{0,700}lastWorkerResultIsSaveAmbiguous\(\)[\s\S]{0,500}ambiguousSaveRecoverable/.test(controlSrc),
+    "unconfirmed state uses the server outcome, the same session and the trusted Preview",
   );
   ok(
-    /showReconcile = textVerified && \(ambiguous \|\| lastWorkerResultIsSaveAmbiguous\(\)\)/.test(controlSrc),
-    "Reconcile visibility requires portal VERIFIED and trusted or same-session AMBIGUOUS",
+    /if \(sent && flag\("ambiguousSaveRecoverable"\)\)/.test(controlSrc),
+    "Reconcile runs only for an unconfirmed save the trusted Preview can recover",
   );
   ok(
-    !/showReconcile\s*=\s*saveAmbiguous\s*&&\s*portalTextVerified/.test(controlSrc),
-    "Reconcile visibility no longer depends only on in-memory SAVE_AMBIGUOUS",
+    /async function submitWorkerReconcileAmbiguousSave[\s\S]{0,300}isPortalDiseasesVerified/.test(controlSrc),
+    "Reconcile still requires portal VERIFIED",
   );
   ok(
     !/auto.?reconcil|onProductLoad[\s\S]{0,80}reconcileAmbiguous/i.test(controlSrc),
