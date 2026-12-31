@@ -7889,6 +7889,9 @@ async function submitPortalAction() {
     closeReopen();
     showToast(PORTAL_ACTIONS[kind].done, "success");
     programme?.onLegacyWrite({ productId: state.selectedProductId });
+    // reopening and finishing change the study and file approvals too, so read those again
+    state.docLoadedFor = null;
+    if (qcRegisterUi.state.productId === Number(state.selectedProductId)) void qcRegisterUi.reload();
     await reloadSelected();
   });
 }
