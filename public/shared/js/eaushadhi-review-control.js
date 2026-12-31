@@ -804,15 +804,8 @@ function stageSaverHtml(stage, itemKey = null) {
 function approvalNoticeHtml(stage, itemKey = "") {
   const notice = state.approvalNotice;
   if (!notice || notice.stage !== stage || String(notice.itemKey || "") !== String(itemKey || "")) return "";
-  const tech = notice.technical
-    ? `<details class="worklist-tech"><summary>Technical details</summary><div class="ea-change-item"><dl>
-        <div class="ea-change-pair"><dt>Code</dt><dd>${escapeHtml(notice.technical.code || "Not recorded")}</dd></div>
-        <div class="ea-change-pair"><dt>Call</dt><dd>${escapeHtml(notice.technical.rpc || "Not recorded")}</dd></div>
-        <div class="ea-change-pair"><dt>Hint</dt><dd>${escapeHtml(notice.technical.hint || "Not recorded")}</dd></div>
-      </dl></div></details>`
-    : "";
-  const message = notice.unknown ? `<p class="disabled-reason">${escapeHtml(`${notice.text} ${notice.next}`)}</p>` : "";
-  return message || tech ? `<div class="ea-approval-notice">${message}${tech}</div>` : "";
+  if (!notice.unknown) return "";
+  return `<div class="ea-approval-notice"><p class="disabled-reason">${escapeHtml(`${notice.text} ${notice.next}`)}</p></div>`;
 }
 
 function rememberApprovalRefusal(err) {
@@ -909,9 +902,25 @@ function syncDetailsVerifyUi() {
   applyApprovalButton(btn, combineApproval(fieldOk, fieldReason, "details"), "detailsVerifyHint");
 }
 
+/** The diseases decide the actions, so nobody types them: they still have to be saved for review before another person approves. */
+function actionsNeedSave() {
+  if (isVerifiedStatus(state.actionsReviewStatus) || !actionsShown().length) return false;
+  if (!sameActions(actionsShown(), state.actionsDraft)) return true;
+  return state.stageReviewLoaded === true && state.stageReviewFailed !== true && !stageRow("actions")?.saved_at;
+}
+
 function syncActionsVerifyUi() {
   const btn = $("btnVerifyActions");
   if (!btn) return;
+  const needsSave = actionsNeedSave();
+  btn.textContent = needsSave ? "Save for review" : "Approve";
+  btn.dataset.mode = needsSave ? "save" : "approve";
+  if (needsSave) {
+    const stale = state.actionsSaveStatus === "stale";
+    applyApprovalButton(btn, { ok: !stale, reason: stale ? "Server data changed - refresh/review required" : "", code: "" }, "actionsVerifyHint");
+    setHintEl("actionsVerifyHint", "Save for review first. A different approver then approves it.");
+    return;
+  }
   const fieldOk = canVerifyActionSet({
     actions: actionsShown(),
     reviewStatus: state.actionsReviewStatus,
@@ -4039,6 +4048,7 @@ function renderActions() {
       ${locked ? actionDifferenceHtml(mapped) : ""}
     </div>`;
   decorateActions();
+  syncActionsVerifyUi();
 }
 
 function copyCardSubline(hasCopy, copy, pick) {
@@ -7622,6 +7632,15 @@ async function submitActions(verify) {
   });
 }
 
+async function saveActionsForReview() {
+  state.approvalNotice = null;
+  await runMutation(async () => {
+    await persistActions(false);
+    showToast("Saved for review. A different approver can now approve it.", "success");
+    await reloadSelected();
+  });
+}
+
 function reopenCopy(kind) {
   if (kind === "line") {
     return {
@@ -9414,7 +9433,8 @@ function wireEvents() {
     }
     if (event.target.id === "btnVerifyActions") {
       state.actionsDraft = actionsShown();
-      submitActions(true);
+      if (event.target.dataset.mode === "save") saveActionsForReview().catch(toastError);
+      else submitActions(true);
     }
   });
 
