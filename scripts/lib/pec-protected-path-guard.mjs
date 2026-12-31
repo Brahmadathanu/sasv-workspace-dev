@@ -25,6 +25,17 @@ export const INTEGRATION_PROTECTED_PATHS = new Set([
 // migration is still rejected. Working-tree (uncommitted) changes are NEVER
 // exempt: callers pass a context only for committed paths.
 export const REVIEWED_SERVER_MIGRATIONS = Object.freeze({
+  // Periodic Reporting named Finished Goods shortages: prepared for development and testing on the owner's request of 30 Dec 2026. NOT applied to production;
+  // deployment needs a separate approval. Exact path + head branch + LF SHA-256; anything else is still rejected.
+  "supabase/migrations/20261231100000_periodic_fg_priority_skus.sql": Object.freeze({
+    sha256: "1f2542b981fe1f76b12efb5aefcefed0f13fc64ade5b6f841ae21b5cdbd0ebfb",
+    heads: Object.freeze(["claude/bold-albattani-jk5tnc"]),
+  }),
+  // Periodic Reporting management indicators (PR #735): applied to production 30 Dec 2026 with explicit owner approval. Exact path + head branch + LF SHA-256.
+  "supabase/migrations/20261231090000_periodic_management_indicators.sql": Object.freeze({
+    sha256: "698554cc07a7177eb01f7c9298bee49a34010e2e74435eadeb142498009d2e8c",
+    heads: Object.freeze(["claude/bold-albattani-jk5tnc"]),
+  }),
   // Console search by Tally alias (PR #732): applied to production 30 Dec 2026 with explicit owner approval, version
   // 20261230085033. Exact path + head branch + LF SHA-256; anything else is still rejected.
   "supabase/migrations/20261230085033_pec_search_by_tally_alias.sql": Object.freeze({

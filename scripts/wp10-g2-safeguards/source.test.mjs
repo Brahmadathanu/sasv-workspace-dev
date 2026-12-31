@@ -556,3 +556,23 @@ test("Periodic Reporting reliability (PR #726): exact blobs on its own branch on
   assert.deepEqual(rejectedProtectedPaths([sql], false, ctx(B)), []);
   assert.deepEqual(rejectedProtectedPaths([sql], false, ctx("other")), [sql]); assert.deepEqual(rejectedProtectedPaths([sql], false, ctx(B, files[sql] + "\n")), [sql]); assert.deepEqual(rejectedProtectedPaths([sql], false), [sql]);
 });
+test("Periodic Reporting management refinement (draft): exact blobs on its own branch only; two exact migrations, approved for development and testing, no service worker, registry or wildcard", () => {
+  const { EI_MANAGEMENT_BRANCH: B, EI_MANAGEMENT_BLOBS: P, EI_MANAGEMENT_SERVER_BLOBS: S, EI_MANAGEMENT_GUARD_BLOBS: G, EI_MANAGEMENT_CI_BLOBS: C } = FC;
+  assert.equal(Object.keys(P).length, 50); assert.deepEqual(Object.keys(C), [".github/workflows/periodic-reporting.yml"]);
+  for (const [f, b] of Object.entries(P)) {
+    assert.match(f, /^(public\/shared\/|scripts\/periodic-reporting\/)[A-Za-z0-9_./-]+$/); assert.match(b, /^[0-9a-f]{40}$/);
+    assert.equal(fcClientApproved(f, B, b, b), true); assert.equal(fcClientApproved(f, B, WRONG, WRONG), false); assert.equal(fcClientApproved(f, B, b, WRONG), false); assert.equal(fcClientApproved(f, "other", b, b), false);
+  }
+  for (const f of ["public/sw.js", "public/shared/js/module-registry.js", "public/shared/js/not-approved.js"]) assert.equal(fcClientApproved(f, B, WRONG, WRONG), false);
+  const sql = "supabase/migrations/20261231090000_periodic_management_indicators.sql", blob = "eef0531fdf8f98be22a5781ea56694ba43931ee7", sql2 = "supabase/migrations/20261231100000_periodic_fg_priority_skus.sql", blob2 = "d4a46bdf790589173184b6eb310d7ebff70aa2c1", files = { [sql]: read(sql), [sql2]: read(sql2) };
+  assert.deepEqual(S, { [sql]: blob, [sql2]: blob2 }, "exactly two migrations"); assert.equal(sha256(files[sql2]), "1f2542b981fe1f76b12efb5aefcefed0f13fc64ade5b6f841ae21b5cdbd0ebfb", "the reviewed bytes"); assert.equal(eiFinalClosureMigrationApproved(sql2, B, "A", blob2), true); assert.equal(eiFinalClosureMigrationApproved(sql2, B, "A", blob), false); assert.deepEqual(rejectedProtectedPaths([sql2], false, { headBranch: B, readText: (p) => files[p] }), []); assert.deepEqual(rejectedProtectedPaths([sql2], false, { headBranch: "other", readText: (p) => files[p] }), [sql2]); assert.match(files[sql], /PROPOSED, NOT APPLIED/);
+  assert.equal(sha256(files[sql]), "698554cc07a7177eb01f7c9298bee49a34010e2e74435eadeb142498009d2e8c", "the reviewed bytes");
+  assert.deepEqual(Object.keys(G), ["scripts/lib/pec-protected-path-guard.mjs", "scripts/pec-protected-path-guard.test.mjs"]); for (const [f, b] of Object.entries(G)) { assert.match(b, /^[0-9a-f]{40}$/); assert.equal(fcClientApproved(f, B, b, b), false, "never a client pin"); }
+  assert.equal(eiFinalClosurePins(B).length, 55);
+  assert.equal(eiFinalClosureMigrationApproved(sql, B, "A", blob), true); assert.equal(fcServerApproved(sql, B, blob, blob), true);
+  for (const [p, br, st, b] of [[sql, B, "A", WRONG], [sql, "other", "A", blob], [sql, FC.EI_RELIABILITY_BRANCH, "A", blob], [sql, B, "M", blob], [sql, B, "D", blob], [MP1, B, "A", MB1], ["supabase/migrations/29990101000000_other.sql", B, "A", blob]]) assert.equal(eiFinalClosureMigrationApproved(p, br, st, b), false, `${st} ${p} on ${br}`);
+  assert.equal(fcServerApproved(sql, B, WRONG, WRONG), false); assert.equal(fcServerApproved(sql, B, blob, WRONG), false, "dirty working copy"); assert.equal(fcServerApproved(sql, "other", blob, blob), false); assert.equal(fcServerApproved(MP1, B, MB1, MB1), false);
+  const ctx = (headBranch, over) => ({ headBranch, readText: (p) => over ?? files[p] });
+  assert.deepEqual(rejectedProtectedPaths([sql], false, ctx(B)), []);
+  assert.deepEqual(rejectedProtectedPaths([sql], false, ctx("other")), [sql]); assert.deepEqual(rejectedProtectedPaths([sql], false, ctx(B, files[sql] + "\n")), [sql]); assert.deepEqual(rejectedProtectedPaths([sql], false), [sql]);
+});

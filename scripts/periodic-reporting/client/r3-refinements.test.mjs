@@ -121,7 +121,7 @@ test("interim report: exports say so when the material evidence is not current, 
   const im = E.interimStatus(stale); assert.equal(im.interim, true); assert.match(im.label, /^Interim material position/); assert.match(im.reason, /not current/);
   assert.match(text(briefingHtml(stale, { exportedAt })), /Interim material position: material evidence not current/); assert.doesNotMatch(text(briefingHtml(cur, { exportedAt })), /Interim material position/);
   assert.match(pdfOf(buildReportPdf({ doc: stale, annexures: buildAnnexures(stale), exportedAt })), /INTERIM MATERIAL POSITION: MATERIAL EVIDENCE NOT CURRENT/); assert.doesNotMatch(pdfOf(buildReportPdf({ doc: cur, annexures: buildAnnexures(cur), exportedAt })), /INTERIM MATERIALRT/);
-  const r = readinessOf(ev.freshness); assert.match(r.detail, /Changed: raw-material stock\./); assert.match(r.detail, /The next refresh can start at/);
+  const r = readinessOf(ev.freshness); assert.match(r.detail, /Changed: RM stock\./); assert.match(r.detail, /The next refresh can start at/);
 });
 test("server request outcomes are reported as the server states them", () => {
   const o = (request_state, extra = {}) => requestOutcome({ request_state, ...extra });
@@ -147,7 +147,7 @@ test("the matrix stays in Details; the infographic and PDF no longer carry it (i
   const doc = await get();
   const mm = matrixModel(E.priorityView(doc, 3)); for (const k of mm.kinds) assert.ok(k.rows.length <= 3);
   assert.doesNotMatch(briefingHtml(doc, { exportedAt }), /class="pb-mtx/);
-  assert.match(text(detailHtml(doc, "materials")), /Indirect materials \(consumables and fuel\): priority/);
+  assert.match(text(detailHtml(doc, "materials")), /Indirect Materials & Utilities \(IND\): priority/);
 });
 test("the client holds no arithmetic on the quantities and calls only the deployed readiness RPCs", () => {
   for (const f of ["matrix", "readiness"]) { const src = read(`public/shared/js/periodic-reporting-${f}.js`).split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n"); assert.doesNotMatch(src, /[^\w]\.reduce\(|Math\.(max|min|round)|\bnet\s*[-+*]|gross\s*[-+*]/, f); }

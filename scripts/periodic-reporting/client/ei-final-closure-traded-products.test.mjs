@@ -58,17 +58,17 @@ for (const kind of ["daily", "weekly", "monthly"]) {
   });
 }
 
-test("Indirect materials: a stale or missing consumables source reads 'Consumables stock update pending'; otherwise 'Priority data unavailable'; RM/PM methodology is never applied", async () => {
+test("Indirect materials: a stale or missing consumables source reads 'IND stock update pending'; otherwise 'Priority data unavailable'; RM/PM methodology is never applied", async () => {
   const doc = await get("daily");
   const stale = E.priorityView(doc, 1);
-  assert.equal(stale.indHead, "Consumables stock update pending");
+  assert.equal(stale.indHead, "IND stock update pending");
   const cur = plain(doc);
   for (const s of cur.sections.materials.data.source_freshness.sources) s.state = "CURRENT";
   const v = E.priorityView(cur, 1);
   assert.equal(v.indHead, "Priority data unavailable");
   assert.ok(v.ind, "the server's reason is kept beside the heading");
   const t = surfaces(cur);
-  for (const [name, x] of Object.entries(t)) if (name !== "info") assert.match(x, /Indirect materials[^.]*Priority data unavailable/i, name); // the infographic omits indirect-material priority (issue 641 design, section 6.5)
+  for (const [name, x] of Object.entries(t)) if (name !== "info") assert.match(x, /Indirect Materials & Utilities[^.]*Priority data unavailable/i, name); // the infographic omits indirect-material priority (issue 641 design, section 6.5)
 });
 
 test("readiness wording: updating vs unavailable vs not yet assessed, each with its cause and never a reading", async () => {

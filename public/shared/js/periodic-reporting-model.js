@@ -1,7 +1,7 @@
 // Periodic Management Reporting — presentation model (pure, DOM-free).
 // Arranges server section payloads for display. It never derives a business figure: no growth, no totals across incompatible units,
 // no completion, no plan attainment. Counts are counts of rows the server returned; quantities stay in their own unit.
-import { hasPayload, num, statusInfo, fmtInrFull, fmtInt, fmtDate, fmtDateShort, fmtInstant } from "./periodic-reporting-contract.js?v=20261229-pr38";
+import { hasPayload, num, statusInfo, fmtInrFull, fmtInt, fmtPkg, fmtDate, fmtDateShort, fmtInstant, MATERIAL_CLASS } from "./periodic-reporting-contract.js?v=20261230-pr42";
 import { summaryModel, groupBatches, pipelineRow, skuRowModel, exceptionModel, pipelineStateLabel, evidenceLabel, measureLabel, humanise, productLabel } from "./ei-production-model.js?ei-r8=24";
 
 export const sec = (doc, key) => (doc?.sections && doc.sections[key]) || null;
@@ -290,10 +290,22 @@ export function skuOps(doc, key) {
 }
 
 export const PIPELINE_ORDER = Object.freeze(["NOT_INITIATED", "WIP", "FG_BULK", "BOTTLED", "MIXED", "TRANSFERRED_ONLY"]);
-// One stage palette for the screen, the infographic, the share image and the PDF. The colours differ in lightness (grey-scale values about 219/165/129/86/59), so the stages stay readable in black and white.
-export const STAGE_HEX = Object.freeze({ PLANNED: "#d5dde0", NOT_INITIATED: "#9aa9ad", WIP: "#b7791f", FG_BULK: "#0f766e", BOTTLED: "#1e3a8a", MIXED: "#6f56a8", TRANSFERRED_ONLY: "#147a6c" });
+// One stage palette for the screen, the infographic and the PDF: one teal scale that darkens as a batch advances, so the order reads in colour and in black and white; mixed stages stand apart in violet.
+// Amber and red are kept for adverse conditions and are never a stage.
+export const STAGE_HEX = Object.freeze({ PLANNED: "#e2e8e9", NOT_INITIATED: "#c0cbcd", WIP: "#5fab9f", FG_BULK: "#24786d", BOTTLED: "#0c4f46", MIXED: "#7a62b3", TRANSFERRED_ONLY: "#147a6c" });
 export const STAGE_TONE_KEY = Object.freeze({ PLANNED: "stPlan", NOT_INITIATED: "stNot", WIP: "stWip", FG_BULK: "stFg", BOTTLED: "stBot", MIXED: "stMix", TRANSFERRED_ONLY: "stTr" });
 export const PIPELINE_STYLE = STAGE_TONE_KEY;
+/** Distinct SKUs behind a period's packs, for one activity: counted from the recorded lines, and stated only when those lines are complete and add up to the reported packs. Otherwise null. */
+function activitySkus(doc, field, measure) {
+  const packs = prodSummary(doc, "production_summary")?.[field]?.packs ?? null, ops = skuOps(doc, "filling_packing");
+  if (packs === null || !ops.complete) return null;
+  const lines = ops.rows.filter((r) => r.measure === measure && r.packs !== null);
+  if (!lines.length || lines.some((r) => r.sku === null) || Math.abs(lines.reduce((a, r) => a + r.packs, 0) - packs) > 1e-6) return null;
+  return new Set(lines.filter((r) => r.packs !== 0).map((r) => String(r.sku))).size;
+}
+export const transferSkus = (doc) => activitySkus(doc, "transfer", "FG_TRANSFER");
+/** Bottling and packing: the server records these lines only from work-log entries marked Done, dated by their completion date. */
+export const filledSkus = (doc) => activitySkus(doc, "filling", "FILLING");
 export function pipelineVm(doc) {
   const s = sec(doc, "pipeline");
   const d = hasPayload(s) ? s.data : null;
@@ -486,14 +498,14 @@ export const bandLabels = (bounds) => { const b = bounds || []; return [...b.map
 export function inventoryVm(doc, key) {
   const d = dataOf(doc, key);
   if (!obj(d)) return null;
-  return { asOf: d.as_of || null, reportDate: d.report_date || null, scope: obj(d.scope), categories: Array.isArray(d.by_category) ? d.by_category : null, sub: arr(d.by_subcategory), statuses: d.statuses ?? null, sourceDates: obj(d.source_dates), limitations: d.source_limitations ?? null, whole: d.whole_business_stock_evidence ?? null, top: d.top ?? null };
+  return { asOf: d.as_of || null, reportDate: d.report_date || null, scope: obj(d.scope), categories: Array.isArray(d.by_category) ? d.by_category.map((c) => (obj(c) && MATERIAL_CLASS[c.code] ? { ...c, label: MATERIAL_CLASS[c.code] } : c)) : null, sub: arr(d.by_subcategory), statuses: d.statuses ?? null, sourceDates: obj(d.source_dates), limitations: d.source_limitations ?? null, whole: d.whole_business_stock_evidence ?? null, top: d.top ?? null };
 }
 
 // ---- materials by category: RM, PM, IND and Unclassified ---------------------------------------------------------------------------------------------------
 // get_mis_inventory_scope_analytics returns by_category = [{ code, label, rows, known_value, no_usable_rate }] for RM, PM, IND and UNCLASSIFIED. Further
 // per-category evidence is read when the server supplies it (in_stock_rows, zero_rows, negative_rows, missing_quantity_rows and priority_items); until then
 // those measures are null ("not available"), never zero. Rows are stock-report lines, not distinct materials.
-export const MATERIAL_CATEGORIES = Object.freeze([["RM", "RM", "Raw materials"], ["PM", "PM", "Packing materials"], ["IND", "IND", "Indirect materials and utilities"], ["UNCLASSIFIED", "Unclassified", "Unclassified"]]);
+export const MATERIAL_CATEGORIES = Object.freeze([["RM", "RM", "Raw Materials"], ["PM", "PM", "Packing Materials"], ["IND", "IND", "Indirect Materials & Utilities"], ["UNCLASSIFIED", "Unclassified", "Unclassified"]]);
 // Canonical queue blocker evidence (peq_material_blocker_evidence_v1, section material_shortages): distinct batches whose RM or PM gate is actually blocked, with the
 // materials that block them. Counts are distinct product + batch number; reasons overlap, so reason counts are never added. No quantity is ever derived from it.
 // This is NOT the physical-shortage evidence (book assessments), which stays separate.
@@ -561,6 +573,37 @@ export function fgCoverage(doc) {
   const valueKnown = all.every((r) => r.skus === 0 || r.value !== null);
   return { rows: all, complete: known && by.size >= FG_STATUSES.length, zero: get("ZERO_STOCK"), negative: get("NEGATIVE_STOCK"), below1: get("BELOW_1_MONTH"), unavailable: get("COVER_UNAVAILABLE"), sum, valueSum: known && valueKnown ? all.reduce((a, r) => a + Math.round((r.value || 0) * 100), 0) / 100 : null, valueExact: known && valueKnown ? all.reduce((a, r) => a + (r.value || 0), 0) : null };
 }
+// Finished goods by godown (FG_BY_GODOWN_V1): value, SKUs out of stock and SKUs low at each godown, against that godown's own forecast. Low excludes out of stock, so the two never overlap.
+// A server without the block still states the value of each godown; the counts are then null ("not available"), never zero.
+const FG_GODOWNS = [["HO_IK", "ik", "Head Office – Inside Kerala"], ["HO_OK", "ok", "Head Office – Outside Kerala"], ["KKD", "kkd", "Kozhikode Depot"]];
+export function fgGodowns(doc) {
+  const d = dataOf(doc, "finished_goods"), g = obj(d?.by_godown), sv = obj(d?.scope?.stock_value);
+  if (!sv) return null;
+  const known = g?.contract === "FG_BY_GODOWN_V1" && Array.isArray(g.rows) && g.rows.length > 0;
+  const rows = known ? g.rows.filter(obj).map((r) => ({ code: String(r.code || ""), name: String(r.name || r.code || "Name not recorded"), value: num(r.stock_value) }))
+    : FG_GODOWNS.filter(([, k]) => k in sv).map(([code, k, name]) => ({ code, name, value: num(sv[k]) }));
+  if (!rows.length) return null;
+  const total = num(sv.overall), all = total !== null && rows.every((r) => r.value !== null), sum = all ? rows.reduce((a, r) => a + r.value, 0) : null;
+  return { rows, total, sum, reconciled: sum !== null && Math.abs(sum - total) < 0.5 };
+}
+const FG_STATE = new Set(["OUT_OF_STOCK", "LOW"]), FG_MARKET = { ALL: "", KERALA: "Kerala", OUTSIDE_KERALA: "Outside Kerala" };
+/** The server's named SKU shortages (FG_PRIORITY_SKUS_V1), in its own order. A count or a row that does not hold together withholds the whole block; nothing is recounted here. */
+export function fgPriority(doc) {
+  const p = obj(dataOf(doc, "finished_goods")?.priority_skus);
+  if (p?.contract !== "FG_PRIORITY_SKUS_V1" || !Array.isArray(p.rows)) return null;
+  const n = Object.fromEntries([["out", "out_of_stock_skus"], ["nowhere", "no_stock_anywhere_skus"], ["low", "low_skus"], ["negative", "negative_skus"], ["missing", "not_assessed_skus"], ["positions", "positions"]].map(([k, c]) => [k, num(p[c])]));
+  const rows = p.rows.map((r) => ({ name: r?.item ? `${r.item}${num(r.pack_size) !== null ? `, ${fmtPkg(r.pack_size)} ${r.uom === "Nos" ? "nos" : r.uom || ""}`.trimEnd() : ""}` : "", market: FG_MARKET[r?.market], out: r?.state === "OUT_OF_STOCK", state: r?.state, stock: num(r?.stock), demand: num(r?.monthly_demand), mos: num(r?.mos) }));
+  if (Object.values(n).some((v) => v === null || v < 0) || n.nowhere > n.out || n.out + n.low > n.positions || rows.length > n.positions || (n.positions > 0 && !rows.length)
+    || rows.some((r) => !r.name || r.market === undefined || !FG_STATE.has(r.state) || r.stock === null || !(r.demand > r.stock) || r.mos === null || r.mos < 0 || r.mos >= 1 || r.out !== (r.stock === 0))) return null;
+  return { ...n, rows };
+}
+/** Sales by the customer's district (SALES_DISTRICTS_V1), only when it covers the same sales as the territory ranking beside it; otherwise null and the region ranking stands. */
+export function salesDistricts(doc) {
+  const d = obj(dataOf(doc, "sales_territory")?.districts), whole = rankRows(doc, "sales_territory").totals?.cur?.sales ?? null, total = num(d?.scope_value);
+  if (d?.contract !== "SALES_DISTRICTS_V1" || !Array.isArray(d.rows) || total === null || whole === null || Math.abs(total - whole) >= 0.005) return null;
+  const rows = d.rows.filter(obj).map((r) => ({ key: r.key, label: String(r.label || "Name not recorded"), current: num(r.sales_value), share: num(r.contribution_pct) })).filter((r) => r.current !== null).sort((a, b) => b.current - a.current);
+  return rows.length ? { rows, total, without: d.complete === true ? num(d.without_district_value) : null, count: d.complete === true ? num(d.districts) : null } : null;
+}
 // Origin split of the commercial finished-goods position, exactly as the scope analytics state it (stock_value_by_origin, skus_traded). Traded stock is
 // bought-in goods held for resale: it is part of the commercial stock value and has no manufacturing cover. Absent fields are unavailable, never zero.
 export function fgOrigin(doc) {
@@ -573,29 +616,6 @@ export function fgOrigin(doc) {
   if (skus === 0 && (traded === null || traded === 0)) return null; // nothing traded is held: nothing to add
   return { traded, manufactured, skus };
 }
-// Named SKU evidence comes only from the governed FG alert rows already in the document (zero_demand_stock: positive forecast and explicitly recorded zero
-// stock; low_demand_cover: positive stock under one month of forecast), via their server-listed affected entities, which are SKU-and-godown positions.
-// The deployed alert catalogue returns counts and no entities for these rules, so `critical` stays null until the server lists them (see the server
-// dependency in PERIODIC_REPORTING_ON_DEMAND.md). When entities are listed, a stock-out with demonstrated demand outranks everything else, and the item is
-// called "most critical" only when the server itself ranked it (a numeric rank); otherwise it is one listed example, chosen deterministically.
-const pick1 = (o, keys) => { for (const k of keys) if (o[k] !== undefined && o[k] !== null && o[k] !== "") return o[k]; return null; };
-const fgAlertRow = (doc, rule) => { const d = dataOf(doc, "alerts"); return arr(d?.rows).find((r) => new RegExp(`(^|[._])${rule}$`).test(String(r.key || ""))) || null; };
-function fgEntity(e, rule) {
-  const o = obj(e) ? e : {};
-  const name = pick1(o, ["sku_name", "name", "label", "item", "product_name", "entity_name"]);
-  return { name: name === null ? null : String(name), rule, stock: num(pick1(o, ["stock_packs", "stock", "stock_qty", "available"])), demand: num(pick1(o, ["monthly_packs", "monthly_forecast", "forecast", "demand"])), cover: num(pick1(o, ["months_of_cover", "cover_months", "mos"])), location: pick1(o, ["godown_name", "godown", "godown_code", "location"]), rank: num(pick1(o, ["rank", "criticality_rank"])), id: pick1(o, ["sku_id", "entity_id", "id"]) };
-}
-export function fgCritical(doc) {
-  const zr = fgAlertRow(doc, "zero_demand_stock"), lr = fgAlertRow(doc, "low_demand_cover");
-  const head = (r) => (r ? { findings: num(r.findings), denominator: num(r.denominator), evidenceDate: r.evidence_date || null, state: r.state || null } : null);
-  const ents = [...arr(zr?.affected_entities).map((e) => fgEntity(e, "zero_demand_stock")), ...arr(lr?.affected_entities).map((e) => fgEntity(e, "low_demand_cover"))].filter((e) => e.name);
-  const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-  const order = (a, b) => (a.rule === b.rule ? 0 : a.rule === "zero_demand_stock" ? -1 : 1) || ((a.rank ?? Infinity) - (b.rank ?? Infinity) || 0) || ((b.demand ?? -Infinity) - (a.demand ?? -Infinity) || 0) || cmp(a.name, b.name) || cmp(String(a.id ?? ""), String(b.id ?? ""));
-  ents.sort(order);
-  const top = ents[0] || null;
-  return { zeroDemand: head(zr), lowCover: head(lr), entities: ents, critical: top, ranked: !!(top && top.rank !== null && ents.filter((e) => e.rule === top.rule).every((e) => e.rank !== null) && fgCoverage(doc)?.complete && head(top.rule === "zero_demand_stock" ? zr : lr)?.findings !== null), assessed: !!(zr || lr) };
-}
-
 // Stock cover above six months, from the seven governed coverage statuses: distinct SKUs and the stock value they hold, with their share of all SKUs and of
 // the overall stock value. It is a cover measure only: high cover is never evidence of obsolete or unusable stock. Null when the document does not carry it.
 export function fgHighCover(doc) {
@@ -624,7 +644,7 @@ export function finAged90(fin) {
 // Dates come from the source evidence the server returned, never from the day the report was generated. Where inventory sources carry different dates no
 // common cut-off is invented: each source keeps its own date.
 const ymd = (v) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
-const SOURCE_KIND = { rm: "Raw materials", plm: "Packing materials", consumable: "Consumables", fuel: "Fuel", RM: "Raw materials", PM: "Packing materials", IND: "Indirect materials" };
+const SOURCE_KIND = { rm: "Raw Materials", plm: "Packing Materials", consumable: "Indirect Materials & Utilities", fuel: "IND fuel", RM: "Raw Materials", PM: "Packing Materials", IND: "Indirect Materials & Utilities" };
 export function sourceDates(doc) {
   const fg = dataOf(doc, "finished_goods") ? inventoryVm(doc, "finished_goods") : null, mat = dataOf(doc, "materials") ? inventoryVm(doc, "materials") : null, fin = dataOf(doc, "finance") ? financeVm(doc) : null;
   const pipe = sec(doc, "pipeline"), cons = dataOf(doc, "material_shortages") ? constraintsVm(doc) : null;
@@ -680,13 +700,12 @@ export function managementMarkers(doc) {
   // Production and Materials markers come from the independent stage-aware evidence (periodic-reporting-evidence.js evidenceMarkers); this model states no blocked or shortage reading.
   out.production = { tone: "unknown", text: "Material evidence not assessed", short: "Not assessed" };
   out.materials = out.production;
-  // Finished goods: stock-outs with demonstrated demand are the most urgent; zero or low cover without demand evidence is a watch item.
-  const cov = fgCoverage(doc), crit = fgCritical(doc);
-  const zd = crit.zeroDemand?.findings;
+  // Finished goods: a stock-out with forecast demand, judged over the godowns that supply the SKU, is the most urgent; zero or low cover alone is a watch item.
+  const cov = fgCoverage(doc), so = fgPriority(doc)?.out ?? 0;
   // Absence is asserted only from complete evidence: partial evidence can name what it observed but never proves that nothing else is wrong.
   const obs = cov ? [cov.zero > 0 ? `${cov.zero} with no stock` : null, cov.below1 > 0 ? `${cov.below1} under 1 month` : null].filter(Boolean).join(", ") : "";
   out.fg = !cov ? { tone: "unknown", text: "Stock cover not assessed", short: "Not assessed" }
-    : zd > 0 ? { tone: "urgent", text: `${zd} stock-out${zd === 1 ? "" : "s"} with demand`, short: "Stock-outs with demand" }
+    : so > 0 ? { tone: "urgent", text: `${so} stock-out${so === 1 ? "" : "s"} with demand`, short: "Stock-outs with demand" }
     : cov.zero > 0 || cov.below1 > 0 || cov.negative > 0 ? { tone: "watch", text: obs || "Negative stock recorded", short: "Low or zero stock" }
     : !cov.complete || cov.unavailable > 0 ? { tone: "unknown", text: cov.complete ? `Cover not available for ${cov.unavailable} SKU${cov.unavailable === 1 ? "" : "s"}` : "Stock cover not fully assessed", short: "Not fully assessed" }
     : { tone: "ok", text: "No stock-outs or low cover", short: "No stock-outs or low cover" };

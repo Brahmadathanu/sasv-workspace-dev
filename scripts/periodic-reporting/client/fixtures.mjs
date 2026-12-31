@@ -538,13 +538,13 @@ export const SUPPLY_ROWS = [
 ];
 export function withSupply(doc, { state = "CURRENT", access = "full", rows = SUPPLY_ROWS, notAssessed = true, generation = 7, newer = state === "INTERIM" } = {}) {
   const d = structuredClone(doc), gen = { id: 7, assessed_at: "2026-12-25T08:30:00+05:30", queue_month: "2026-12-01", rm_stock_as_of: "2026-12-25", pm_stock_as_of: "2026-12-25", newer_stock_loaded: newer };
-  const items = rows.map(([kind, name, uom, b, ip, short, ind, coverage], i) => ({ kind, stock_item_id: i + 1, name, uom, impact_rank: i + 1, batches_short: b, batches_in_process_short: ip, batches_own_need_exceeds_stock: 0, batches_competing: b,
+  const items = rows.map(([kind, name, uom, b, ip, short, ind, coverage, own = 0], i) => ({ kind, stock_item_id: i + 1, name, uom, impact_rank: i + 1, batches_short: b, batches_in_process_short: ip, batches_own_need_exceeds_stock: own, batches_competing: b - own,
     short_qty: short, stock_qty: 100, outstanding_indent_qty: coverage === "NOT_ASSESSED" ? null : ind, uncovered_qty: coverage === "NOT_ASSESSED" ? null : Math.max(short - ind, 0), coverage, reason: coverage === "NOT_ASSESSED" ? "GENERATION_MISMATCH" : null, receiving_only: false }));
   const not = notAssessed ? [{ kind: "RM", stock_item_id: 90, name: "Synthetic processed herb (Sudhi)", batches: 4, reason: "STOCK_ITEM_NOT_LINKED" }, { kind: "RM", stock_item_id: 91, name: "Synthetic gram (D)", batches: 1, reason: "NEGATIVE_STOCK" }] : [];
   const n = (k, f) => items.filter((x) => x.kind === k && f(x)).length, cls = (k) => ({ materials: n(k, () => true), short: n(k, () => true), full: n(k, (x) => x.coverage === "FULL"), part: n(k, (x) => x.coverage === "PART"), none: n(k, (x) => x.coverage === "NONE"), coverage_not_assessed: n(k, (x) => x.coverage === "NOT_ASSESSED"), shortage_not_assessed: not.filter((x) => x.kind === k).length, receiving_only: 0 });
   const sh = d.sections.material_shortages.data;
   sh.material_priority_v1 = { ...sh.material_priority_v1, supply: state === "UNAVAILABLE" ? { state, reason: "SETS_DO_NOT_MATCH_GENERATION", generation: gen } : { state, generation: gen, short: { RM: n("RM", () => true), PM: n("PM", () => true) }, not_assessed: not },
-    kinds: ["RM", "PM"].map((kind) => { const list = items.filter((x) => x.kind === kind).map((x, i) => ({ material_id: x.stock_item_id, material: x.name, uom: x.uom, rank: i + 1, impact_rank: x.impact_rank, affected_batches: x.batches_short, deficit_batches: 0, competing_demand_batches: x.batches_short, requirement_lines: x.batches_short, batches_short: x.batches_short, batches_in_process_short: x.batches_in_process_short }));
+    kinds: ["RM", "PM"].map((kind) => { const list = items.filter((x) => x.kind === kind).map((x, i) => ({ material_id: x.stock_item_id, material: x.name, uom: x.uom, rank: i + 1, impact_rank: x.impact_rank, affected_batches: x.batches_short, deficit_batches: x.batches_own_need_exceeds_stock, competing_demand_batches: x.batches_competing, requirement_lines: x.batches_short, batches_short: x.batches_short, batches_in_process_short: x.batches_in_process_short }));
       return { kind, assessed_batches: 200, actionable_batches: list.length ? Math.max(...list.map((x) => x.batches_short)) : 0, distinct_batches_by_class: {}, actionable_batches_by_queue_state: {}, ranked_items: list.length, items_included: list.length, items: list, sum_of_item_batches: list.reduce((a, x) => a + x.batches_short, 0) }; }) };
   if (access === "full") d.sections.material_quantities = { section: "material_quantities", status: "AVAILABLE", data: { contract: "MATERIAL_REQUIREMENT_QUANTITIES_V1", state: "ESTABLISHED", planning_month: "2026-12-01", stock_as_of: "2026-12-25", counts: {}, items: {},
     supply_position: state === "UNAVAILABLE" ? { state, contract: "MATERIAL_SUPPLY_POSITION_V1", generation: gen } : { state, contract: "MATERIAL_SUPPLY_POSITION_V1", generation: { ...gen, id: generation }, summary: { RM: cls("RM"), PM: cls("PM") }, items, not_assessed: not,
@@ -555,6 +555,38 @@ export function withSupply(doc, { state = "CURRENT", access = "full", rows = SUP
   if (access !== "full") for (const sec of Object.values(d.sections)) { // the server removes indent-derived indirect quantities without procurement access (P4)
     const p = sec?.data?.ind_requirement_priority;
     if (p?.items) p.items = p.items.map((i) => ({ ...i, outstanding_indent_qty: null, net_requirement_qty: null, recommended_qty: null, cover_ratio: null, procurement_restricted: true }));
+  }
+  return d;
+}
+
+// SYNTHETIC management indicators (migration 20261231090000): sales by district and finished goods by godown. Invented names and figures; the amounts add up to the document's own totals.
+export const INDICATOR_ROWS = [
+  ["PM", "Synthetic cap 28 mm", "Nos", 41, 11, 64000, 5000, "PART", 9], ["PM", "Synthetic carton 450 ml", "Nos", 26, 7, 18500, 18500, "FULL", 2], ["PM", "Synthetic label 200 ml", "Nos", 17, 5, 9200, 0, "NONE", 5], ["PM", "Synthetic bottle 100 ml", "Nos", 30, 0, 7400, 9000, "FULL", 0],
+  ["RM", "Synthetic dried root A", "Kg", 24, 9, 420.5, 100, "PART", 9], ["RM", "Synthetic base oil B", "Kg", 19, 6, 310, 310, "FULL", 0], ["RM", "Synthetic resin C", "Kg", 12, 4, 36.2, 0, "NONE", 4], ["RM", "Synthetic seed D", "Kg", 28, 0, 95, 0, "NONE", 3], ["RM", "Synthetic salt E", "Kg", 3, 0, 4.5, 10, "FULL", 0],
+];
+export function withIndicators(doc, { districts = true, godowns = true, priority = true } = {}) {
+  const d = structuredClone(doc), t = d.sections.sales_territory?.data, f = d.sections.finished_goods?.data;
+  if (districts && t) {
+    const total = t.periods.find((p) => p.key === "CURRENT").scope?.sales_value ?? t.periods.find((p) => p.key === "CURRENT").selection.sales_value, r2 = (x) => Math.round(x * 100) / 100;
+    const un = t.rows.filter((r) => r.key === null).reduce((a, r) => a + (r.current?.sales_value || 0), 0), left = total - un;
+    const parts = [0.55, 0.2, 0.15].map((x) => r2(left * x)); parts.push(r2(left - parts.reduce((a, x) => a + x, 0)));
+    t.districts = { contract: "SALES_DISTRICTS_V1", from: d.from, to: d.to, complete: true, scope_value: total, without_district_value: r2(un), districts: 4,
+      rows: ["Synthetic District One", "Synthetic District Two", "Synthetic District Three", "Synthetic District Four"].map((label, i) => ({ key: String(i + 1), label, sales_value: parts[i], contribution_pct: r2((parts[i] / total) * 100) })) };
+  }
+  if (t && !t.unassigned_reasons) {
+    const un = t.rows.filter((r) => r.key === null).reduce((a, r) => a + (r.current?.sales_value || 0), 0), link = Math.round(un * 20) / 100;
+    if (un) t.unassigned_reasons = [{ status: "KYC_INCOMPLETE", sales_value: Math.round((un - link) * 100) / 100, source_ledgers: 31 }, { status: "IDENTITY_UNMAPPED", sales_value: link, source_ledgers: 6 }];
+  }
+  if (godowns && f) {
+    const v = f.scope.stock_value;
+    f.by_godown = { contract: "FG_BY_GODOWN_V1", low_cover_months: 1, low_excludes_out_of_stock: true, demand_basis: "SKU_GODOWN_FORECAST", rows: [["HO_IK", "Synthetic Godown North", v.ik, 340, 21, 44, 0, 0], ["HO_OK", "Synthetic Godown South", v.ok, 290, 63, 38, 1, 2], ["KKD", "Synthetic Depot East", v.kkd, 260, 34, 29, 0, 0]]
+      .map(([code, name, stock_value, applicable_skus, out_of_stock_skus, low_skus, negative_skus, not_assessed_skus]) => ({ code, name, stock_value, applicable_skus, out_of_stock_skus, low_skus, negative_skus, not_assessed_skus })) };
+  }
+  if (priority && f) {
+    const row = ([item, pack_size, uom, market, stock, monthly_demand], i) => ({ rank: i + 1, sku_id: 9000 + i, item, pack_size, uom, market, state: stock ? "LOW" : "OUT_OF_STOCK", stock, monthly_demand, mos: Math.round((stock / monthly_demand) * 1000) / 1000 });
+    f.priority_skus = { contract: "FG_PRIORITY_SKUS_V1", mos_basis: "STOCK_CHECKER", low_mos_below: 1, out_of_stock_skus: 18, no_stock_anywhere_skus: 6, low_skus: 27, negative_skus: 1, not_assessed_skus: 9, positions: 47,
+      rows: [["Synthetic Rasayanam A", 100, "g", "KERALA", 410, 5200], ["Synthetic Thailam B", 200, "mL", "ALL", 0, 1450], ["Synthetic Choornam C", 50, "g", "OUTSIDE_KERALA", 0, 960], ["Synthetic Arishtam D", 450, "mL", "KERALA", 340, 1280], ["Synthetic Gulika E", 100, "Nos", "ALL", 95, 870],
+        ["Synthetic Lepam F", 15, "g", "OUTSIDE_KERALA", 45, 640], ["Synthetic Keram G", 200, "mL", "KERALA", 0, 520], ["Synthetic Syrup H", 100, "mL", "ALL", 210, 700], ["Synthetic Kanji I", 500, "g", "ALL", 0, 310]].map(row) };
   }
   return d;
 }

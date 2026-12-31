@@ -60,7 +60,7 @@ test("changing the report while a read is pending discards it: no export of the 
   await p.waitForTimeout(1500);
   assert.equal(await p.locator(".pr-lens .pr-doc").count(), 0); assert.equal(await enabled(p, "pdf"), false);
   await p.click('[data-act="run"]'); await shown(p); await ready(p);
-  assert.match(await p.locator(".pr-lens .pr-doc").innerText(), /Sales in November/);
+  assert.match(await p.locator(".pr-lens .pr-doc").innerText(), /Sales[\s\S]*November/);
   await app.close();
 });
 
@@ -203,7 +203,7 @@ test("infographic: 'No sales data available' stays inside the Sales card for the
     const doc = JSON.parse((await app.mock.handle("ei_periodic_report_document_v1", { p_kind: kind, p_end: end })).text);
     Object.assign(doc.sections.sales.data.prior_year, { observed_mapped_amount: null, status: "UNAVAILABLE", source_watermark: null, unavailable_reason: "NO_TRANSACTIONS_RECORDED", availability: { state: "AVAILABLE_THROUGH_REQUEST", latest_mapped_date: "2026-12-14" } });
     const m = await p.evaluate(async ([doc, v]) => { const { briefingHtml } = await import(`./js/periodic-reporting-brief.js?v=${v}`), host = document.createElement("div"); host.className = "pr-cardhost"; host.style.cssText = "position:fixed;left:0;top:0;width:540px"; host.innerHTML = briefingHtml(doc, { exportedAt: new Date("2026-12-15T05:00:00Z") }); document.body.append(host); await document.fonts.ready;
-      const card = host.querySelector(".ig-sales"), edge = card.getBoundingClientRect().right, at = [...card.querySelectorAll("*")].map((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().right; }); const out = { text: card.textContent, over: Math.max(...at) - edge }; host.remove(); return out; }, [doc, TOKEN_A]);
+      const card = host.querySelector(".mi-sales"), edge = card.getBoundingClientRect().right, at = [...card.querySelectorAll("*")].map((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().right; }); const out = { text: card.textContent, over: Math.max(...at) - edge }; host.remove(); return out; }, [doc, TOKEN_A]);
     assert.match(m.text, /No sales data available/, kind); assert.ok(m.over <= 0, `${kind}: text passes the card edge by ${m.over}px`);
   }
   await app.close();

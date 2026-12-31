@@ -1,15 +1,15 @@
 // Periodic Management Reporting — management report composition (daily, weekly, monthly).
 // Builds HTML strings from a document of sections (the complete on-demand report or the restricted preview). One composition feeds three outputs:
 // the screen/A4 report, the portrait share cards and the annexures. It displays server figures; it derives none.
-import { KINDS, SECTION_LABELS, statusInfo, reasonLabel, scopeLabel, fmtDate, fmtInstant, periodLabel } from "./periodic-reporting-contract.js?v=20261229-pr38";
-import { esc } from "./periodic-reporting-charts.js?v=20261229-pr38";
-import { briefingHtml, briefingCards, dashboardHtml } from "./periodic-reporting-brief.js?v=20261229-pr38";
-import { story } from "./periodic-reporting-story.js?v=20261229-pr38";
-import * as M from "./periodic-reporting-model.js?v=20261229-pr38";
-import * as E from "./periodic-reporting-evidence.js?v=20261229-pr38";
-import { diagnosticsModel, diagnosticsButton } from "./periodic-reporting-diagnostics.js?v=20261229-pr38";
-import { readinessHtml } from "./periodic-reporting-readiness.js?v=20261229-pr38";
-import { detailHtml } from "./periodic-reporting-detail.js?v=20261229-pr38";
+import { KINDS, SECTION_LABELS, statusInfo, reasonLabel, scopeLabel, fmtDate, fmtInstant, periodLabel } from "./periodic-reporting-contract.js?v=20261230-pr42";
+import { esc } from "./periodic-reporting-charts.js?v=20261230-pr42";
+import { briefingHtml, dashboardHtml } from "./periodic-reporting-brief.js?v=20261230-pr42";
+import { story } from "./periodic-reporting-story.js?v=20261230-pr42";
+import * as M from "./periodic-reporting-model.js?v=20261230-pr42";
+import * as E from "./periodic-reporting-evidence.js?v=20261230-pr42";
+import { diagnosticsModel, diagnosticsButton } from "./periodic-reporting-diagnostics.js?v=20261230-pr42";
+import { readinessHtml } from "./periodic-reporting-readiness.js?v=20261230-pr42";
+import { detailHtml } from "./periodic-reporting-detail.js?v=20261230-pr42";
 
 
 
@@ -45,10 +45,9 @@ export function readinessStrip(doc, ctx) {
 export function screenHtml(doc, ctx = {}) {
   const v = story(doc, ctx), btn = diagnosticsButton(ctx.diag, diagnosticsModelOf(ctx)), strip = readinessStrip(doc, ctx);
   const wrap = (cls, inner) => `<article class="pr-doc pr-story ps-screen pr-kind-${esc(doc.kind)} ${cls}" data-report="${esc(doc.report_id || "")}">${strip}${inner}</article>`;
-  const cards = briefingCards(doc);
-  if (doc.generation_state === "PREVIEW" || !cards.length) return wrap("ps-gated", v.areas.join(""));
+  if (doc.generation_state === "PREVIEW" || !["sales", "production_summary", "pipeline", "finished_goods", "materials", "material_shortages", "finance"].some((k) => M.sec(doc, k))) return wrap("ps-gated", v.areas.join(""));
   const det = {}; for (const id of ["sales", "production", "fg", "materials", "finance"]) if (detailHtml(doc, id)) det[id] = true;
-  return wrap("", dashboardHtml(doc, det, "", btn));
+  return wrap("", dashboardHtml(doc, det, btn));
 }
 // Source notes and data status: a reference view for the report's preparers, after the annexures. It is not part of the report or any export.
 export function sourceNotesHtml(doc) {

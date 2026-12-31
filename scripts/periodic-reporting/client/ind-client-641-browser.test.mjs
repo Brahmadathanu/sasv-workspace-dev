@@ -17,7 +17,7 @@ for (const [w, h] of [[320, 640], [390, 844], [768, 1024], [1280, 900]]) {
     await p.click('[data-act="run"]'); await p.waitForSelector(".pr-lens .pr-doc");
     assert.equal(app.mock.st.calls.filter((c) => c.args?.p_section === "exception_diagnostics").length, 0, "generating the report reads no diagnostics");
     // the compact button ends the Materials Inventory card; the list opens in an accessible dialog
-    await p.click('.pr-lens .ps-c-materials #prDiagBtn');
+    await p.click('.pr-lens .mi-materials #prDiagBtn');
     await p.waitForSelector('#prOv .ps-dlg[role="dialog"] [data-diag-group]', { timeout: 20000 });
     await p.evaluate(() => document.querySelectorAll(".pr-lens details").forEach((d) => { d.open = true; })); // phones open each category on request
     const info = await p.evaluate(() => { const d = document.querySelector("#prOv .ps-dlg"), r = d.getBoundingClientRect(); return { overflow: document.documentElement.scrollWidth - innerWidth, text: document.querySelector(".pr-lens .pr-doc").innerText, diag: d.innerText, modal: d.getAttribute("aria-modal"), focusIn: d.contains(document.activeElement) || document.activeElement === d, locked: document.body.classList.contains("pr-modal-open"), full: Math.round(r.width) >= innerWidth - 1 && Math.round(r.height) >= innerHeight - 1, wide: [...d.querySelectorAll("*")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length, wideNames: [...d.querySelectorAll("*")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 3).map((e) => e.tagName + "." + e.className + ":" + Math.round(e.getBoundingClientRect().right)).join(","), panelCard: !!document.querySelector('.pr-lens [data-panel="diag"]') }; });
@@ -41,7 +41,7 @@ for (const [w, h] of [[320, 640], [390, 844], [768, 1024], [1280, 900]]) {
     assert.equal(app.mock.st.calls.filter((c) => c.args?.p_section === "exception_diagnostics").length, 1, "reopening does not read again");
     await p.click("[data-d=materials]"); await p.waitForSelector(".ps-dlg");
     const dlg = await p.evaluate(() => ({ overflow: document.documentElement.scrollWidth - innerWidth, text: document.querySelector(".ps-dlg").innerText }));
-    assert.equal(dlg.overflow, 0); assert.match(dlg.text, /Indirect materials \(consumables and fuel\): priority/); assert.match(dlg.text, /15 of 27/); assert.match(dlg.text, /Box Strap White 12 MM - 5 KG/); assert.match(dlg.text, /Gross requirement/); assert.match(dlg.text, /On open indents/); assert.match(dlg.text, /early indications?, not purchase recommendations/i);
+    assert.equal(dlg.overflow, 0); assert.match(dlg.text, /Indirect Materials & Utilities \(IND\): priority/); assert.match(dlg.text, /15 of 27/); assert.match(dlg.text, /Box Strap White 12 MM - 5 KG/); assert.match(dlg.text, /Gross requirement/); assert.match(dlg.text, /On open indents/); assert.match(dlg.text, /early indications?, not purchase recommendations/i);
     if (SHOTS) await p.screenshot({ path: `${SHOTS}/ind-detail-${w}.png`, fullPage: false });
     await p.keyboard.press("Escape");
     await app.close();

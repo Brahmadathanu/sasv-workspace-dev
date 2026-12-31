@@ -1,7 +1,7 @@
 // In-memory model of the six ei_periodic_*_v1 RPCs (semantics of migration 20261215174138). Used only by client tests and
 // the fixture preview. It returns raw HTTP-shaped { status, text } so the client's real transport, error mapping and lossless
 // parsing are exercised. It is a SIMULATION: it does not prove production behaviour.
-import { buildSections, wipDoc, bankDoc, deptDoc, ctxFor, capsPreset, withSupply } from "./fixtures.mjs";
+import { buildSections, wipDoc, bankDoc, deptDoc, ctxFor, capsPreset, withSupply, withIndicators } from "./fixtures.mjs";
 const STAGE_OK = (a) => Array.isArray(a) && a.length > 0 && a.every((x) => ["WIP", "FG_BULK", "BOTTLED"].includes(x)) && new Set(a).size === a.length;
 
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -106,7 +106,7 @@ export function createMock(opts = {}) {
     const r = await handle(name, args);
     if (!opts.supply || r.status !== 200 || name !== "ei_periodic_report_document_v1") return r;
     const d = JSON.parse(r.text);
-    return d.sections?.material_shortages?.data ? ok(withSupply(d, { ...opts.supply, access: "none" })) : r;
+    return d.sections?.material_shortages?.data ? ok(((x) => (opts.indicators ? withIndicators(x) : x))(withSupply(d, { ...opts.supply, access: "none" }))) : r;
   };
   const transport = async ({ name, args }) => served(name, args);
   return { st, handle: served, transport };

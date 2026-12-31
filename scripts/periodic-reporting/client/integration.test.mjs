@@ -7,7 +7,7 @@ import path from "node:path";
 import os from "node:os";
 import { execFileSync } from "node:child_process";
 import { startServer, launch, openApp } from "./harness.mjs";
-import { IND_EI_INTEGRATION_BRANCH, IND_EI_INTEGRATION_SERVER_BLOBS, EI_RELIABILITY_BRANCH, EI_RELIABILITY_SERVER_BLOBS } from "../../wp10-g2-safeguards/ei-approved-delta.mjs";
+import { IND_EI_INTEGRATION_BRANCH, IND_EI_INTEGRATION_SERVER_BLOBS, EI_RELIABILITY_BRANCH, EI_RELIABILITY_SERVER_BLOBS, EI_MANAGEMENT_BRANCH, EI_MANAGEMENT_SERVER_BLOBS } from "../../wp10-g2-safeguards/ei-approved-delta.mjs";
 
 const root = new URL("../../../", import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, root), "utf8");
@@ -45,8 +45,8 @@ test("existing wiring is untouched: service worker and module registry unchanged
   const entries = git("diff", "--name-status", "--no-renames", "origin/main", "--", "supabase/migrations").split("\n").filter(Boolean).map((l) => { const [status, p] = l.split("\t"); return { status, path: p, blob: status === "D" ? null : git("hash-object", p) }; });
   // The integration branch (issue #641) additionally carries the already-deployed IND and evidence migrations, each admitted by exact path AND exact blob, on that head branch only.
   const headBranch = process.env.GITHUB_HEAD_REF || git("branch", "--show-current");
-  // The reliability branch (PR #726) carries one more owner-approved migration, on the same terms.
-  const extra = headBranch === IND_EI_INTEGRATION_BRANCH ? IND_EI_INTEGRATION_SERVER_BLOBS : headBranch === EI_RELIABILITY_BRANCH ? EI_RELIABILITY_SERVER_BLOBS : {};
+  // The reliability branch (PR #726) carries one more owner-approved migration, on the same terms; the management branch one that is approved for development and testing only.
+  const extra = headBranch === IND_EI_INTEGRATION_BRANCH ? IND_EI_INTEGRATION_SERVER_BLOBS : headBranch === EI_RELIABILITY_BRANCH ? EI_RELIABILITY_SERVER_BLOBS : headBranch === EI_MANAGEMENT_BRANCH ? EI_MANAGEMENT_SERVER_BLOBS : {};
   assert.deepEqual(migrationViolations(entries, { ...APPROVED_MIGRATION_ADDITIONS, ...extra }), []);
 });
 
@@ -347,12 +347,12 @@ test("Download PDF is a concise vector A4 management report: summary, sections, 
   const f = pdfFacts(bytes);
   assert.equal(f.images, 0, "no raster image anywhere in the PDF");
   const raw = Buffer.from(bytes).toString("latin1");
-  for (const h of ["What needs attention", "Sales Performance", "Production", "Finished Goods", "Materials", "Finance", "Reporting basis"]) assert.ok(raw.includes(h), h);
+  for (const h of ["Active batches", "Receivables to payables", "Sales Performance", "Production", "Finished Goods", "Materials", "Finance Position", "Reporting basis"]) assert.ok(raw.includes(h), h);
   assert.ok(!/Proof of reported figures|Management Alerts|sasv:daily/.test(raw), "no proof chapter, alerts chapter or technical report id");
   const tmp = path.join(os.tmpdir(), `pr-${process.pid}.pdf`); fs.writeFileSync(tmp, bytes);
   const pageTxt = execFileSync("pdftotext", ["-layout", tmp, "-"], { encoding: "utf8" }).split("\f");
   const firstAnnex = pageTxt.findIndex((t) => /Annexure A/.test(t)), mainPages = firstAnnex === -1 ? f.pages : firstAnnex;
-  assert.ok(mainPages >= 3 && mainPages <= 8, `a concise main report (${mainPages} pages before the annexure; ${f.pages} in all)`);
+  assert.ok(mainPages >= 2 && mainPages <= 8, `a concise main report (${mainPages} pages before the annexure; ${f.pages} in all)`);
   assert.match(Buffer.from(bytes).toString("latin1"), /Page \d+ of \d+/, "page numbering");
   await app.close();
 });
@@ -477,8 +477,8 @@ test("screen: no title block; prepared time by the Generate button; key figures 
   const t = await p.locator(".pr-reportview").innerText();
   assert.doesNotMatch(t, /Santhigiri|Daily Management Brief|Source notes|data status|sasv:/i);
   assert.match(await p.locator(".pr-tl .pr-prep").innerText(), /^Prepared /);
-  assert.equal(await p.locator(".mg-band > *").count(), 5, "five headline figures");
-  assert.ok(await p.locator('.ps-card [data-act="detail"]').count() >= 4, "each card opens its supporting detail");
+  assert.equal(await p.locator(".mi-cards > .mi-card").count(), 5, "the five management cards");
+  assert.ok(await p.locator('.mi-card [data-act="detail"]').count() >= 4, "each card opens its supporting detail");
   assert.equal(await p.locator(".ps-fold").count(), 0);
   await p.click('[data-act="view"][data-v="notes"]');
   assert.match(await p.locator(".pr-notesview").innerText(), /Not part of the report or its exports/);
@@ -495,10 +495,10 @@ test("screen: views are tabs without counts; only the report scrolls; More detai
   const m = await p.evaluate(() => { const l = document.querySelector(".pr-lens"), s = document.querySelector(".pr-scroll"); return { lensFixed: l.scrollHeight <= l.clientHeight + 1, reportScrolls: s.scrollHeight > s.clientHeight }; });
   assert.ok(m.lensFixed, "the lens itself does not scroll"); assert.ok(m.reportScrolls, "the report scrolls");
   assert.equal(await p.locator(".ps-card.ps-c-alerts").count(), 0, "no standalone Management Alerts card");
-  const before = await p.evaluate(() => document.querySelector(".ps-cards").getBoundingClientRect().height);
+  const before = await p.evaluate(() => document.querySelector(".mi-cards").getBoundingClientRect().height);
   await p.click('[data-act="detail"][data-d="sales"]');
   await p.waitForSelector(".ps-dlg");
-  assert.equal(await p.evaluate(() => document.querySelector(".ps-cards").getBoundingClientRect().height), before, "opening detail moves nothing");
+  assert.equal(await p.evaluate(() => document.querySelector(".mi-cards").getBoundingClientRect().height), before, "opening detail moves nothing");
   assert.match(await p.locator(".ps-dlg").innerText(), /by territory/i);
   assert.equal(await p.locator(".ps-db svg, .ps-db .pr-donut, .ps-db .pr-heat").count(), 0, "no charts in the overlay");
   await p.keyboard.press("Escape");

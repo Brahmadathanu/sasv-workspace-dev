@@ -1,12 +1,12 @@
 // Periodic Management Reporting — the "More detail" overlay of each on-screen card.
 // Compact ERP tables and plain figures only (no charts, no tiles). Every number is a server figure; nothing is derived beyond shares the server returned.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, periodLabel } from "./periodic-reporting-contract.js?v=20261229-pr38";
-import { esc } from "./periodic-reporting-charts.js?v=20261229-pr38";
-import * as M from "./periodic-reporting-model.js?v=20261229-pr38";
-import * as E from "./periodic-reporting-evidence.js?v=20261229-pr38";
-import { matrixModel, numericCol } from "./periodic-reporting-matrix.js?v=20261229-pr38";
-import { materialsView } from "./periodic-reporting-management.js?v=20261229-pr38";
-import { inrWords, longDate, pipelineTable, coverStatus, materialsMatrix, priorityMaterialLine } from "./periodic-reporting-brief.js?v=20261229-pr38";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, periodLabel } from "./periodic-reporting-contract.js?v=20261230-pr42";
+import { esc } from "./periodic-reporting-charts.js?v=20261230-pr42";
+import * as M from "./periodic-reporting-model.js?v=20261230-pr42";
+import * as E from "./periodic-reporting-evidence.js?v=20261230-pr42";
+import { matrixModel, numericCol } from "./periodic-reporting-matrix.js?v=20261230-pr42";
+import { materialsView, managementView, SHORTAGE_BASIS, QUANTITY_BASIS, INDIRECT_BASIS, COVERAGE_LABEL, PACKED_LABEL, ACTIVITY_BASIS, FG_SHORTAGE_BASIS, FG_NO_PRIORITY } from "./periodic-reporting-management.js?v=20261230-pr42";
+import { inrWords, longDate, pipelineTable, materialsMatrix, priorityMaterialLine } from "./periodic-reporting-brief.js?v=20261230-pr42";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation, STATUS_TEXT } from "./ei-alerts-model.js?ei-r8=24";
 
@@ -43,7 +43,11 @@ function sales(doc) {
   const tot = M.dataOf(doc, "sales_territory") ? M.rankRows(doc, "sales_territory").totals : null;
   if (tot && (tot.cur || tot.pre || tot.ya)) out.push(table(["SKU units and customers", { h: labs[0], n: 1 }, { h: labs[1], n: 1 }, { h: labs[2], n: 1 }],
     [["SKU units billed", "billed"], ["Actual SKU units", "actual"]].map(([l, f]) => [esc(l), esc(pk(tot.cur?.[f])), esc(pk(tot.pre?.[f])), esc(pk(tot.ya?.[f]))]).concat([["Purchasing customers (distinct)", ...["cur", "pre", "ya"].map((p) => esc(fmtInt(tot[p]?.customers)))]]), "Volume in the period"));
-  const wide = [rankTable(doc, "sales_territory", "Territory", "By territory"), rankTable(doc, "sales_products", "Product", "By product"), rankTable(doc, "sales_skus", "SKU", "By SKU")].filter(Boolean);
+  const ms = managementView(doc).sales, share = (x) => (x === null || x === undefined ? "—" : esc(fmtPct(x)));
+  if (ms.held) out.push(note(ms.held));
+  if (ms.basis === "district" && ms.territories.length) out.push(table(["District", { h: "Sales value", n: 1 }, { h: "Share", n: 1 }], ms.territories.map((r) => [esc(r.label), esc(money(r.current)), share(r.share)]), `By district (leading ${fmtInt(ms.territories.length)})`));
+  if (ms.unmapped) out.push(kv([["All unmapped sales", esc([ms.unmapped.value, ms.unmapped.share].filter(Boolean).join(", "))], ...ms.unmapped.causes.map((c) => [c.label.charAt(0).toUpperCase() + c.label.slice(1), esc(money(c.value))])], "Unmapped sales by cause"), note("Unmapped sales are never counted as a territory. A territory is called leading without qualification only when its lead over the next one is larger than the unmapped sales."));
+  const wide = [rankTable(doc, "sales_territory", ms.basis === "district" ? "Region" : "Territory", ms.basis === "district" ? "By region" : "By territory"), rankTable(doc, "sales_products", "Product", "By product"), rankTable(doc, "sales_skus", "SKU", "By SKU")].filter(Boolean);
   if (k === "weekly" && M.dataOf(doc, "sales_daily")) {
     const r = M.salesDaily(doc);
     wide.push(table(["Day", { h: "Sales value", n: 1 }], r.map((x) => [esc(fmtDate(x.from)), esc(x.amount != null ? money(x.amount) : x.text || "Not reported")]), "By day"));
@@ -79,30 +83,28 @@ function production(doc) {
     if (hx) out.push(kv([["Historical transferred-only positions", esc(fmtInt(hx.batches))], ["Treatment", "Kept apart from the active pipeline; listed in Annexure H"]], "Historical record (not in the active pipeline)"));
   }
   if (M.sec(doc, "material_shortages") || M.sec(doc, "pipeline")) out.push(evidenceDetail(doc, E.independentEvidence(doc), E.queueDiagnostic(doc)));
-  if (pw.activity) out.push(kv([["Bulk received", pw.activity.receipts.length ? pw.activity.receipts.map((r) => `${esc(fmtQty(r.qty))} ${esc(uom(r.uom))}`).join(" · ") : M.noReceipts(pw.activity)], ["Units packed", esc(M.activityReading(pw.activity, "filled").text)], ["Units transferred to finished goods", esc(M.activityReading(pw.activity, "transferred").text)]], `Activity during ${noun}`));
-  { const t = M.activityNote(pw.activity, noun); if (t) out.push(note(t)); }
+  if (pw.activity) out.push(kv([["Bulk received", pw.activity.receipts.length ? pw.activity.receipts.map((r) => `${esc(fmtQty(r.qty))} ${esc(uom(r.uom))}`).join(" · ") : M.noReceipts(pw.activity)], [PACKED_LABEL, esc(managementView(doc).production.packedLine)], ["Transferred to FG stores", esc(managementView(doc).production.transferredLine)]], `Activity during ${noun}`));
+  { const t = M.activityNote(pw.activity, noun); if (t) out.push(note(t)); if (pw.activity) out.push(note(ACTIVITY_BASIS)); }
   const wide = [];
   if (k !== "daily" && p.pct !== undefined && p.applied !== undefined) wide.push(kv([["Plan batches", esc(fmtInt(p.applied))], ["With a recorded receipt", `${esc(fmtInt(p.withReceipt))}${p.pct != null ? ` (${esc(fmtPct(p.pct))})` : ""}`], ...(p.through ? [["Read through", esc(fmtDateShort(p.through))]] : [])], "Monthly plan"));
   const fy = k === "monthly" ? M.prodSummary(doc, "production_fytd") : null;
-  if (fy) wide.push(kv([["Bulk received", fy.receipts.length ? fy.receipts.map((r) => `${esc(fmtQty(r.qty))} ${esc(uom(r.uom))}`).join(" · ") : M.noReceipts(fy)], ["Units packed", esc(fmtInt(fy.filling?.packs))], ["Units transferred to finished goods", esc(fmtInt(fy.transfer?.packs))]], "Activity, financial year to date"));
+  if (fy) wide.push(kv([["Bulk received", fy.receipts.length ? fy.receipts.map((r) => `${esc(fmtQty(r.qty))} ${esc(uom(r.uom))}`).join(" · ") : M.noReceipts(fy)], ["Bottling/packing completed, packs", esc(fmtInt(fy.filling?.packs))], ["Transferred to FG stores, packs", esc(fmtInt(fy.transfer?.packs))]], "Activity, financial year to date"));
   return { title: "Production Performance", sub: "Current batch position and recorded activity", body: out.join("") + (wide.length ? `<div class="ps-two">${wide.join("")}</div>` : ""), fine: "The current position is read when the report is generated; the activity figures are recorded during the selected period. A recorded receipt is not evidence that a batch is complete. Material planning evidence is not a physical shortage, stoppage or readiness reading." };
 }
 
 function fg(doc) {
   const f = M.dataOf(doc, "finished_goods") ? M.inventoryVm(doc, "finished_goods") : null;
   if (!f) return { title: "Finished Goods", sub: "", body: "" };
-  const s = f.scope || {}, cov = M.fgCoverage(doc), cr = M.fgCritical(doc), sd = M.sourceDates(doc).fg;
+  const s = f.scope || {}, cov = M.fgCoverage(doc), sd = M.sourceDates(doc).fg;
   const dateRow = sd.asOf ? [["Stock as at", esc(fmtDate(sd.asOf))]] : sd.read ? [["Read on", `${esc(fmtDate(sd.read))} (the stock source records no as-at date)`]] : [];
   const rows = [["SKUs with stock", `${esc(fmtInt(s.skus_with_stock))} of ${esc(fmtInt(s.skus))}`], ["Stock value", esc(money(s.stock_value?.overall))], ...((fo) => (fo ? [["Held traded stock (included)", `${esc(fo.traded !== null ? money(fo.traded) : "not available")}${fo.skus !== null ? ` · ${esc(fmtInt(fo.skus))} SKUs` : ""}${fo.manufactured !== null ? ` · manufactured ${esc(money(fo.manufactured))}` : ""}`]] : []))(M.fgOrigin(doc)), ...dateRow];
   const act = [];
   if (cov) act.push(["SKUs with zero stock", esc(fmtInt(cov.zero))], ["SKUs under one month of cover (stock above zero)", esc(fmtInt(cov.below1))], ["SKUs with negative stock", esc(fmtInt(cov.negative))]);
-  if (cr.zeroDemand?.findings != null) act.push(["Zero-stock positions with recorded demand", `${esc(fmtInt(cr.zeroDemand.findings))}${cr.zeroDemand.denominator != null ? ` of ${esc(fmtInt(cr.zeroDemand.denominator))} assessed SKU-and-godown positions` : ""}`]);
-  if (cr.lowCover?.findings != null) act.push(["Under-one-month positions with recorded demand", esc(fmtInt(cr.lowCover.findings))]);
-  const c = cr.critical;
-  if (c) act.push(["Critical stock item", `${esc(c.name)}${c.location ? `, ${esc(String(c.location).replace(/_/g, " "))}` : ""}${c.stock != null ? `; ${esc(fmtPkg(c.stock))} packs in stock` : ""}${c.demand != null ? `; demand ${esc(fmtPkg(c.demand))} packs a month` : ""}; ${esc(coverStatus(c).toLowerCase().replace(/^out of stock$/, "out of stock"))}`]);
+  const { godowns: gd, priority: pk } = managementView(doc).fg;
+  const godowns = (gd ? table(["Godown", { h: "Stock value", n: 1 }, { h: "Share", n: 1 }], gd.rows.map((r) => [esc(r.name), esc(r.value), esc(r.share === null ? "—" : fmtPct(r.share * 100))]), "Stock value by godown") + (gd.gap ? note(gd.gap) : "") : "")
+    + (pk ? (pk.rows.length ? table(["SKU", "Market", "State", { h: "In stock", n: 1 }, { h: "Monthly demand", n: 1 }, { h: "MOS", n: 1 }, { h: "Short of one month", n: 1 }], pk.rows.map((r) => [esc(r.name), esc(r.market || "All"), r.out ? "Out of stock" : "Low", esc(r.stockText), esc(r.demandText), esc(r.mosText), esc(r.gapText)]), `Priority SKU shortages, in packs${pk.positions > pk.rows.length ? ` (first ${fmtInt(pk.rows.length)} of ${fmtInt(pk.positions)})` : ""}`) : note("No SKU is short.")) + note(`${fmtInt(pk.out)} SKUs out of stock, ${fmtInt(pk.low)} low. ${pk.apart}`.trim()) + note(FG_SHORTAGE_BASIS) : note(FG_NO_PRIORITY));
   const statusTbl = cov ? table(["Stock cover (every SKU in exactly one status)", { h: "SKUs", n: 1 }, { h: "Stock value", n: 1 }], cov.rows.map((r) => [esc(r.label), esc(fmtInt(r.skus)), esc(r.value === null ? (r.skus === 0 ? "—" : "n/a") : money(r.value))]).concat([[`<b>All SKUs</b>`, `<b>${esc(fmtInt(cov.sum))}</b>`, `<b>${esc(cov.valueSum === null ? "n/a" : money(cov.valueSum))}</b>`]]), "Items by stock cover") : "";
-  const gap = c ? "" : note(cr.assessed ? "Named SKU evidence is not part of this report yet: the governed finished-goods alerts return counts but no listed items. A named most-critical SKU needs a server addition (see the on-demand reporting documentation)." : "Named SKU evidence comes from the governed finished-goods alerts, which are not part of this report for your access.");
-  return { title: "Finished Goods", sub: sd.asOf ? `Stock as at ${fmtDate(sd.asOf)}` : "Latest stock position", body: `<div class="ps-two">${act.length ? kv(act, "Priority items") : ""}${kv(rows, "Position")}</div>${statusTbl}${gap}`, fine: "A stock-out with recorded demand is more actionable than a zero-stock SKU without demand evidence. Positions are SKU-and-godown pairs; SKUs are counted once in exactly one cover status." };
+  return { title: "Finished Goods", sub: sd.asOf ? `Stock as at ${fmtDate(sd.asOf)}` : "Latest stock position", body: `<div class="ps-two">${act.length ? kv(act, "All godowns together") : ""}${kv(rows, "Position")}</div>${godowns}${statusTbl}`, fine: "Items by stock cover take every SKU over all godowns together, with or without demand, so their zero-stock count differs from the shortages above." };
 }
 
 function materials(doc) {
@@ -111,15 +113,15 @@ function materials(doc) {
   if (sh && !sh.readable) out.push(note("The material constraint lines come from an earlier server basis (book-stock gaps inferred before the current evidence contract). They are listed in the annexure but are not counted, ranked or described as shortages."));
   if (sh && sh.readable) {
     const r = [["Book-stock deficit lines (material-by-batch)", esc(sh.complete ? fmtInt(sh.lines) : sh.lines ? `${fmtInt(sh.lines)} observed; the line evidence is incomplete` : "not established; the line evidence is incomplete")], ["Distinct materials with a deficit", esc(fmtInt(sh.materials))], ["Distinct batches affected", esc(fmtInt(sh.batches))]];
-    r.push(["Lines by kind", `${esc(fmtInt(sh.rm))} raw · ${esc(fmtInt(sh.pm))} packing`]);
+    r.push(["Lines by kind", `${esc(fmtInt(sh.rm))} RM · ${esc(fmtInt(sh.pm))} PM`]);
     const top = sh.ranked.slice(0, 8);
-    out.push(`<div class="ps-two">${kv(r, "Dated book-stock evidence")}${top.length ? table(["Material", "Kind", "Unit", { h: "Batches", n: 1 }, { h: "Lines", n: 1 }, { h: "Uncovered after reservation", n: 1 }], top.map((x) => [esc(x.name), x.kind === "PM" ? "Packing" : "Raw", esc(x.uom ? uom(x.uom) : "mixed"), esc(fmtInt(x.batches)), esc(fmtInt(x.lines)), esc(x.uncovered !== null && x.uom ? `${fmtQty(x.uncovered)} ${uom(x.uom)}` : "not available")]), "Materials with a book-stock deficit on the most batches") : ""}</div>`);
+    out.push(`<div class="ps-two">${kv(r, "Dated book-stock evidence")}${top.length ? table(["Material", "Kind", "Unit", { h: "Batches", n: 1 }, { h: "Lines", n: 1 }, { h: "Uncovered after reservation", n: 1 }], top.map((x) => [esc(x.name), x.kind === "PM" ? "PM" : "RM", esc(x.uom ? uom(x.uom) : "mixed"), esc(fmtInt(x.batches)), esc(fmtInt(x.lines)), esc(x.uncovered !== null && x.uom ? `${fmtQty(x.uncovered)} ${uom(x.uom)}` : "not available")]), "Materials with a book-stock deficit on the most batches") : ""}</div>`);
   }
   const be = M.blockerEvidence(doc);
   if (be) {
     for (const kind of ["RM", "PM"]) {
       const c = be.cats[kind]; if (!c) continue;
-      const nm = kind === "RM" ? "Raw material" : "Packing material";
+      const nm = kind === "RM" ? "Raw Material" : "Packing Material";
       out.push(`<div class="ps-two">${kv([["Active batches assessed", esc(c.assessed === null ? "not assessed" : fmtInt(c.assessed))], ["Queue batches flagged", esc(c.blocked === null ? "not assessed" : fmtInt(c.blocked))], ["Explained by a named material", esc(c.explained === null ? "not assessed" : fmtInt(c.explained))], ["Without a resolved reason", esc(c.unexplained === null ? "not assessed" : fmtInt(c.unexplained))], ["Flag lines", esc(c.lines === null ? "not assessed" : fmtInt(c.lines))], ["Evidence", esc(String(c.state).replace(/_/g, " ").toLowerCase())]], `${nm} queue allocation flags`)}${c.items.length ? table(["Material", { h: "Queue batches flagged", n: 1 }, { h: "Lines", n: 1 }], c.items.slice(0, 10).map((x) => [esc(x.name), esc(fmtInt(x.batches)), esc(fmtInt(x.lines))]), `${nm}s named on the most flagged queue batches`) : ""}</div>`);
       if (c.reasons.length) out.push(table(["Flag reason", { h: "Batches", n: 1 }, { h: "Lines", n: 1 }], c.reasons.map((x) => [esc(M.blockerClassLabel(x.cls)), esc(x.batches === null ? "—" : fmtInt(x.batches)), esc(x.lines === null ? "—" : fmtInt(x.lines))]), `${nm} queue flags by reason`));
     }
@@ -142,7 +144,7 @@ function materials(doc) {
       const rec = E.splitRecords(pv.records), recTable = (rows, last, title) => table(["Raw material", "Unit", { h: "Batches", n: 1 }, last], rows.slice(0, 12).map((r) => [esc(r.name), esc(r.uom || "—"), esc(r.batches === null ? "—" : fmtInt(r.batches)), esc(r.label)]), title);
       if (rec.defects.length) out.push(recTable(rec.defects, "Stock-record issue", "Stock records to correct (raw materials, batches not yet started)"));
       if (rec.other.length) out.push(recTable(rec.other, "Reading", "Other raw-material checks, not record defects (batches not yet started)"));
-      if (pv.ind) out.push(note(`Indirect materials: ${pv.indHead}. ${pv.ind}`));
+      if (pv.ind) out.push(note(`Indirect Materials & Utilities: ${pv.indHead}. ${pv.ind}`));
       if (pv.exc) {
         out.push(kv([["Active batches assessed", esc(fmtInt(pv.exc.evidence))], ["No recorded recipe", esc(fmtInt(pv.exc.recipe))], ["No packing-material basis", esc(fmtInt(pv.exc.pack))], ["Both", esc(fmtInt(pv.exc.both))]], "Requirement exceptions (distinct batches)"));
         out.push(table(["Packing material reading", { h: "Batches", n: 1 }, "Action"], pv.exc.pm.filter((c) => c.n).map((c) => [esc(c.label), esc(fmtInt(c.n)), esc(c.action)]), "Packing material: what needs doing"));
@@ -154,8 +156,9 @@ function materials(doc) {
   if (mc) {
     const T = materialsMatrix(mc);
     out.push(table(T.head.map((h, i) => (i ? { h, n: 1 } : h)), T.rows.map((r) => [esc(r.label), ...r.cells.map((c) => esc(c))]), "Stock by category"));
-    const pr = mc.cols.filter((c) => c.code !== "UNCLASSIFIED").map((c) => [esc(c.short), c.priority ? esc(c.priority.name) : "Not available", esc(c.priority ? priorityMaterialLine(c.priority) : "No evidence in this document")]);
-    out.push(table(["Category", "Priority material", "Basis"], pr, "Priority material by category"));
+    // zero stock or low cover alone is an observation, never a shortage
+    const lc = materialsView(doc).lowCover;
+    if (lc) out.push(note(`IND item with the lowest recorded cover: ${lc.name}, ${lc.stock === 0 ? "no recorded stock" : `${Number(lc.cover).toLocaleString("en-IN", { maximumFractionDigits: 1 })} months of cover`}. This is an observation on recorded use, not an established shortage: check whether the item is still used or has been replaced.`));
   }
   if (m) {
     const s = m.scope || {}, cats = (m.categories || []).filter((c) => Number(c.known_value) > 0);
@@ -175,6 +178,8 @@ function materials(doc) {
 function finance(doc) {
   const out = [];
   const f = M.dataOf(doc, "finance") ? M.financeVm(doc) : null;
+  const pos = managementView(doc).finance.position;
+  if (pos) out.push(kv([["Net payables", esc(money(pos.payables))], ["Net receivables", esc(money(pos.receivables))], ["Receivables to payables", esc(pos.coverage ?? "Not shown")], ["Difference", esc(pos.text || "Not available")]], "Position"), note(`${pos.why ? `${pos.why} ` : ""}This compares two recorded balances. It does not measure cash or the ability to pay.`));
   if (f?.groups?.length) {
     const labs = M.bandLabels(f.bounds);
     const cols = ["Days outstanding", ...f.groups.slice(0, 3).map((g) => ({ h: g.label, n: 1 }))];
@@ -212,17 +217,20 @@ const BUILD = { sales, production, fg, materials, finance, alerts };
 export const DETAIL_IDS = Object.keys(BUILD);
 // ---- shortages and their cover by approved indents (issue #641): the full list behind the Materials card, and the materials that could not be assessed. -----
 export function unassessedHtml(groups) {
-  return groups.length ? `<h3>Materials not assessed: ${esc(fmtInt(groups.reduce((a, g) => a + g.materials.length, 0)))}</h3><p class="ps-fn">The same materials the report counts as not assessed. They are not confirmed shortages.</p>${groups.map((g) => `<p class="ps-fn"><b>${esc(g.cause)} (${esc(fmtInt(g.materials.length))}).</b> ${esc(g.action)}</p>${table(["Material", "Class", { h: "Batches", n: 1 }], g.materials.map((m) => [esc(m.name), esc(m.kind === "PM" ? "Packing" : "Raw"), esc(fmtInt(m.batches))]))}`).join("")}` : "";
+  return groups.length ? `<h3>Materials not assessed: ${esc(fmtInt(groups.reduce((a, g) => a + g.materials.length, 0)))}</h3><p class="ps-fn">The same materials the report counts as not assessed. They are not confirmed shortages.</p>${groups.map((g) => `<p class="ps-fn"><b>${esc(g.cause)} (${esc(fmtInt(g.materials.length))}).</b> ${esc(g.action)}</p>${table(["Material", "Class", { h: "Batches", n: 1 }], g.materials.map((m) => [esc(m.name), esc(m.kind === "PM" ? "PM" : "RM"), esc(fmtInt(m.batches))]))}`).join("")}` : "";
 }
 function supplyDetail(doc) {
   const m = materialsView(doc);
   if (m.state === "D") return note([m.headline, m.lastAssessed, m.why].filter(Boolean).join(" "));
-  const head = `${m.interimText ? note(m.interimText) : ""}${m.note ? note(m.note) : ""}<h3>${esc(m.headline)}</h3>`, cls = (r) => (r.kind === "PM" ? "Packing" : "Raw");
-  if (m.access !== "FULL") return head + (m.rows.length ? table(["Material", "Class", { h: "Batches short", n: 1 }, { h: "In WIP", n: 1 }], m.rows.map((r) => [esc(r.name), cls(r), esc(fmtInt(r.batches)), esc(fmtInt(r.inProcess))])) : "") + unassessedHtml(m.notAssessed);
-  return head + note("Indent approval does not confirm ordering or receipt. Batches short are split into those whose own need exceeds the recorded stock and those claimed by other batches too.")
-    + (m.rows.length ? table(["Material", "Class", { h: "Batches", n: 1 }, { h: "In WIP", n: 1 }, { h: "Own need / shared", n: 1 }, { h: "Short by", n: 1 }, { h: "In stock", n: 1 }, { h: "Outstanding indents", n: 1 }, { h: "Not covered", n: 1 }, "Cover"],
+  const head = `${m.interimText ? note(m.interimText) : ""}${m.note ? note(m.note) : ""}<h3>${esc(m.headline)}</h3>`, cls = (r) => (r.kind === "PM" ? "PM" : "RM");
+  // the whole population by class and cause, then every material in the shared order; nothing is left out of it
+  const n = (v) => esc(v === null ? "—" : fmtInt(v)), classes = note(INDIRECT_BASIS) + (m.short.total ? note(SHORTAGE_BASIS) + (m.access === "FULL" ? note(QUANTITY_BASIS) : "") + table(["RM and PM shortages", { h: "Short", n: 1 }, { h: "In ongoing production", n: 1 }, { h: "Stock below a batch’s need", n: 1 }, { h: "Only shared demand", n: 1 }], m.critical.map((c) => [esc(`${c.label} (${c.kind})`), n(c.short), n(c.inProduction), n(c.belowNeed), n(c.sharedOnly)])) : "");
+  if (m.access !== "FULL") return head + classes + (m.rows.length ? table(["Material", "Class", { h: "Batches short", n: 1 }, { h: "In production", n: 1 }, "Cause"], m.rows.map((r) => [esc(r.name), cls(r), n(r.batches), n(r.inProcess), esc(r.cause)])) : "") + unassessedHtml(m.notAssessed);
+  const v = m.indentValue, cover = m.short.total ? table(["Cover by approved indents", { h: "Materials", n: 1 }], m.coverage.map((c) => [esc(COVERAGE_LABEL[c.code]), n(c.n)])) + (v ? note(`Outstanding indent value ${v.known}: approved indents not recorded as received.${v.olderValue ? ` ${v.older} was approved over 180 days ago.` : ""}${v.withoutValue ? ` ${fmtInt(v.withoutValue)} of ${fmtInt(v.lines)} lines have no value yet.` : ""}`) : "") : "";
+  return head + classes + cover + note("Indent approval does not confirm ordering or receipt. Batches short are split into those whose own need exceeds the recorded stock and those claimed by other batches too.")
+    + (m.rows.length ? table(["Material", "Class", { h: "Batches", n: 1 }, { h: "In production", n: 1 }, { h: "Own need / shared", n: 1 }, { h: "Short quantity", n: 1 }, { h: "In stock", n: 1 }, { h: "Approved indents, not received", n: 1 }, { h: "Not covered by indents", n: 1 }, "Indent cover"],
         m.rows.map((r) => [esc(r.name), cls(r), esc(fmtInt(r.batches)), esc(fmtInt(r.inProcess)), esc(`${fmtInt(r.ownNeed)} / ${fmtInt(r.competing)}`), esc(r.short), esc(r.stock), esc(r.indent), esc(r.uncovered), esc(r.reason ? `${r.coverageLabel}: ${r.reason}` : r.coverageLabel)])) : "")
-    + (m.further?.available && m.further.items.length ? table(["Material", "Class", { h: "Further indent", n: 1 }, "Basis"], m.further.items.map((x) => [esc(x.name), cls(x), esc(x.qty), x.provisional ? "Provisional" : "Established"]), `Further indents needed for ${m.further.month}: whole month’s plan`) : "")
+    + (m.further && !m.further.available ? note(m.further.note) : "") + (m.further?.available && m.further.items.length ? table(["Material", "Class", { h: "Further indent", n: 1 }, "Basis"], m.further.items.map((x) => [esc(x.name), cls(x), esc(x.qty), x.provisional ? "Provisional" : "Established"]), `Further indents needed for ${m.further.month}: whole month’s plan`) : "")
     + unassessedHtml(m.notAssessed);
 }
 export function detailHtml(doc, id) {

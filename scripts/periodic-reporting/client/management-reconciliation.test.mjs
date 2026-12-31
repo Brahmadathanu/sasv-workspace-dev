@@ -25,10 +25,10 @@ for (const kind of ["daily", "weekly", "monthly"]) {
   test(`${kind}: no contradictions; stale source, unmapped sales and Indirect-materials status read the same on screen, infographic and PDF`, async () => {
     const doc = await get(kind), v = surfaces(doc);
     for (const [name, t] of Object.entries(v)) {
-      assert.match(t, /Consumables stock is stale/, `${name}: stale consumables evidence`);
+      assert.match(t, /Indirect Materials & Utilities stock is stale/, `${name}: stale consumables evidence`);
       // the infographic omits sales source coverage and indirect-material priority (issue 641 design, sections 6.5 and 7)
       if (name !== "info") assert.match(t, /312 of 5,400/, `${name}: unmapped sales disclosed`);
-      if (name !== "info") assert.match(t, /Indirect materials[^.]*(priority not established|Consumables stock update pending|Priority data unavailable)/i, `${name}: Indirect materials are never ranked by an alert the evidence does not support`);
+      if (name !== "info") assert.match(t, /Indirect Materials & Utilities[^.]*(priority not established|IND stock update pending|Priority data unavailable)/i, `${name}: Indirect materials are never ranked by an alert the evidence does not support`);
       assert.doesNotMatch(t, /no recorded mandatory requirement basis/i, `${name}: no blanket contradiction`);
       assert.doesNotMatch(t, /Packing-material priority is not established/i, `${name}: packing-material priority is established in this evidence`);
       assert.doesNotMatch(t, /\bundefined\b|\bNaN\b|\[object/, name);
@@ -57,7 +57,7 @@ test("a fully observed period states no coverage gap, and sales observation is a
 
 test("one stage palette: the PDF's stage fills are the shared colours and the infographic classes map to the same hex values", async () => {
   const doc = await get("monthly"), bytes = Buffer.from(buildReportPdf({ doc, annexures: buildAnnexures(doc) })).toString("latin1");
-  const rg = (hex) => [1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2), 16) / 255).toFixed(3).replace(/0+$/, "").replace(/\.$/, "")).join(" ");
+  const rg = (hex) => [1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2), 16) / 255).toFixed(3)).join(" ");
   const pw = M.productionView(doc), mx = pw.matrix;
   const states = mx.rows.filter((r) => r.batches > 0).map((r) => r.state);
   assert.ok(states.length >= 2);
