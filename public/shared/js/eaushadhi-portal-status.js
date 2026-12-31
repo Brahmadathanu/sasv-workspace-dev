@@ -72,13 +72,22 @@ export function portalBanner(stage, { status = null, approved = false, reopened 
   return approved ? model("Approved", "neutral", unlock, ["reopen"]) : null;
 }
 
-export function portalBannerHtml(banner, { canWrite = false } = {}) {
+/** Why this person cannot reopen, as the server reports it; empty when they can. */
+export const REOPEN_BLOCKS = Object.freeze({
+  REOPEN_SAME_PERSON: "You approved this product, so another approver must reopen it.",
+  APPROVER_ROLE_REQUIRED: "Only an approver can reopen this product.",
+});
+
+export function portalBannerHtml(banner, { canWrite = false, reopenBlock = "" } = {}) {
   if (!banner) return "";
+  const why = banner.actions.includes("reopen") ? REOPEN_BLOCKS[reopenBlock] || "" : "";
+  const text = why ? `${banner.text.startsWith("Locked.") ? "Locked." : banner.text} ${why}` : banner.text;
+  const off = (a) => (a === "reopen" && why ? " disabled" : "");
   const buttons = canWrite && banner.actions.length
-    ? `<span class="eap-portal-actions">${banner.actions.map((a) => `<button type="button" class="ea-btn eap-portal-btn" data-portal-action="${a}" title="${esc(PORTAL_ACTIONS[a].label)}" aria-label="${esc(PORTAL_ACTIONS[a].label)}">${ICONS[a]}<span class="eap-portal-label">${esc(PORTAL_ACTIONS[a].label)}</span></button>`).join("")}</span>`
+    ? `<span class="eap-portal-actions">${banner.actions.map((a) => `<button type="button" class="ea-btn eap-portal-btn" data-portal-action="${a}"${off(a)} title="${esc(off(a) ? why : PORTAL_ACTIONS[a].label)}" aria-label="${esc(PORTAL_ACTIONS[a].label)}">${ICONS[a]}<span class="eap-portal-label">${esc(PORTAL_ACTIONS[a].label)}</span></button>`).join("")}</span>`
     : "";
-  const info = `<button type="button" class="eap-info-btn eap-portal-info" aria-label="About ${esc(banner.chip)}" aria-expanded="false" data-eap-info data-info-title="${esc(banner.chip)}" data-info-action="${esc(banner.text)}">i</button>`;
-  return `<span class="eap-portal-chip" data-tone="${banner.tone}">${esc(banner.chip)}</span>${info}<span class="eap-portal-text">${esc(banner.text)}</span>${buttons}`;
+  const info = `<button type="button" class="eap-info-btn eap-portal-info" aria-label="About ${esc(banner.chip)}" aria-expanded="false" data-eap-info data-info-title="${esc(banner.chip)}" data-info-action="${esc(text)}">i</button>`;
+  return `<span class="eap-portal-chip" data-tone="${banner.tone}">${esc(banner.chip)}</span>${info}<span class="eap-portal-text">${esc(text)}</span>${buttons}`;
 }
 
 export function portalActionReady(key, draft) {

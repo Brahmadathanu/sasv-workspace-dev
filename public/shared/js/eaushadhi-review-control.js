@@ -1124,7 +1124,7 @@ function syncProductLock() {
     ? portalBanner(stage, { status: state.portalStatus, approved: whole, reopened, tab: state.tab })
     : null;
   if (!model && approved && state.tab === "composition" && !classicalEntry()) model = { chip: "Approved", tone: "neutral", actions: [], text: "Composition approved. To change it, open a line and reopen it." };
-  banner.innerHTML = portalBannerHtml(model, { canWrite: canWrite() });
+  banner.innerHTML = portalBannerHtml(model, { canWrite: canWrite(), reopenBlock: state.portalStatus?.reopen_block });
   banner.hidden = !model;
 }
 
