@@ -1678,6 +1678,70 @@ body.sasv-eaushadhi-review .reference-review-summary {
   margin: 0;
 }
 
+body.sasv-eaushadhi-review #mainPanel > section.ea-rail-list:not([hidden]) {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+}
+body.sasv-eaushadhi-review .eap-table--products.ea-map-table.is-readonly tbody tr.eap-row { cursor: default; }
+body.sasv-eaushadhi-review .ea-action-table td, body.sasv-eaushadhi-review .ea-action-table th { white-space: normal; }
+body.sasv-eaushadhi-review .ea-add-new { margin-left: 8px; text-align: center; }
+body.sasv-eaushadhi-review .ea-goes { margin: 10px 0 6px; color: var(--sasv-text-muted); font-size: var(--sasv-text-sm); }
+body.sasv-eaushadhi-review .eap-field[hidden] { display: none; }
+/* narrow screens: cards stay short, the facts run on as quiet text under the name */
+@media (max-width: 1180px) {
+  body.sasv-eaushadhi-review .ea-map-table tbody tr:not(.eap-row) { display: block; grid-column: 1 / -1; width: 100%; }
+  body.sasv-eaushadhi-review .ea-map-table td.empty-state { display: block; width: 100%; text-align: center; }
+  body.sasv-eaushadhi-review .ea-map-table td.empty-state .ea-add-new { display: block; margin: 8px auto 0; }
+  body.sasv-eaushadhi-review .eap-table--products.ea-map-table tbody tr.eap-row > td:not(.eap-col-id) { order: 5; display: block; flex: 0 1 auto; min-width: 0; color: var(--sasv-text-muted); font-size: var(--sasv-text-sm); line-height: 1.35; }
+  body.sasv-eaushadhi-review .eap-table--products.ea-map-table tbody tr.eap-row > td:not(.eap-col-id)::before { display: none; }
+  body.sasv-eaushadhi-review .eap-table--products.ea-map-table tbody tr.eap-row > td[data-label="Specific action"],
+  body.sasv-eaushadhi-review .eap-table--products.ea-map-table tbody tr.eap-row > td[data-label="Matches"] { color: var(--sasv-text); font-weight: 500; }
+  body.sasv-eaushadhi-review .eap-table--products.ea-map-table tbody tr.eap-row > td[data-label="Portal heading"] { flex-basis: 100%; }
+  body.sasv-eaushadhi-review .eap-table--products.ea-map-table tbody tr.eap-row > td[data-label="Portal heading"]::before,
+  body.sasv-eaushadhi-review .eap-table--products.ea-map-table tbody tr.eap-row > td[data-label="Diseases"]::before,
+  body.sasv-eaushadhi-review .eap-table--products.ea-map-table tbody tr.eap-row > td[data-label="Actions"]::before { display: inline; content: attr(data-label) ": "; width: auto; color: var(--sasv-text-muted); font-weight: 400; }
+  body.sasv-eaushadhi-review .eap-table--products.ea-map-table tbody tr.eap-row > td[data-empty] { display: none; }
+  /* Books and Documents: label beside the value instead of above it */
+  body.sasv-eaushadhi-review .eap-table--products.reference-dictionary-table tbody tr.eap-row > td:nth-child(n+4),
+  body.sasv-eaushadhi-review .ea-docs-table tbody tr.eap-row > td.ea-docs-fact,
+  body.sasv-eaushadhi-review .ea-docs-table tbody tr.eap-row > td.ea-docs-file { flex: 0 1 auto; min-width: 0; flex-direction: row; align-items: baseline; gap: 4px; font-size: var(--sasv-text-sm); }
+  body.sasv-eaushadhi-review .eap-table--products tbody tr.eap-row { gap: 3px 10px; padding-top: 7px; padding-bottom: 7px; }
+  body.sasv-eaushadhi-review .eap-table-scroll--list .eap-table--products tbody { gap: 6px; }
+  /* Licensed Products: the four stages keep two columns, with a short label beside each state */
+  body.sasv-eaushadhi-review .eap-table--products[aria-label="Licensed products"] tbody tr.eap-row > td:nth-child(n+4) { flex: 1 1 calc(50% - 5px); flex-direction: row; justify-content: flex-start; align-items: center; gap: 4px; }
+  body.sasv-eaushadhi-review .eap-table--products[aria-label="Licensed products"] tbody tr.eap-row > td:nth-child(n+4) .eap-pill { padding: 0 6px; gap: 4px; font-size: 11px; }
+  body.sasv-eaushadhi-review .eap-table--products[aria-label="Licensed products"] tbody tr.eap-row > td[data-label="Product Details"]::before { content: "Details"; }
+  body.sasv-eaushadhi-review .eap-table--products[aria-label="Licensed products"] tbody tr.eap-row > td[data-label="Composition"]::before { content: "Comp."; }
+  body.sasv-eaushadhi-review .eap-table--products[aria-label="Licensed products"] tbody tr.eap-row > td[data-label="QC Register"]::before { content: "QC"; }
+  body.sasv-eaushadhi-review .eap-table--products[aria-label="Licensed products"] tbody tr.eap-row > td[data-label="Documents"]::before { content: "Docs"; }
+}
+
+/* add / edit pop-up */
+body.sasv-eaushadhi-review dialog.ea-entry-modal { width: min(520px, calc(100vw - 24px)); max-width: none; max-height: calc(100vh - 24px); padding: 0; border: 0; border-radius: var(--sasv-radius-lg); background: var(--sasv-surface); color: var(--sasv-text); box-shadow: 0 18px 50px rgb(15 40 42 / 0.25); overflow: hidden; }
+body.sasv-eaushadhi-review dialog.ea-entry-modal::backdrop { background: rgb(15 23 42 / 0.5); }
+body.sasv-eaushadhi-review .ea-entry-card { display: flex; flex-direction: column; gap: 0; padding: 0; max-height: calc(100vh - 24px); margin: 0; }
+body.sasv-eaushadhi-review .ea-entry-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--sasv-border); }
+body.sasv-eaushadhi-review .ea-entry-head h2 { margin: 0; font-size: var(--sasv-text-lg, 18px); font-weight: 600; }
+body.sasv-eaushadhi-review .ea-entry-body { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; padding: 16px; }
+body.sasv-eaushadhi-review .ea-entry-field { display: flex; flex-direction: column; gap: 4px; margin: 0; }
+body.sasv-eaushadhi-review .ea-entry-field > label { color: var(--sasv-text-muted); font-size: var(--sasv-text-xs); font-weight: var(--sasv-fw-medium); letter-spacing: 0.04em; text-transform: uppercase; }
+body.sasv-eaushadhi-review .ea-entry-field input.sasv-control { box-sizing: border-box; width: 100%; min-width: 0; margin: 0; }
+body.sasv-eaushadhi-review .ea-entry-summary { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; padding: 10px 12px; border: 1px solid var(--sasv-action-primary-soft-border); border-radius: var(--sasv-radius-md); background: var(--sasv-action-primary-soft); font-size: var(--sasv-text-sm); }
+body.sasv-eaushadhi-review .ea-entry-summary dt { color: var(--sasv-text-muted); }
+body.sasv-eaushadhi-review .ea-entry-summary dd { margin: 0; font-weight: 500; }
+body.sasv-eaushadhi-review .ea-entry-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--sasv-border); }
+body.sasv-eaushadhi-review .ea-disease-problem { margin: 0 auto 0 0; }
+body.sasv-eaushadhi-review .ea-disease-problem:empty { display: none; }
+@media (max-width: 640px) {
+  body.sasv-eaushadhi-review dialog.ea-entry-modal { width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; }
+  body.sasv-eaushadhi-review .ea-entry-card { height: 100%; max-height: none; }
+  body.sasv-eaushadhi-review .ea-entry-body { flex: 1; }
+}
+body.sasv-eaushadhi-review textarea[data-auto="true"] { background: var(--sasv-bg); }
+
 body.sasv-eaushadhi-review .reference-review-summary dt { color: var(--muted, #64748b); }
 body.sasv-eaushadhi-review .reference-review-summary dd { margin: 0; font-weight: 600; }
 
@@ -1788,6 +1852,20 @@ body.sasv-eaushadhi-review .reference-work-create input {
   flex: 1;
   min-width: 0;
 }
+
+/* the same frame as the other add / edit pop-ups */
+body.sasv-eaushadhi-review dialog.reference-dictionary-modal { border: 0; border-radius: var(--sasv-radius-lg); box-shadow: 0 18px 50px rgb(15 40 42 / 0.25); }
+body.sasv-eaushadhi-review .reference-dictionary-modal .reference-dictionary-modal-card { padding: 0; gap: 0; margin: 0; }
+body.sasv-eaushadhi-review .reference-review-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--sasv-border); }
+body.sasv-eaushadhi-review .reference-dictionary-modal .reference-review-head h2 { font-weight: 600; overflow-wrap: anywhere; }
+body.sasv-eaushadhi-review .reference-dictionary-modal [data-reference-review-body] { gap: 16px; padding: 16px; }
+body.sasv-eaushadhi-review .reference-dictionary-modal .reference-review-section { gap: 6px; padding: 0; border: 0; }
+body.sasv-eaushadhi-review .reference-dictionary-modal .reference-review-section h3 { color: var(--sasv-text-muted); font-size: var(--sasv-text-xs); font-weight: var(--sasv-fw-medium); letter-spacing: 0.04em; text-transform: uppercase; }
+body.sasv-eaushadhi-review .reference-dictionary-modal .reference-done { padding: 9px 12px; border: 1px solid var(--sasv-action-primary-soft-border); border-radius: var(--sasv-radius-md); background: var(--sasv-action-primary-soft); color: var(--sasv-text); font-weight: 500; }
+body.sasv-eaushadhi-review .reference-dictionary-modal .ea-combo .ea-combo-input { box-sizing: border-box; width: 100%; margin: 0; }
+body.sasv-eaushadhi-review .reference-dictionary-modal .reference-btn { width: auto; min-height: var(--sasv-control-md); padding: 0 14px; }
+body.sasv-eaushadhi-review .reference-dictionary-modal .reference-btn .ea-btn-label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+body.sasv-eaushadhi-review .reference-dictionary-modal .modal-actions { display: flex; justify-content: flex-end; margin: 0; padding: 12px 16px; border-top: 1px solid var(--sasv-border); }
 
 body.sasv-eaushadhi-review .portal-field label {
   font-size: var(--sasv-text-xs);

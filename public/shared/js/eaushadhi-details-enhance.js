@@ -21,8 +21,6 @@ export const COMPOSITION_TITLES = Object.freeze([
 const NARROW = "(max-width: 760px)";
 const opened = new Set(); // cards the user unfolded, and notes the user opened, for the current product
 let activeProduct = null;
-let actionQuery = "";
-let outsideWired = false;
 
 const el = (tag, className, text) => {
   const node = document.createElement(tag);
@@ -35,7 +33,6 @@ function forgetIfOtherProduct(productId) {
   if (productId === activeProduct) return;
   activeProduct = productId;
   opened.clear();
-  actionQuery = "";
 }
 
 const fire = (node) => {
@@ -165,7 +162,7 @@ function standIn(source, input) {
 }
 
 // ---- type-to-search over a native <select> ---------------------------------------------------------------------
-export function searchableSelect(select) {
+export function searchableSelect(select, { onCreate, createLabel } = {}) {
   if (select.dataset.enhanced === "true" || !select.id) return;
   select.dataset.enhanced = "true";
   const wrap = el("div", "ea-combo");
@@ -176,12 +173,17 @@ export function searchableSelect(select) {
     input.placeholder = select.disabled ? "Not available yet" : "Type to search";
   };
   const { list, open } = dropdown(input, {
-    items: (needle) => matching(
-      [...select.options].filter((o) => o.value !== "" && !o.disabled)
-        .map((o) => ({ value: o.value, label: o.textContent.trim(), selected: o.value === select.value })),
-      needle,
-    ),
+    items: (needle) => {
+      const found = matching(
+        [...select.options].filter((o) => o.value !== "" && !o.disabled)
+          .map((o) => ({ value: o.value, label: o.textContent.trim(), hint: o.dataset.hint, selected: o.value === select.value })),
+        needle,
+      );
+      if (!found.length && needle && onCreate) return [{ value: NEW_TERM, label: createLabel(input.value.trim()) }];
+      return found;
+    },
     onPick: (value) => {
+      if (value === NEW_TERM) return onCreate(input.value.trim());
       if (select.value === value) return sync();
       select.value = value;
       sync();
@@ -244,10 +246,12 @@ function pill(name, disabled, remove) {
   return tag;
 }
 
+const NEW_TERM = "new:";
+
 // ---- pills over a comma-separated text box (diseases and conditions) -------------------------------------------
 const splitTerms = (text) => String(text || "").split(/[,;\n]+/).map((t) => t.trim()).filter(Boolean);
 
-function termPills(box, terms) {
+function termPills(box, terms, addTerm) {
   if (!box || box.dataset.enhanced === "true") return;
   box.dataset.enhanced = "true";
   const tags = el("div", "ea-tags");
@@ -265,12 +269,16 @@ function termPills(box, terms) {
       const chosen = new Set(splitTerms(box.value).map((t) => t.toLowerCase()));
       const found = matching(terms.filter((t) => !chosen.has(t.label.toLowerCase())), needle);
       const typed = input.value.trim();
-      if (typed && !chosen.has(typed.toLowerCase()) && !terms.some((t) => t.label.toLowerCase() === needle)) {
-        found.push({ value: typed, label: `Add \u201c${typed}\u201d` });
+      if (addTerm && typed && !chosen.has(typed.toLowerCase()) && !terms.some((t) => t.label.toLowerCase() === needle)) {
+        found.push({ value: `${NEW_TERM}${typed}`, label: `Add \u201c${typed}\u201d` });
       }
       return found;
     },
-    onPick: (value) => { input.value = ""; write([...splitTerms(box.value), value]); },
+    onPick: (value) => {
+      input.value = "";
+      if (value.startsWith(NEW_TERM)) addTerm(value.slice(NEW_TERM.length));
+      else write([...splitTerms(box.value), value]);
+    },
     emptyText: terms.length ? "No match" : "Type the condition, then choose Add",
   });
   render = () => {
@@ -325,7 +333,18 @@ function portalText(details) {
   box.dataset.linked = "true";
   const note = el("span", "ea-fact ea-fact--warn");
   box.after(note);
+  // older wording typed by hand stays until the diseases change; this replaces it on request
+  const rebuild = el("button", "eap-link", "Use the text from the diseases");
+  rebuild.type = "button";
+  rebuild.addEventListener("click", () => {
+    box.value = toPortalText(source?.value).text;
+    fire(box);
+    sync();
+  });
+  note.after(rebuild);
   const sync = () => {
+    const made = toPortalText(source?.value).text;
+    rebuild.hidden = box.dataset.auto !== "true" || box.disabled || Boolean(box.closest(".is-locked")) || !made || box.value === made;
     const { omitted } = toPortalText(source?.value);
     note.textContent = omitted ? `${omitted} left out to fit ${PORTAL_DISEASES_MAX} characters` : "";
     note.hidden = !omitted;
@@ -333,7 +352,9 @@ function portalText(details) {
   let auto = toPortalText(source?.value).text;
   const fill = () => {
     const next = toPortalText(source.value).text;
-    if (!box.readOnly && !box.disabled && (!box.value.trim() || box.value === auto) && box.value !== next) {
+    // the read-only box always follows the diseases; a box opened for a correction keeps what was typed
+    const follows = box.dataset.auto === "true" || (!box.readOnly && (!box.value.trim() || box.value === auto));
+    if (!box.disabled && !box.closest(".is-locked") && follows && box.value !== next) {
       box.value = next;
       box.dispatchEvent(new Event("input", { bubbles: true }));
     }
@@ -437,93 +458,25 @@ export function refreshQuickButtons({ details, actions, states = [] }) {
   details.prepend(bar);
 }
 
-export function enhanceProductDetails({ details, actions, productId, states = [], terms = [], notify = () => {} }) {
+export function enhanceProductDetails({ details, actions, productId, states = [], terms = [], addTerm = null, notify = () => {} }) {
   if (!details?.querySelector || typeof document === "undefined") return;
   forgetIfOtherProduct(productId);
   details.classList.add("ea-enhanced");
   details.querySelectorAll("select").forEach(searchableSelect);
   suggestInput(details.querySelector("#fldTitle"), COMPOSITION_TITLES);
-  termPills(details.querySelector("#fldDiseases"), terms);
+  termPills(details.querySelector("#fldDiseases"), terms, addTerm);
   portalCounter(details);
   actionButtons(details, notify);
   portalText(details);
   refreshQuickButtons({ details, actions, states });
 }
 
-// ---- pharmacological action: a multi-select list with removable pills ------------------------------------------
+// ---- pharmacological action: filled from the diseases, shown as pills -------------------------------------------
 export function enhancePharmActions({ actions, productId, notify = () => {} }) {
   if (!actions?.querySelector || typeof document === "undefined") return;
   forgetIfOtherProduct(productId);
   actions.classList.add("ea-enhanced");
   actionButtons(actions, notify);
-  const listHost = actions.querySelector(".action-vocab-list");
-  if (!listHost) return;
-  const items = [...listHost.querySelectorAll(".action-vocab-item")];
-  const chosen = items.map((item) => item.querySelector("input")).filter((box) => box.checked);
-  const tags = el("div", "ea-tags");
-  if (!chosen.length) tags.append(el("span", "ea-fact ea-fact--warn", "None selected"));
-  for (const box of chosen) tags.append(pill(box.dataset.actionVocabToggle, box.disabled, () => box.click()));
-  actions.querySelector(".ea-tags")?.remove();
-
-  let picker = actions.querySelector(".ea-picker");
-  if (!picker) {
-    picker = el("div", "ea-picker");
-    const search = comboInput("fldActionSearch");
-    search.classList.add("ea-action-search");
-    search.autocomplete = "off";
-    search.setAttribute("role", "combobox");
-    search.setAttribute("aria-label", "Search pharmacological actions");
-    search.setAttribute("aria-expanded", "false");
-    search.value = actionQuery;
-    listHost.before(picker);
-    picker.append(search, listHost);
-    listHost.hidden = true;
-    const show = (on) => {
-      listHost.hidden = !on;
-      search.setAttribute("aria-expanded", String(on));
-      picker.classList.toggle("is-open", on);
-    };
-    search.addEventListener("focus", () => show(true));
-    search.addEventListener("click", () => show(true));
-    search.addEventListener("input", (event) => {
-      event.stopPropagation();
-      actionQuery = search.value;
-      show(true);
-      filterActions(listHost, actionQuery);
-    });
-    search.addEventListener("change", (event) => event.stopPropagation());
-    picker.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape" || listHost.hidden) return;
-      event.preventDefault();
-      event.stopPropagation();
-      search.focus();
-      show(false);
-    });
-    if (!outsideWired) {
-      outsideWired = true;
-      document.addEventListener("pointerdown", (event) => closePickers(event.target), true);
-      document.addEventListener("focusin", (event) => closePickers(event.target), true);
-    }
-  }
-  picker.before(tags);
-  const search = picker.querySelector("input");
-  search.disabled = items.length > 0 && items.every((item) => item.querySelector("input").disabled);
-  search.placeholder = search.disabled ? "Locked" : `Select from ${items.length} actions, or type to search`;
-  filterActions(listHost, actionQuery);
-}
-
-function filterActions(listHost, query) {
-  const needle = query.trim().toLowerCase();
-  for (const item of listHost.querySelectorAll(".action-vocab-item")) item.hidden = !item.textContent.toLowerCase().includes(needle);
-}
-
-function closePickers(target) {
-  for (const picker of document.querySelectorAll(".ea-picker.is-open")) {
-    if (picker.contains(target)) continue;
-    picker.classList.remove("is-open");
-    picker.querySelector(".action-vocab-list").hidden = true;
-    picker.querySelector("input").setAttribute("aria-expanded", "false");
-  }
 }
 
 // ---- hover messages: the browser's own tooltip can run past the window edge, so the page draws them itself ----

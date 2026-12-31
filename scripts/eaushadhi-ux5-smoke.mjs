@@ -73,7 +73,8 @@ check(
   control.includes('await leaveProduct("backToQueueBtn")')
     && /async function leaveProduct\(returnFocus = "backToQueueBtn"\) \{\s*if \(!\(await confirmLeaveDirty\(returnFocus\)\)\) return false;/.test(control)
     && control.includes('await confirmLeaveDirty("homeBtn")')
-    && control.includes('await confirmLeaveDirty("eaNav-terminology")'),
+    && control.includes('await closeProductForRail("eaNav-terminology")')
+    && control.includes("if (!(await confirmLeaveDirty(returnFocus))) return false;"),
   "Goal 2 leave confirm is awaited at exit paths",
 );
 const openProductFn = control.slice(

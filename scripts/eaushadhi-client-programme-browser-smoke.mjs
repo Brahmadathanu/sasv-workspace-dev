@@ -412,7 +412,7 @@ async function railIsTopLevelOnly() {
   try {
     await h.open();
     const ids = await h.page.evaluate(() => [...document.querySelectorAll("#eaRailList [data-nav]")].map((e) => e.dataset.nav));
-    check(JSON.stringify(ids) === JSON.stringify(["overview", "products", "documents", "terminology", "activity"]), "rail lists top-level sections only (Review, Outstanding and the retired Portal Worklist are not rail entries)", ids.join(","));
+    check(JSON.stringify(ids) === JSON.stringify(["overview", "products", "documents", "terminology", "diseases", "productlist", "activity"]), "rail lists top-level sections only (Review, Outstanding and the retired Portal Worklist are not rail entries)", ids.join(","));
     await h.page.click('#eaRailList [data-nav="overview"]');
     await h.page.waitForSelector('[aria-labelledby="eapTopT"] [data-nav="outstanding"]');
     await h.page.click('[aria-labelledby="eapTopT"] [data-nav="outstanding"]');

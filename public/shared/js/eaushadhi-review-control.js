@@ -19,6 +19,8 @@ import { itemRow } from "./eaushadhi-programme-workspace.js";
 import { createSharedCopyActions, confirmUploadText } from "./eaushadhi-shared-copy.js";
 import { enhancePharmActions, enhanceProductDetails, refreshQuickButtons, PORTAL_DISEASES_MAX, STANDARD_WORDING, toPortalText, installHoverHints, searchableSelect, suggestInput } from "./eaushadhi-details-enhance.js";
 import { openLineReferenceWindow, lineReferenceDetail } from "./eaushadhi-line-reference.js";
+import { deriveActions, exactKey, loadActionList, loadDiseaseMap, openDiseaseDialog } from "./eaushadhi-disease-map.js";
+import { createDiseaseTab, createProductListTab } from "./eaushadhi-rail-lists.js";
 import { createQcRegisterApi, newStudyDraft, payloadFromDraft, sourceKeyFor } from "./eaushadhi-qc-register.js";
 import { createQcRegisterUi } from "./eaushadhi-qc-register-ui.js";
 import { createQcPortalPanel } from "./eaushadhi-qc-portal-panel.js";
@@ -70,8 +72,6 @@ import {
   COMBINED_RESTRICTED_YES_UNAVAILABLE_COPY,
   compositionFiltersAreActive,
   compositionIsComplete,
-  customActionDraftRows,
-  composeActionsDraft,
   DEFAULT_IN_PROGRESS_PORTAL_REASON,
   detailsDraftFromReview,
   detailsDirty,
@@ -108,7 +108,6 @@ import {
   isEditableKeyboardTarget,
   isVerifiedStatus,
   issuesForLine,
-  isVocabActionLabel,
   joinHtmlParts,
   lineDirty,
   lineDraftFromRow,
@@ -163,7 +162,6 @@ import {
   workingSourceChanges,
   workingSourceDraftFromRow,
   SUGGESTION_FIELD_KEYS,
-  toggleVocabActionDraft,
   toInt,
   verifyReviewedConfirmLabel,
   verifyReviewedEmptyGuidance,
@@ -493,6 +491,8 @@ function setAppMode(mode) {
     queue: "queuePanel",
     product: "workspacePanel",
     "reference-dictionary": "referenceDictionaryPanel",
+    "disease-map": "diseaseMapPanel",
+    "product-list": "productListPanel",
   };
   if (!Object.hasOwn(surfaces, mode)) throw new Error(`Unknown application surface: ${mode}`);
   state.surface = mode;
@@ -756,8 +756,8 @@ function syncPortalTextUi() {
   ["fldPortalDiseases", "fldPortalDiseasesReason"].forEach((id) => {
     const field = $(id);
     if (!field) return;
-    field.readOnly = locked;
-    field.setAttribute("aria-readonly", String(locked));
+    field.readOnly = locked || field.dataset.auto === "true"; // the portal text is never typed
+    field.setAttribute("aria-readonly", String(field.readOnly));
   });
   // approved and unchanged: nothing to press and nothing to explain
   const settled = portalTextApproved()
@@ -913,13 +913,13 @@ function syncActionsVerifyUi() {
   const btn = $("btnVerifyActions");
   if (!btn) return;
   const fieldOk = canVerifyActionSet({
-    actions: state.actionsDraft,
+    actions: actionsShown(),
     reviewStatus: state.actionsReviewStatus,
     saveStatus: state.actionsSaveStatus,
     canEdit: canWrite(),
   });
   const fieldReason = actionSetVerifyPendingCopy({
-    actions: state.actionsDraft,
+    actions: actionsShown(),
     reviewStatus: state.actionsReviewStatus,
     saveStatus: state.actionsSaveStatus,
   });
@@ -1741,7 +1741,7 @@ function detailsCardStates() {
       stage("Product description", review.review_status, Boolean(safeText(draft.compositionTitle) && safeText(draft.diseasesConditions))),
       stage("Product description", productDescriptionStatus(), Boolean(safeText(state.portalTextRow?.selected_portal_text))),
     ].sort((a, b) => ["attention", "todo", "waiting", "done"].indexOf(a.state) - ["attention", "todo", "waiting", "done"].indexOf(b.state))[0],
-    stage("Pharmacological action", state.actionsReviewStatus, (state.actionsDraft || []).some((a) => safeText(a))),
+    stage("Pharmacological action", state.actionsReviewStatus, (actionsShown() || []).some((a) => safeText(a))),
     safeText(fields.remarks) && safeText(fields.portal_shelfmonth_route)
       ? card("Portal entry fields", "done", "Saved")
       : card("Portal entry fields", "todo", "Saves on approval"),
@@ -2029,9 +2029,11 @@ function decorateDetails() {
     productId: state.selectedProductId,
     states: detailsCardStates(),
     terms: state.indicationTerms || [],
+    addTerm: canWrite() ? (typed) => addOrMapDisease(typed).catch(toastError) : null,
     notify: (message) => showToast(message, "info", 5200),
   });
   void loadIndicationTerms();
+  void loadProductDiseaseMap();
 }
 
 function decorateActions() {
@@ -2227,7 +2229,7 @@ function renderDetails() {
       <div class="section-title-row">
         <h3 class="section-title">Product description</h3>
         ${chip(reviewStatusChipClass(productDescriptionStatus()), humanStatus(productDescriptionStatus()))}
-        ${tipHtml("Portal text", "It fills itself from Diseases / Conditions, and approving it approves only this text. Only this version is typed into the government portal, which accepts up to 100 characters. The entered Diseases / Conditions text is kept as it is.")}
+        ${tipHtml("Portal text", "It fills itself from Diseases / Conditions and cannot be typed in, and approving it approves only this text. Only this version is typed into the government portal, which accepts up to 100 characters. The entered Diseases / Conditions text is kept as it is.")}
       </div>
       ${portalTextAvailable ? `<div class="ux6-section-actions">
       ${autosaveHtml(state.portalTextSaveStatus, "portalTextAutosave")}
@@ -2261,7 +2263,9 @@ function renderDetails() {
       <div class="form-grid ux6-entry-grid">
       <div class="form-field">
         <label for="fldPortalDiseases">Portal Diseases / Conditions</label>
-        <textarea id="fldPortalDiseases" class="sasv-control" rows="2" data-edit-action="true" placeholder="Portal-safe text">${escapeHtml(portalTextDraft.editableText || "")}</textarea>
+        <textarea id="fldPortalDiseases" class="sasv-control" rows="2" data-edit-action="true" placeholder="Fills from Diseases / Conditions"${
+          canonicalLocked ? "" : ' readonly data-auto="true"'
+        }>${escapeHtml(portalTextDraft.editableText || "")}</textarea>
         ${
           safeText(portalTextDraft.canonicalText || draft.diseasesConditions) !== safeText(portalTextDraft.editableText)
             ? factHtml(`Entered text: ${safeText(portalTextDraft.canonicalText || draft.diseasesConditions)}`)
@@ -2901,19 +2905,120 @@ async function loadReferenceDictionary({ force = false } = {}) {
   }
 }
 
-async function openReferenceDictionary() {
-  if (isProductMode()) {
-    if (!(await confirmLeaveDirty("eaNav-terminology"))) return;
-    await flushAllLineAutosaves();
-    await flushDetailsAutosave();
-    await flushClassificationAutosave();
-    await flushActionsAutosave();
-    state.selectedProductId = null;
-    programme?.onProductClosed();
+/** Leaving an open product for a rail tab keeps the usual unsaved-changes question. */
+async function closeProductForRail(returnFocus) {
+  if (!isProductMode()) return true;
+  if (!(await confirmLeaveDirty(returnFocus))) return false;
+  await flushAllLineAutosaves();
+  await flushDetailsAutosave();
+  await flushClassificationAutosave();
+  await flushActionsAutosave();
+  state.selectedProductId = null;
+  programme?.onProductClosed();
+  return true;
+}
+
+let diseaseTab = null;
+let productListTab = null;
+
+function railInfo(id, title, text) {
+  const info = $(id);
+  if (info && !info.firstChild) info.innerHTML = docInfo(title, text);
+}
+
+async function openRailList(surface) {
+  if (!(await closeProductForRail(surface === "disease-map" ? "eaNav-diseases" : "eaNav-productlist"))) return;
+  setAppMode(surface);
+  if (surface === "disease-map") {
+    railInfo("diseaseMapInfo", "Diseases and actions", "Each disease or condition has one specific action. The action gives its condition group, body system and portal heading. Choosing diseases on a product fills its Pharmacological action from here.");
+    diseaseTab ||= createDiseaseTab({ client: supabase, loadMap: refreshDiseaseMap, headingOptions: portalActionOptions, canEdit: canWrite });
+    await diseaseTab.open();
+  } else {
+    railInfo("productListInfo", "Product List", "Classical and Proprietary products in the product master that are not yet in the e-Aushadhi list.");
+    productListTab ||= createProductListTab({
+      client: supabase,
+      canEdit: canWrite,
+      confirm: (text) => confirmDialog({ title: "Add product", bodyHtml: `<p>${escapeHtml(text)}</p>`, confirmLabel: "Add" }),
+      notify: (message, kind) => showToast(message, kind),
+    });
+    await productListTab.open();
   }
+}
+
+async function portalActionOptions() {
+  if (!state.catalogs.pharmacologicalActionOptions?.length) state.catalogs.pharmacologicalActionOptions = await fetchPharmacologicalActionOptions();
+  return state.catalogs.pharmacologicalActionOptions;
+}
+
+async function refreshDiseaseMap() {
+  state.diseaseMap = await loadDiseaseMap(supabase);
+  state.indicationTerms = null;
+  return state.diseaseMap;
+}
+
+let diseaseMapLoading = false;
+async function loadProductDiseaseMap() {
+  if (state.diseaseMap || diseaseMapLoading) return;
+  diseaseMapLoading = true;
+  try {
+    state.diseaseMap = await loadDiseaseMap(supabase);
+    if (isProductMode() && state.tab === "details") renderActions();
+  } catch (err) {
+    console.error("[eaushadhi] disease mapping unavailable", err);
+  } finally {
+    diseaseMapLoading = false;
+  }
+}
+
+function mappedActions() {
+  if (!state.diseaseMap || !state.detailsDraft) return null;
+  return deriveActions(state.detailsDraft.diseasesConditions, state.diseaseMap);
+}
+
+/** What the card shows and Approve sends: the approved set once approved, otherwise what the diseases lead to. */
+function actionsShown() {
+  const mapped = isVerifiedStatus(state.actionsReviewStatus) ? null : mappedActions();
+  return mapped ? mapped.actions : state.actionsDraft;
+}
+
+const sameActions = (a, b) => a.map(exactKey).sort().join("|") === b.map(exactKey).sort().join("|");
+
+/** After the diseases are saved, the stored actions follow them. */
+async function syncActionsFromDiseases() {
+  const mapped = mappedActions();
+  if (!mapped || isVerifiedStatus(state.actionsReviewStatus) || sameActions(mapped.actions, state.actionsBaseline)) return;
+  state.actionsDraft = mapped.actions;
+  try {
+    await persistActions(false);
+  } catch (err) {
+    // until the database allows an empty list, the old stored set stays and the card shows none
+    if (mapped.actions.length || !/at least one/i.test(err?.message || "")) throw err;
+    state.actionsSaveStatus = "idle";
+  }
+  renderActions();
+}
+
+/** A new or unmapped disease is added and mapped in the pop-up, then chosen on the product. */
+async function addOrMapDisease(typed) {
+  const row = (state.diseaseMap || []).find((r) => exactKey(r.name) === exactKey(typed)) || null;
+  const saved = await openDiseaseDialog({ client: supabase, row, name: typed, actions: await loadActionList(supabase) });
+  if (!saved) return;
+  await refreshDiseaseMap();
+  const box = $("fldDiseases");
+  const chosen = safeText(box?.value).split(/[,;]+/).map((t) => t.trim()).filter(Boolean);
+  if (box && !box.readOnly && !box.disabled && !chosen.some((t) => exactKey(t) === exactKey(saved))) {
+    box.value = [...chosen, saved].join(", ");
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  renderDetails();
+  await syncActionsFromDiseases();
+}
+
+async function openReferenceDictionary() {
+  if (!(await closeProductForRail("eaNav-terminology"))) return;
   setAppMode("reference-dictionary");
   const info = $("referenceDictionaryInfo");
-  if (info && !info.firstChild) info.innerHTML = docInfo("Reference books", "Each book name, as it is written in your records, is matched to a book, and that book to the portal's list. A match is saved first and then confirmed. One match covers every line and product that uses it.");
+  if (info && !info.firstChild) info.innerHTML = docInfo("Reference Books", "Each book name, as it is written in your records, is matched to a book, and that book to the portal's list. A match is saved first and then confirmed. One match covers every line and product that uses it.");
   renderReferenceDictionary();
   await loadReferenceDictionary({ force: true });
   $("referenceDictionarySearch")?.focus();
@@ -2989,7 +3094,7 @@ function sourceReferenceSectionHtml(row) {
     <label class="visually-hidden" for="referenceCanonicalOption">Book</label>
     <select id="referenceCanonicalOption" class="sasv-control" required aria-describedby="referenceCanonicalRequired" data-edit-action="true">${referenceWorkOptionHtml(selectedId)}</select>
     <p id="referenceCanonicalRequired" class="disabled-reason" hidden>Choose a book first.</p>
-    ${draft ? "" : `<details class="reference-work-create"><summary>Not listed? Add a new book</summary><div><input id="newReferenceWorkLabel" class="sasv-control" type="text" aria-label="New book name" placeholder="Book name" data-edit-action="true" />${referenceButton('data-reference-work-create data-edit-action="true"', "add", "Add book")}</div></details>`}
+    ${draft ? "" : `<details class="reference-work-create" hidden><summary>Not listed? Add a new book</summary><div><input id="newReferenceWorkLabel" class="sasv-control" type="text" aria-label="New book name" placeholder="Book name" data-edit-action="true" />${referenceButton('data-reference-work-create data-edit-action="true"', "add", "Add book")}</div></details>`}
     <div class="reference-section-actions">${referenceButton(`${actionAttr} data-edit-action="true"`, "yes", action, true)}</div>`);
 }
 
@@ -3024,7 +3129,23 @@ function renderReferenceReviewDialog(row, { focusSection = null } = {}) {
   if (dialog.querySelector("[data-reference-portal-draft]")) syncReferenceReviewSelection(dialog, "#referencePortalOption", "#referencePortalRequired", "[data-reference-portal-draft]");
   if (dialog.querySelector("[data-reference-portal-verify]")) syncReferenceReviewSelection(dialog, "#referencePortalOption", "#referencePortalRequired", "[data-reference-portal-verify]");
   applyPermissionUi();
+  enhanceReferenceSelects(dialog);
   if (focusSection) requestAnimationFrame(() => dialog.querySelector(focusSection)?.focus());
+}
+
+/** One type-to-search box per step; a book that is not in the list is added from the same box. */
+function enhanceReferenceSelects(dialog) {
+  const book = dialog.querySelector("#referenceCanonicalOption");
+  const create = dialog.querySelector("[data-reference-work-create]");
+  if (book) searchableSelect(book, create && !create.disabled ? {
+    createLabel: (name) => `Add "${name}" as a new book`,
+    onCreate: (name) => {
+      dialog.querySelector("#newReferenceWorkLabel").value = name;
+      create.click();
+    },
+  } : {});
+  const portal = dialog.querySelector("#referencePortalOption");
+  if (portal) searchableSelect(portal);
 }
 
 function closeReferenceReviewDialog() {
@@ -3109,8 +3230,8 @@ async function openReferenceReview(row, trigger) {
   const dialog = document.createElement("dialog");
   dialog.id = "referenceReviewDialog";
   dialog.className = "sasv-modal reference-dictionary-modal";
-  dialog.innerHTML = `<form method="dialog" class="modal-card reference-dictionary-modal-card">
-    <h2 id="referenceReviewTitle" tabindex="-1"></h2>
+  dialog.innerHTML = `<form method="dialog" class="modal-card reference-dictionary-modal-card" novalidate>
+    <header class="reference-review-head"><h2 id="referenceReviewTitle" tabindex="-1"></h2><button type="submit" class="eap-icon-btn" value="cancel" title="Close" aria-label="Close">&#10005;</button></header>
     <div data-reference-review-body></div>
     <div class="modal-actions">${referenceButton("", "cancel", "Cancel", false, "submit")}</div>
   </form>`;
@@ -3815,16 +3936,46 @@ async function submitSourceResolve() {
   });
 }
 
+/** Disease by disease: the specific action and the portal heading it leads to. */
+function actionDetailsHtml(mapped, locked) {
+  if (!mapped?.details.length) return "";
+  return `<table class="eap-table eap-table--stack eap-table--products ea-map-table ea-action-table is-readonly" aria-label="Action for each disease">
+    <thead><tr><th scope="col">Disease / condition</th><th scope="col">Specific action</th><th scope="col">Portal heading</th></tr></thead>
+    <tbody>${mapped.details.map((d) => `<tr class="eap-row" data-tone="${d.action ? "neutral" : "warning"}">
+      <th scope="row" data-label="Product"><span class="eap-product-name">${escapeHtml(d.term)}</span></th>
+      <td data-label="Specific action">${
+        d.action
+          ? escapeHtml(d.action)
+          : `<span class="ea-fact ea-fact--warn">No action</span>${
+              !locked && canWrite() ? ` <button type="button" class="eap-link" data-map-disease="${escapeHtml(d.term)}">Map it</button>` : ""
+            }`
+      }</td>
+      <td data-label="Portal heading">${escapeHtml(d.heading || "-")}</td>
+    </tr>`).join("")}</tbody></table>`;
+}
+
+/** The portal asks what "Other" stands for. The app cannot fill that box yet, so it offers a copy. */
+function specifyHtml(mapped, rows) {
+  if (!mapped?.specify.length || !rows.includes("Other")) return "";
+  const text = mapped.specify.join(", ");
+  return `<div class="action-row"><span>Specify for "Other": <strong>${escapeHtml(text)}</strong></span>
+    <button type="button" class="eap-link" data-copy-specify="${escapeHtml(text)}" title="Paste this into the portal's specify box">Copy</button></div>`;
+}
+
+function actionDifferenceHtml(mapped) {
+  if (!mapped || sameActions(mapped.actions, state.actionsDraft)) return "";
+  const stored = state.actionsDraft.map(exactKey);
+  const derived = mapped.actions.map(exactKey);
+  const added = mapped.actions.filter((a) => !stored.includes(exactKey(a)));
+  const removed = state.actionsDraft.filter((a) => !derived.includes(exactKey(a)));
+  const parts = [added.length && `New: ${added.join(", ")}.`, removed.length && `No longer: ${removed.join(", ")}.`].filter(Boolean);
+  return factHtml(`Differs from what was approved. ${parts.join(" ")} Reopen Actions to update.`, { tone: "warn" });
+}
+
 function renderActions() {
   const host = $("tab-actions");
-  const vocab = state.catalogs.pharmacologicalActionOptions || [];
-  const rows = state.actionsDraft;
-  const customRows = customActionDraftRows(rows, vocab);
-  const selectedVocab = new Set(
-    (Array.isArray(rows) ? rows : [])
-      .map((item) => safeText(item).toLowerCase())
-      .filter(Boolean),
-  );
+  const rows = actionsShown();
+  const mapped = mappedActions();
   const locked = isVerifiedStatus(state.actionsReviewStatus);
   const disable = locked
     ? ' disabled aria-disabled="true" data-force-disabled="true"'
@@ -3847,7 +3998,7 @@ function renderActions() {
       <div class="section-title-row">
         <h3 class="section-title">Pharmacological action</h3>
         ${chip(reviewStatusChipClass(state.actionsReviewStatus), humanStatus(state.actionsReviewStatus))}
-        ${tipHtml("Pharmacological action", "Choose every action that applies, from the portal's own list. Changes save automatically; approve when the set is complete.")}
+        ${tipHtml("Pharmacological action", "These come from the diseases / conditions chosen above, through the Diseases & Actions list. They cannot be typed in. Approve when the set is right.")}
       </div>
       <div class="ux6-section-actions">
       ${autosaveHtml(state.actionsSaveStatus, "actionsAutosave")}
@@ -3878,44 +4029,15 @@ function renderActions() {
       </div>
       </div>
       ${locked ? lockNoteHtml() : ""}
-      ${
-        vocab.length
-          ? `<div class="action-vocab-list" role="group" aria-label="Pharmacological action vocabulary">
-        ${vocab
-          .map((item, index) => {
-            const label = safeText(item?.label);
-            if (!label) return "";
-            const id = `action-vocab-${index}`;
-            const checked = selectedVocab.has(label.toLowerCase());
-            return `<label class="action-vocab-item" for="${escapeHtml(id)}">
-              <input id="${escapeHtml(id)}" type="checkbox" data-edit-action="true" data-action-vocab-toggle="${escapeHtml(label)}"${checked ? " checked" : ""}${disable} />
-              <span>${escapeHtml(label)}</span>
-            </label>`;
-          })
-          .join("")}
-      </div>`
-          : `<div class="empty-state">No pharmacological action vocabulary was returned by the server.</div>`
-      }
-      ${
-        customRows.length
-          ? `<div class="action-list" id="actionList">
-        ${customRows
-          .map((text, index) => {
-            return `<div class="action-item" data-action-index="${index}">
-              <input class="sasv-control" data-edit-action="true" data-action-text="${index}" value="${escapeHtml(text)}" placeholder="Enter exact approved wording"${disable} />
-              ${
-                locked
-                  ? ""
-                  : `<button type="button" class="icon-btn ea-btn ea-btn--icon ea-btn--secondary" data-edit-action="true" data-action-remove="${index}" aria-label="Remove custom action" title="Remove custom action">Remove</button>`
-              }
-            </div>`;
-          })
-          .join("")}
-      </div>`
-          : ""
-      }
+      ${actionDetailsHtml(mapped, locked)}
+      <p class="ea-goes">Goes to the portal</p>
+      <div class="ea-tags">${
+        rows.filter((item) => safeText(item)).map((item) => `<span class="ea-tag ea-tag--static">${escapeHtml(item)}</span>`).join("")
+        || factHtml("None yet", { tone: "warn" })
+      }</div>
+      ${specifyHtml(mapped, rows)}
+      ${locked ? actionDifferenceHtml(mapped) : ""}
     </div>`;
-  applyPermissionUi();
   decorateActions();
 }
 
@@ -6895,6 +7017,7 @@ async function autosaveDetails() {
   try {
     await onReviewRow(() => persistDetails(false));
     await autosavePortalText();
+    await syncActionsFromDiseases();
   } catch (err) {
     handleAutosaveError(err, "details");
   } finally {
@@ -9082,6 +9205,7 @@ function wireEvents() {
       return;
     }
     syncDetailsDraftFromForm();
+    if (event.target.id === "fldDiseases") renderActions();
     if (["fldTitle", "fldDiseases", "fldReviewNotes"].includes(event.target.id)) {
       queueDetailsAutosave(false);
     }
@@ -9269,81 +9393,29 @@ function wireEvents() {
     }
   });
 
+  // Pharmacological action cannot be typed or ticked: it follows the diseases chosen on the product.
   $("tab-actions")?.addEventListener("click", (event) => {
-    if (isVerifiedStatus(state.actionsReviewStatus) && event.target.id !== "btnReopenActions") {
-      return;
-    }
-    if (event.target.id === "btnAddAction") {
-      state.actionsDraft = [...state.actionsDraft, ""];
-      renderActions();
-      queueActionsAutosave(true);
-      return;
-    }
-    if (event.target.id === "btnVerifyActions") {
-      submitActions(true);
-      return;
-    }
     if (event.target.id === "btnReopenActions") {
       openReopen("actions", event.target);
       return;
     }
-    const remove = event.target.closest("[data-action-remove]");
-    if (remove) {
-      const vocab = state.catalogs.pharmacologicalActionOptions || [];
-      const custom = customActionDraftRows(state.actionsDraft, vocab);
-      const i = Number(remove.dataset.actionRemove);
-      custom.splice(i, 1);
-      state.actionsDraft = composeActionsDraft(vocab, [
-        ...state.actionsDraft.filter((item) => isVocabActionLabel(item, vocab)),
-        ...custom,
-      ]);
-      renderActions();
-      queueActionsAutosave(true);
-    }
-  });
-  $("tab-actions")?.addEventListener("input", (event) => {
-    const el = event.target;
-    if (el.dataset.actionText == null) return;
-    if (isVerifiedStatus(state.actionsReviewStatus)) {
-      renderActions();
+    if (isVerifiedStatus(state.actionsReviewStatus)) return;
+    const copyTrigger = event.target.closest("[data-copy-specify]");
+    if (copyTrigger) {
+      navigator.clipboard.writeText(copyTrigger.dataset.copySpecify)
+        .then(() => showToast("Copied.", "success"))
+        .catch(() => showToast("Could not copy. Select the text instead.", "error"));
       return;
     }
-    const vocab = state.catalogs.pharmacologicalActionOptions || [];
-    const custom = customActionDraftRows(state.actionsDraft, vocab);
-    custom[Number(el.dataset.actionText)] = el.value;
-    state.actionsDraft = composeActionsDraft(vocab, [
-      ...state.actionsDraft.filter((item) => isVocabActionLabel(item, vocab)),
-      ...custom,
-    ]);
-    syncActionsVerifyUi();
-    queueActionsAutosave(false);
-  });
-  $("tab-actions")?.addEventListener("change", (event) => {
-    const el = event.target;
-    if (el.dataset.actionVocabToggle == null) return;
-    if (isVerifiedStatus(state.actionsReviewStatus)) {
-      renderActions();
+    const mapTrigger = event.target.closest("[data-map-disease]");
+    if (mapTrigger) {
+      addOrMapDisease(mapTrigger.dataset.mapDisease).catch(toastError);
       return;
     }
-    const vocab = state.catalogs.pharmacologicalActionOptions || [];
-    const next = composeActionsDraft(
-      vocab,
-      toggleVocabActionDraft(state.actionsDraft, el.dataset.actionVocabToggle, el.checked),
-    );
-    const stored = state.actionsBaseline.some((item) => safeText(item)) || state.actionsSaveStatus === "saving";
-    if (!next.some((item) => safeText(item)) && stored) {
-      el.checked = true;
-      showToast("At least one action is required. Choose another one first, then remove this.", "info", 5200);
-      return;
+    if (event.target.id === "btnVerifyActions") {
+      state.actionsDraft = actionsShown();
+      submitActions(true);
     }
-    state.actionsDraft = next;
-    syncActionsVerifyUi();
-    if (next.some((item) => safeText(item))) queueActionsAutosave(true);
-    decorateActions();
-  });
-  $("tab-actions")?.addEventListener("focusout", (event) => {
-    if (event.target.dataset.actionText == null) return;
-    void flushActionsAutosave();
   });
 
   $("tab-evidence")?.addEventListener("change", (event) => {
@@ -9654,6 +9726,7 @@ function programmeHost() {
     },
     showSurface: (mode) => setAppMode(mode),
     openTerminology: () => openReferenceDictionary(),
+    openRailList: (surface) => openRailList(surface),
     showPortalWorklist: () => showPortalWorklistSurface(),
     openProduct: async (productId, trigger) => {
       await ensureProductQueue();

@@ -230,6 +230,84 @@
         </div>
       </section>
 
+      <section id="diseaseMapPanel" class="ea-rail-list" aria-labelledby="diseaseMapPanelTitle" aria-hidden="true" inert hidden>
+        <div class="eap-view eap-view--list ea-dict">
+          <h2 id="diseaseMapPanelTitle" class="visually-hidden">Diseases and actions</h2>
+          <div id="diseaseMapViews" class="ea-docs-tabs" role="tablist" aria-label="What to show">
+            <button type="button" role="tab" data-view="diseases" aria-selected="true">Diseases</button>
+            <button type="button" role="tab" data-view="actions" aria-selected="false">Actions</button>
+            <button type="button" role="tab" data-view="groups" aria-selected="false">Groups</button>
+            <button type="button" role="tab" data-view="medicines" aria-selected="false">Find medicines</button>
+          </div>
+          <select id="diseaseMapViewSelect" class="sasv-control ea-docs-tabselect" aria-label="What to show">
+            <option value="diseases">Diseases</option><option value="actions">Actions</option><option value="groups">Groups</option><option value="medicines">Find medicines</option>
+          </select>
+          <div class="eap-toolbar" role="search">
+            <div class="reference-dictionary-filter-control ea-map-filter">
+              <button id="diseaseMapFilterBtn" type="button" class="eap-filter-btn" title="Filters" aria-label="Filters" aria-haspopup="dialog" aria-controls="diseaseMapFilterMenu" aria-expanded="false">
+                <svg class="ea-icon ea-icon-filter" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M2 3h12l-4.7 5.2v4.2l-2.6 1.3V8.2L2 3Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"></path></svg>
+                <span class="eap-count" id="diseaseMapFilterCount" hidden></span>
+              </button>
+              <div id="diseaseMapFilterMenu" class="eap-filter-panel" role="dialog" aria-labelledby="diseaseMapFilterTitle" tabindex="-1" hidden>
+                <div class="eap-filter-inner">
+                  <div class="eap-filter-head"><span class="eap-filter-title" id="diseaseMapFilterTitle">Filters</span><button type="button" class="eap-icon-btn" data-map-filter-close aria-label="Close filters" title="Close">&#10005;</button></div>
+                  <div class="eap-fsec"><div class="eap-fgrid">
+                    <label class="eap-field"><span>Body system</span><select class="eap-control" data-map-filter="system"></select></label>
+                    <label class="eap-field"><span>Condition group</span><select class="eap-control" data-map-filter="group"></select></label>
+                    <label class="eap-field"><span>Disease or condition</span><select class="eap-control" data-map-filter="disease"></select></label>
+                    <label class="eap-field"><span>Action</span><select class="eap-control" data-map-filter="action"></select></label>
+                  </div></div>
+                  <div class="eap-filter-foot"><button type="button" class="eap-btn eap-btn--quiet" data-map-filter-clear>Clear all</button></div>
+                </div>
+              </div>
+            </div>
+            <label class="visually-hidden" for="diseaseMapSearch">Search</label>
+            <div class="eap-search">
+              <svg class="ea-icon ea-icon-search" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="7" cy="7" r="4.75" fill="none" stroke="currentColor" stroke-width="1.5"></circle><path d="M10.6 10.6 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path></svg>
+              <input id="diseaseMapSearch" type="search" autocomplete="off" placeholder="Search disease or action" />
+              <span id="diseaseMapCount" class="eap-searchcount" role="status" aria-live="polite"></span>
+            </div>
+            <span id="diseaseMapInfo"></span>
+          </div>
+          <div id="diseaseMapChips" class="eap-chips" aria-label="Active filters"></div>
+          <div class="eap-list-card">
+            <div class="eap-list-body">
+              <div class="eap-table-scroll eap-table-scroll--list">
+                <table class="eap-table eap-table--stack eap-table--products ea-map-table ea-disease-table" aria-label="Diseases, actions and medicines">
+                  <thead id="diseaseMapHead"></thead>
+                  <tbody id="diseaseMapRows"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="productListPanel" class="ea-rail-list" aria-labelledby="productListPanelTitle" aria-hidden="true" inert hidden>
+        <div class="eap-view eap-view--list ea-dict">
+          <h2 id="productListPanelTitle" class="visually-hidden">Product List</h2>
+          <div class="eap-toolbar" role="search">
+            <label class="visually-hidden" for="productListSearch">Search product</label>
+            <div class="eap-search">
+              <svg class="ea-icon ea-icon-search" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="7" cy="7" r="4.75" fill="none" stroke="currentColor" stroke-width="1.5"></circle><path d="M10.6 10.6 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path></svg>
+              <input id="productListSearch" type="search" autocomplete="off" placeholder="Search product" />
+              <span id="productListCount" class="eap-searchcount" role="status" aria-live="polite"></span>
+            </div>
+            <span id="productListInfo"></span>
+          </div>
+          <div class="eap-list-card">
+            <div class="eap-list-body">
+              <div class="eap-table-scroll eap-table-scroll--list">
+                <table class="eap-table eap-table--stack eap-table--products ea-map-table ea-product-add-table" aria-label="Products not yet in the e-Aushadhi list">
+                  <thead><tr><th scope="col" class="eap-col-id">No.</th><th scope="col">Product</th><th scope="col">Sub-category</th><th scope="col">Group</th></tr></thead>
+                  <tbody id="productListRows"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section id="workspacePanel" aria-hidden="true" inert hidden>
         <div class="product-controls">
           <div class="product-header">
