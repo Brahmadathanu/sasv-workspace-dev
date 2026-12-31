@@ -27,7 +27,9 @@ export const NAV_ITEMS = Object.freeze([
   { id: "overview", label: "Overview", icon: "chart", kind: "programme" },
   { id: "products", label: "Licensed Products", icon: "package", kind: "programme" },
   { id: "documents", label: "Documents", icon: "document", kind: "programme" },
-  { id: "terminology", label: "Terminology", icon: "layers", kind: "terminology" },
+  { id: "terminology", label: "Reference Books", short: "Books", icon: "layers", kind: "terminology" },
+  { id: "diseases", label: "Diseases & Actions", short: "Diseases", icon: "flask", kind: "rail-list", surface: "disease-map" },
+  { id: "productlist", label: "Product List", icon: "database", kind: "rail-list", surface: "product-list" },
   { id: "portal", label: "Portal Worklist", icon: "factory", kind: "worklist", parent: "products" },
   { id: "outstanding", label: "Outstanding Requirements", short: "Outstanding", icon: "alert-triangle", kind: "programme", parent: "products", tab: "By requirement" },
   { id: "activity", label: "Activity", icon: "activity", kind: "programme" },
@@ -139,6 +141,8 @@ export function createProgrammeUi(host) {
     if (host.isProductMode?.()) return S.origin?.view || "portal";
     if (host.currentSurface?.() === "reference-dictionary") return "terminology";
     if (host.currentSurface?.() === "queue") return "portal";
+    const listTab = NAV_ITEMS.find((n) => n.surface && n.surface === host.currentSurface?.());
+    if (listTab) return listTab.id;
     return S.view;
   }
 
@@ -220,6 +224,11 @@ export function createProgrammeUi(host) {
     host.setBackLabel?.("");
     if (item.kind === "terminology") {
       await host.openTerminology();
+      renderNav();
+      return;
+    }
+    if (item.kind === "rail-list") {
+      await host.openRailList(item.surface);
       renderNav();
       return;
     }

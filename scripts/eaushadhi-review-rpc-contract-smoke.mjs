@@ -492,7 +492,7 @@ assert(
   "persistLine retains its final VERIFIED ordinary-save guard",
 );
 assert(controlSrc.includes("data-bool-key=\"combinedRestricted\""), "restricted declarations use one combined control");
-assert(controlSrc.includes("data-action-vocab-toggle"), "actions vocabulary is a multi-select checklist");
+assert(!controlSrc.includes("data-action-vocab-toggle") && controlSrc.includes("state.actionsDraft = actionsShown();"), "actions cannot be typed or ticked; approval sends what the diseases lead to");
 assert(!/\b46\b/.test(controlSrc), "pharmacological action terms are not hard-coded as 46");
 assert(apiSrc.includes("rpc_eaushadhi_pharmacological_action_options"), "action vocabulary remains server-supplied");
 assert(controlSrc.includes("registerApprovedProductCopy"), "copy registration is called after upload");
