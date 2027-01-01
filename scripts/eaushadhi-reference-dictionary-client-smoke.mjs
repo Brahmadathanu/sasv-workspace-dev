@@ -19,20 +19,7 @@ assert.doesNotMatch(html, /id="kpiStrip"/);
 assert.doesNotMatch(control, /renderKpis|kpiStrip|data-kpi|queueKpis/);
 assert.equal("queueKpis" in reviewHelpers, false);
 assert.doesNotMatch(css, /body\.sasv-eaushadhi-review[^\n{]*\.kpi(?:-strip|\s|\.|:|\{)/);
-assert.match(html, /id="reviewLenses"/);
-assert.deepEqual(
-  reviewHelpers.REVIEW_LENSES.map((item) => item.label),
-  ["All", "Pending", "In Review", "Approved", "Blocked", "Ready"],
-);
-assert.match(control, /reviewLenses[\s\S]*?addEventListener\("click"[\s\S]*?state\.queueView\.reviewLens[\s\S]*?applyQueueFilterChange/);
-assert.match(control, /reviewLenses[\s\S]*?addEventListener\("keydown"[\s\S]*?handleRovingKey/);
-assert.match(control, /reviewLens:\s*state\.queueView\.reviewLens/);
-assert.match(control, /function filteredQueue\(\)[\s\S]*?filterQueueRows/);
-assert.match(html, /id="queueRowCount"/);
-assert.match(control, /queueRowCount[\s\S]*?formatShowingCount/);
-assert.match(html, /id="systemLenses"/);
-assert.match(html, /id="classLenses"/);
-assert.match(html, /id="queueTableWrap"[\s\S]*?id="queueTbody"/);
+assert.doesNotMatch(html, /id="queuePanel"|id="worklistHome"|id="queueTableWrap"/);
 assert.match(html, /id="workspacePanel"/);
 assert.equal((html.match(/id="openReferenceDictionaryBtn"/g) || []).length, 0, "the header Reference Dictionary button is retired: Terminology is in the left rail");
 assert.doesNotMatch(html, /queue-global-actions/);
@@ -45,17 +32,14 @@ assert.doesNotMatch(html, /Canonical to e-Aushadhi Reference Mappings/);
 assert.doesNotMatch(html.match(/id="workspaceTabs"[\s\S]*?<\/div>/)?.[0] || "", /Reference Dictionary/);
 assert.match(control, /classList\.toggle\("ea-mode-reference-dictionary", mode === "reference-dictionary"\)/);
 assert.match(css, /ea-mode-reference-dictionary #referenceDictionaryPanel/);
-assert.match(css, /ea-mode-reference-dictionary #queuePanel/);
 assert.match(css, /ea-mode-reference-dictionary #workspacePanel/);
 
 const mainPanel = html.match(/<div id="mainPanel">([\s\S]*?)<script type="module"/)?.[1] || "";
-const topLevelSurfaces = [...mainPanel.matchAll(/\n      <section id="(queuePanel|referenceDictionaryPanel|workspacePanel)"/g)].map((match) => match[1]);
-assert.deepEqual(topLevelSurfaces, ["queuePanel", "referenceDictionaryPanel", "workspacePanel"]);
-assert.match(html, /<section id="queuePanel">/);
+const topLevelSurfaces = [...mainPanel.matchAll(/\n      <section id="(referenceDictionaryPanel|workspacePanel)"/g)].map((match) => match[1]);
+assert.deepEqual(topLevelSurfaces, ["referenceDictionaryPanel", "workspacePanel"]);
 assert.match(html, /<section id="referenceDictionaryPanel"[^>]*aria-hidden="true"[^>]*inert[^>]*hidden/);
 assert.match(html, /<section id="workspacePanel"[^>]*aria-hidden="true"[^>]*inert[^>]*hidden/);
 const modeAuthority = control.match(/function setAppMode\(mode\)[\s\S]*?\n}/)?.[0] || "";
-assert.match(modeAuthority, /queue:\s*"queuePanel"/);
 assert.match(modeAuthority, /product:\s*"workspacePanel"/);
 assert.match(modeAuthority, /"reference-dictionary":\s*"referenceDictionaryPanel"/);
 assert.match(modeAuthority, /panel\.hidden = !active/);

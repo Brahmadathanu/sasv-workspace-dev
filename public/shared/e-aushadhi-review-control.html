@@ -61,130 +61,6 @@
         <div id="programmeView"></div>
       </section>
 
-      <section id="queuePanel">
-        <div id="worklistLoading" class="status-banner" role="status">Loading worklist...</div>
-        <div id="worklistFallback" class="status-banner" hidden>
-          <p id="worklistFallbackText">The worklist could not be loaded. Try Refresh.</p>
-          <button type="button" id="worklistRefresh" class="icon-btn with-label">Refresh</button>
-        </div>
-        <div id="worklistHome" hidden>
-          <div id="worklistTabs" class="review-nav" role="tablist" aria-label="Worklist"></div>
-          <div class="worklist-toolbar">
-            <div class="search-card worklist-search-card">
-              <button type="button" id="worklistFilterBtn" class="icon-btn" aria-label="Filters" title="Filters" aria-expanded="false" aria-controls="worklistFilterDrawer">
-                <svg class="ea-icon ea-icon-filter" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
-                  <path d="M2 3h12l-4.7 5.2v4.2l-2.6 1.3V8.2L2 3Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"></path>
-                </svg>
-                <span id="worklistFilterDot" class="worklist-filter-dot" hidden></span>
-              </button>
-              <div class="search-wrap input-with-icon">
-                <svg class="ea-icon ea-icon-search" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
-                  <circle cx="7" cy="7" r="4.75" fill="none" stroke="currentColor" stroke-width="1.5"></circle>
-                  <path d="M10.6 10.6 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>
-                </svg>
-                <input id="worklistSearch" type="search" placeholder="Search name or id" aria-label="Search name or id" />
-                <button id="worklistSearchClear" class="input-clear-btn ea-clear-btn" type="button" aria-label="Clear search" hidden>
-                  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
-                    <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>
-                  </svg>
-                </button>
-              </div>
-            </div>
-            <span id="worklistFilteredCount" class="muted-note showing-count" hidden></span>
-          </div>
-          <div id="worklistFilterDrawer" class="worklist-filter-popover" hidden>
-            <div class="worklist-filter-panel" role="dialog" aria-labelledby="worklistFilterTitle" tabindex="-1">
-              <h2 id="worklistFilterTitle" class="worklist-filter-title">Filters</h2>
-              <div class="worklist-filter-fields">
-                <label>Category
-                  <select id="worklistCategory" class="sasv-control" aria-label="Category"></select>
-                </label>
-                <label>Sub-category
-                  <select id="worklistSubcategory" class="sasv-control" aria-label="Sub-category"></select>
-                </label>
-                <label>Group
-                  <select id="worklistGroup" class="sasv-control" aria-label="Group"></select>
-                </label>
-                <label class="worklist-filter-check"><input id="worklistBlocked" type="checkbox" /> Only blocked</label>
-              </div>
-              <div class="worklist-filter-actions">
-                <button type="button" id="worklistFilterClear" class="clear-link">Clear</button>
-                <button type="button" id="worklistFilterApply" class="icon-btn with-label primary">Apply</button>
-              </div>
-            </div>
-          </div>
-          <div class="table-card" id="worklistTableWrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th scope="col">ID</th>
-                  <th scope="col">Product</th>
-                  <th scope="col">Classification</th>
-                  <th scope="col">Progress</th>
-                  <th scope="col">Next step</th>
-                  <th scope="col">Updated</th>
-                </tr>
-              </thead>
-              <tbody id="worklistBody"></tbody>
-            </table>
-          </div>
-        </div>
-        <div class="queue-controls" id="legacyQueueControls" hidden>
-          <div class="search-card">
-            <div class="search-wrap input-with-icon">
-              <svg class="ea-icon ea-icon-search" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
-                <circle cx="7" cy="7" r="4.75" fill="none" stroke="currentColor" stroke-width="1.5"></circle>
-                <path d="M10.6 10.6 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>
-              </svg>
-              <input
-                id="queueSearch"
-                type="search"
-                placeholder="Search product, system, class, dosage form..."
-                aria-label="Search products"
-              />
-              <button id="queueSearchClear" class="input-clear-btn ea-clear-btn" type="button" aria-label="Clear search" hidden>
-                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
-                  <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>
-                </svg>
-              </button>
-            </div>
-            <span id="queueRowCount" class="muted-note showing-count" aria-live="polite"></span>
-          </div>
-
-          <p id="queueKeyboardHint" class="keyboard-hint">Keyboard: / search, Up/Down products, Enter open</p>
-
-          <div id="reviewLenses" class="review-nav" role="tablist" aria-label="Review lens"></div>
-          <div class="secondary-lenses">
-            <div class="lens-group">
-              <span class="lens-group-label" id="systemLensLabel">System</span>
-              <div id="systemLenses" class="lens-pills compact" role="radiogroup" aria-labelledby="systemLensLabel"></div>
-            </div>
-            <div class="lens-group">
-              <span class="lens-group-label" id="classLensLabel">Class</span>
-              <div id="classLenses" class="lens-pills compact" role="radiogroup" aria-labelledby="classLensLabel"></div>
-            </div>
-          </div>
-        </div>
-
-        <div class="table-card" id="queueTableWrap" hidden>
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th scope="col">Product</th>
-                <th scope="col">System / Class</th>
-                <th scope="col">Dosage / Subtype</th>
-                <th scope="col">Review</th>
-                <th scope="col">Composition</th>
-                <th scope="col">Issues</th>
-                <th scope="col">Ready</th>
-                <th scope="col">Entry</th>
-              </tr>
-            </thead>
-            <tbody id="queueTbody"></tbody>
-          </table>
-        </div>
-      </section>
-
       <section id="referenceDictionaryPanel" aria-labelledby="referenceDictionaryTitle" aria-hidden="true" inert hidden>
         <div class="eap-view eap-view--list ea-dict">
           <h2 id="referenceDictionaryTitle" class="visually-hidden">Reference books</h2>
@@ -305,6 +181,39 @@
               </div>
             </div>
           </div>
+        </div>
+      </section>
+
+      <section id="portalWordingPanel" class="ea-rail-list" aria-labelledby="portalWordingTitle" aria-hidden="true" inert hidden>
+        <div class="eap-view eap-view--list ea-dict">
+          <h2 id="portalWordingTitle" class="visually-hidden">Portal wording</h2>
+          <div id="portalWordingViews" class="ea-docs-tabs" role="tablist" aria-label="Kind of word">
+            <button type="button" role="tab" data-word-view="parts" aria-selected="true">Parts</button>
+            <button type="button" role="tab" data-word-view="books" aria-selected="false">Books</button>
+          </div>
+          <select id="portalWordingViewSelect" class="sasv-control ea-docs-tabselect" aria-label="Kind of word">
+            <option value="parts">Parts</option><option value="books">Books</option>
+          </select>
+          <div class="eap-toolbar" role="search">
+            <label class="visually-hidden" for="portalWordingSearch">Search</label>
+            <div class="eap-search">
+              <svg class="ea-icon ea-icon-search" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="7" cy="7" r="4.75" fill="none" stroke="currentColor" stroke-width="1.5"></circle><path d="M10.6 10.6 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path></svg>
+              <input id="portalWordingSearch" type="search" autocomplete="off" placeholder="Search part" />
+              <span id="portalWordingCount" class="eap-searchcount" role="status" aria-live="polite"></span>
+            </div>
+            <span id="portalWordingInfo"></span>
+          </div>
+          <div class="eap-list-card">
+            <div class="eap-list-body">
+              <div class="eap-table-scroll eap-table-scroll--list">
+                <table class="eap-table eap-table--stack eap-table--products ea-map-table ea-word-table is-readonly" aria-label="Portal wording">
+                  <thead><tr id="portalWordingHead"></tr></thead>
+                  <tbody id="portalWordingRows"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+          <datalist id="eaPartOptions"></datalist>
         </div>
       </section>
 

@@ -2,7 +2,7 @@
  * Regression acceptance for the independent review of PR #665 (mocked network only, no live probe, no portal action).
  * Each section reproduces a reviewed defect and asserts the corrected behaviour. Run it against the review baseline
  * (EAUSHADHI_PUBLIC_DIR=<baseline>/public) to see the defects, and against this branch to see them corrected.
- *   R1  authoritative worklist status        R2  one collection point for documents (the support-document lifecycle is retired)
+ *   R2  one collection point for documents (the support-document lifecycle is retired)
  *   R3  refresh and stale-data honesty        R4  asynchronous identity and permission safety
  */
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -31,87 +31,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const rpc = (h, name) => h.calls.filter((c) => c.name === name);
 const PDF = { name: "shelf-life-study.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7\nfixture body\n%%EOF") };
 
-const worklistRows = () => [
-  { product_id: 262, product_name: "Karpooradi Thailam", queue: "DONE", updated_at: "2026-12-20T09:00:00Z" },
-  { product_id: 6, product_name: "Synthetic Product 6", queue: "DONE", updated_at: "2026-12-20T09:00:00Z" },
-  { product_id: 5, product_name: "Synthetic Product 5", queue: "DONE", updated_at: "2026-12-20T09:00:00Z" },
-  { product_id: 4, product_name: "Synthetic Product 4", queue: "DONE", updated_at: "2026-12-20T09:00:00Z" },
-  { product_id: 999, product_name: "Not licensed 999", queue: "DONE", updated_at: "2026-12-20T09:00:00Z" },
-];
 
-async function openWorklist(h) {
-  await h.open();
-  // The legacy Portal Worklist no longer has a navigation entry; this regression still exercises its code through the same data-nav hook.
-  await h.page.evaluate(() => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.dataset.nav = "portal";
-    b.id = "testOpenLegacyWorklist";
-    document.getElementById("eaRail").append(b);
-    b.click();
-  });
-  await h.page.waitForSelector("#worklistTabs [data-worklist-queue]");
-  await h.page.click('#worklistTabs [data-worklist-queue="DONE"]');
-  await h.page.waitForSelector("#worklistBody tr[data-product-id]");
-}
-const rowText = (h, id) => h.page.innerText(`#worklistBody tr[data-product-id="${id}"]`);
 async function waitCells(h, n) {
   await h.page.waitForFunction((count) => document.querySelectorAll("#worklistBody td.eap-wl-cell .eap-badge").length >= count, n, { timeout: 8000 });
 }
 
-async function r1WorklistAuthority() {
-  // a) every row carries a server answer; 262 is never complete while the server reports an ambiguous portal outcome
-  let h = await launchHarness({ handlers: { rpc_eaushadhi_worklist_v1: worklistRows } });
-  try {
-    await openWorklist(h);
-    await waitCells(h, 5);
-    check(/Review done/.test(await h.page.innerText('#worklistTabs [data-worklist-queue="DONE"]')), "R1 the legacy Done queue is labelled as done on the older review checklist");
-    const t262 = await rowText(h, 262);
-    check(/Portal outcome to reconcile|Reconcile the portal outcome|Execution blocked/i.test(t262) && !/\bComplete\b/.test(t262.replace(/Not complete/i, "")), "R1 Product 262 row shows the server's blocked status and never Complete", t262);
-    check(await h.page.evaluate(() => document.querySelector('#worklistBody tr[data-product-id="262"]').classList.contains("eap-legacy-conflict")), "R1 Product 262 is marked as an older-checklist conflict");
-    check(/Earlier portal work is on record/i.test(await rowText(h, 262)), "R1 historic portal evidence is described as history, apart from current completion");
-    check(/Identity|identity/.test(await rowText(h, 5)), "R1 identity-conflict row shows the server status");
-    check(/Missing/i.test(await rowText(h, 4)), "R1 incomplete (missing information) row shows the server status");
-    check(/No server record/i.test(await rowText(h, 999)), "R1 a product the server does not list says so instead of looking complete");
-    const complete6 = await rowText(h, 6);
-    check(/Complete/.test(complete6) && !(await h.page.evaluate(() => document.querySelector('#worklistBody tr[data-product-id="6"]').classList.contains("eap-legacy-conflict"))), "R1 a product the server confirms complete is not flagged");
-    check(await h.page.evaluate(() => [...document.querySelectorAll("#worklistBody tr[data-product-id]")].every((tr) => tr.querySelector("td.eap-wl-cell .eap-badge"))), "R1 every worklist row has exactly one server answer");
-    check(/programme status/i.test(await h.page.innerText("#worklistTableWrap")), "R1 the table has a Programme status column");
-    // bounded: paged inventory reads only, no per-row readiness storm
-    const inv = rpc(h, "rpc_eaushadhi_product_inventory_v1");
-    check(inv.length <= 10 && inv.every((c) => c.args.p_limit <= 200), "R1 status is read with bounded inventory paging", `calls=${inv.length}`);
-    check(rpc(h, "rpc_eaushadhi_product_readiness_v1").length === 0, "R1 no per-row readiness requests");
-    check(!h.calls.some((c) => /register|prepare|verify|save|reopen/.test(c.name)), "R1 reading the worklist writes nothing");
-  } finally {
-    await h.close();
-  }
-  // b) unavailable: the server cannot be read, so nothing may look complete
-  h = await launchHarness({ handlers: { rpc_eaushadhi_worklist_v1: worklistRows, rpc_eaushadhi_product_inventory_v1: () => { throw new Error("network down"); } } });
-  try {
-    await openWorklist(h);
-    await h.page.waitForSelector("#eapWlNote .eap-inline-msg--warning", { timeout: 8000 });
-    const t = await h.page.innerText("#worklistBody");
-    check(/Server status unavailable/.test(t) && !/Complete\b/.test(t.replace(/Not complete/gi, "")), "R1 unavailable server status shows no row as complete", t.slice(0, 200));
-    check(await h.page.evaluate(() => document.querySelector('#worklistBody tr[data-product-id="262"]').classList.contains("eap-legacy-conflict")), "R1 Product 262 stays unconfirmed when the server cannot be read");
-  } finally {
-    await h.close();
-  }
-  // c) stale: a refresh fails after a successful read, so retained answers are marked as not refreshed
-  let fail = false;
-  h = await launchHarness({ handlers: { rpc_eaushadhi_worklist_v1: worklistRows } });
-  const real = h.table.rpc_eaushadhi_product_inventory_v1;
-  h.table.rpc_eaushadhi_product_inventory_v1 = (a) => { if (fail) throw new Error("network down"); return real(a); };
-  try {
-    await openWorklist(h);
-    await waitCells(h, 5);
-    fail = true;
-    await h.page.click('[data-eap-act="refresh-worklist-status"]');
-    await h.page.waitForFunction(() => /not refreshed/i.test(document.querySelector("#worklistBody tr[data-product-id=\"6\"]")?.innerText || ""), null, { timeout: 8000 });
-    check(!/^\s*Complete\s*$/m.test(await rowText(h, 6)), "R1 a retained Complete answer is flagged as not refreshed after a failed refresh", await rowText(h, 6));
-  } finally {
-    await h.close();
-  }
-}
 
 async function openProduct(h, search, id) {
   await h.page.click('#eaRailList [data-nav="products"]');
@@ -238,46 +162,8 @@ async function r4Safety() {
   }
 }
 
-async function uxScreens() {
-  for (const [w, hgt] of [[1440, 900], [768, 1024], [390, 844]]) {
-    const h = await launchHarness({ viewport: { width: w, height: hgt }, handlers: { rpc_eaushadhi_worklist_v1: worklistRows } });
-    try {
-      await openWorklist(h);
-      await waitCells(h, 5);
-      const o = await h.page.evaluate(() => ({ page: document.documentElement.scrollWidth - window.innerWidth, wrap: (() => { const t = document.getElementById("worklistTableWrap"); return t ? t.scrollWidth - t.clientWidth : 0; })() }));
-      check(o.page <= 1, `UX worklist at ${w}px has no page-level horizontal scroll`, JSON.stringify(o));
-      const cell = await h.page.evaluate(() => { const c = document.querySelector('#worklistBody tr[data-product-id="262"] td.eap-wl-cell'); const r = c.getBoundingClientRect(); return { visible: r.width > 0 && r.height > 0, clipped: c.scrollWidth > c.clientWidth + 1 }; });
-      check(cell.visible && !cell.clipped, `UX worklist status cell at ${w}px is visible and not clipped`, JSON.stringify(cell));
-      check(h.consoleErrors.length === 0, `UX worklist at ${w}px has no console errors`, h.consoleErrors.join(" | "));
-      await h.page.evaluate(() => document.querySelector('#worklistBody tr[data-product-id="262"]').scrollIntoView({ block: "center" }));
-      await shot(h.page, `worklist-authority-${w}x${hgt}`, { w, h: hgt });
-    } finally {
-      await h.close();
-    }
-  }
-  // documents showing the current file reported by the server, and the not-refreshed workspace
-  const h = await launchHarness({ viewport: { width: 1440, height: 900 } });
-  try {
-    await h.open();
-    await openProduct(h, "Synthetic Proprietary 10", 10);
-    await docsTab(h);
-    await shot(h.page, "documents-status-1440x900", { w: 1440, h: 900 });
-    h.table.rpc_eaushadhi_product_readiness_v1 = () => { throw new Error("network down"); };
-    await h.page.click('[data-eap-act="retry-workspace"]').catch(() => {});
-  } finally {
-    await h.close();
-  }
-  const h2 = await launchHarness({ viewport: { width: 390, height: 844 }, handlers: { rpc_eaushadhi_worklist_v1: worklistRows, rpc_eaushadhi_product_inventory_v1: () => { throw new Error("network down"); } } });
-  try {
-    await openWorklist(h2);
-    await h2.page.waitForSelector("#eapWlNote .eap-inline-msg--warning", { timeout: 8000 });
-    await shot(h2.page, "worklist-unavailable-390x844", { w: 390, h: 844 });
-  } finally {
-    await h2.close();
-  }
-}
 
-const steps = [r1WorklistAuthority, r2Documents, r3Refresh, r4Safety, uxScreens].filter((s) => !process.env.ONLY || process.env.ONLY.split(",").includes(s.name));
+const steps = [r2Documents, r3Refresh, r4Safety].filter((s) => !process.env.ONLY || process.env.ONLY.split(",").includes(s.name));
 for (const step of steps) {
   try {
     await step();

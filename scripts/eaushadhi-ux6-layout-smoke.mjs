@@ -34,7 +34,7 @@ const withoutPortalTextUi = (source) => {
 };
 check(control.includes('function renderCompositionLegacy()') && control.includes('function renderComposition('), 'UX-7 preserves the existing Composition renderer behind the table/modal view');
 const pageHtml = read('public/shared/e-aushadhi-review-control.html');
-check((pageHtml.match(/id="workspaceScroll" class="workspace-scroll"/g) || []).length === 1 && pageHtml.includes('id="tab-composition"') && pageHtml.includes('id="worklistHome" hidden') && pageHtml.includes('id="legacyQueueControls" hidden'), 'workspaceScroll and tab structure remain unchanged while queue views start hidden');
+check((pageHtml.match(/id="workspaceScroll" class="workspace-scroll"/g) || []).length === 1 && pageHtml.includes('id="tab-composition"') && !pageHtml.includes('id="queuePanel"'), 'workspaceScroll and tab structure remain, and the old worklist is gone');
 // Re-baselined (housekeeping): the historical byte comparison with commit aafadc8 is retired. The accepted R9-R20 Details design is guarded by explicit invariants instead.
 const REQUIRED_DETAILS_IDS = ['fldClassProductType', 'fldClassNotes', 'btnVerifyClassification', 'btnReopenClassification', 'btnVerifyDetails', 'btnReopenDetails', 'classificationVerifyHint', 'portalDiseasesHint', 'portalClassificationCard'];
 check(REQUIRED_DETAILS_IDS.every((id) => newDetails.includes(id)), 'every control id the Details workflow and its tests rely on is still rendered');
@@ -113,7 +113,6 @@ const executablePath = process.env.UX6_BROWSER_PATH || [
 ].find(existsSync);
 if (!executablePath) throw new Error('Set UX6_BROWSER_PATH to an installed Chromium browser; no downloads are performed.');
 const browser = await chromium.launch({ executablePath, headless: true });
-const { worklistModalHtml, nextActionDecision } = await import(pathToFileURL(join(root, 'public/shared/js/eaushadhi-review-worklist.js')));
 try {
   const page = await browser.newPage();
   page.setDefaultTimeout(5000);
@@ -168,39 +167,6 @@ try {
       return r.top >= s.top && r.bottom <= s.bottom && r.left >= s.left && r.right <= s.right;
     }), `${label}: Composition line action reachable`);
     check(await page.locator('#workspaceScroll').evaluate((el) => el.scrollWidth <= el.clientWidth), `${label}: Composition notes/actions do not overflow horizontally`);
-    // Exercise the unchanged production row-dialog opener, closer and focus trap.
-    const row = { product_id: 1, product_name: 'A product with a long descriptive name for the layout check', next_stage: 'details' };
-    const roles = { is_approver: true, is_verifier: true, can_edit: true };
-    const summary = worklistModalHtml(row, roles);
-    const decision = nextActionDecision(row, roles);
-    const functionBody = (name, nextName) => control.slice(control.indexOf(`function ${name}(`), control.indexOf(`\n${nextName}`, control.indexOf(`function ${name}(`)));
-    await page.evaluate(({ row, roles, summary, decision, functions }) => {
-      document.body.insertAdjacentHTML('beforeend', '<button id="fixtureRow">Product row</button>');
-      const setup = new Function('row', 'roles', 'summary', 'decision', `
-        const state = { worklist: [row], myRoles: roles };
-        const $ = (id) => document.getElementById(id);
-        const nextActionDecision = () => decision;
-        const worklistModalHtml = () => summary;
-        const setActionState = (button, value) => { button.disabled = value.enabled === false; };
-        const workspaceTabForStage = (value) => value;
-        const focusWorklistRow = () => $('fixtureRow').focus();
-        ${functions}
-        window.ux6OpenSummary = () => openWorklistModal(row.product_id);
-        window.ux6OpenSummary();
-      `);
-      setup(row, roles, summary, decision);
-    }, { row, roles, summary, decision, functions: [
-      functionBody('modalFocusables', 'function trapModalTab'),
-      functionBody('trapModalTab', 'function '),
-      functionBody('closeWorklistModal', 'function openWorklistModal'),
-      functionBody('openWorklistModal', 'async function loadMyRoles'),
-    ].join('\n') });
-    check(await page.locator('#worklistModalDialog').evaluate((el) => el.scrollWidth <= el.clientWidth && el.querySelector('.sasv-modal__body').scrollWidth <= el.querySelector('.sasv-modal__body').clientWidth), `${label}: row modal has no horizontal overflow`);
-    await page.keyboard.press('Escape');
-    check(await page.locator('#worklistModalDialog').count() === 0 && await page.locator('#fixtureRow').evaluate((el) => el === document.activeElement), `${label}: Esc closes row modal and restores row focus`);
-    await page.evaluate(() => window.ux6OpenSummary());
-    await page.locator('#worklistModalClose').click();
-    check(await page.locator('#worklistModalDialog').count() === 0 && await page.locator('#fixtureRow').evaluate((el) => el === document.activeElement), `${label}: Close closes row modal and restores row focus`);
   }
 } finally { await browser.close(); }
 console.log(`UX-6 layout checks: ${passed} passed, ${failed} failed`);

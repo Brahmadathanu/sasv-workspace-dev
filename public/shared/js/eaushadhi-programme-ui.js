@@ -18,7 +18,6 @@ import {
 import * as M from "./eaushadhi-programme-model.js";
 import { announce, badge, pill, esc, layerDepth, openDialog, pushLayer, removeLayer, skeletonRows, wireLayerKeys } from "./eaushadhi-programme-dom.js";
 import * as W from "./eaushadhi-programme-workspace.js";
-import { emptyWorklistStatus, readServerStatusMap, rowAuthority, rowNote } from "./eaushadhi-programme-worklist.js";
 import { onReviewWrite } from "./eaushadhi-review-api.js";
 import { docInfo } from "./eaushadhi-documents-ui.js";
 import { createDocumentRegisterUi } from "./eaushadhi-documents-register.js";
@@ -30,7 +29,7 @@ export const NAV_ITEMS = Object.freeze([
   { id: "terminology", label: "Reference Books", short: "Books", icon: "layers", kind: "terminology" },
   { id: "diseases", label: "Diseases & Actions", short: "Diseases", icon: "flask", kind: "rail-list", surface: "disease-map" },
   { id: "productlist", label: "Product List", icon: "database", kind: "rail-list", surface: "product-list" },
-  { id: "portal", label: "Portal Worklist", icon: "factory", kind: "worklist", parent: "products" },
+  { id: "wording", label: "Portal wording", short: "Wording", icon: "document", kind: "rail-list", surface: "portal-wording" },
   { id: "outstanding", label: "Outstanding Requirements", short: "Outstanding", icon: "alert-triangle", kind: "programme", parent: "products", tab: "By requirement" },
   { id: "activity", label: "Activity", icon: "activity", kind: "programme" },
 ]);
@@ -62,7 +61,6 @@ export function createProgrammeUi(host) {
   const listRunner = createLatestRunner();
   const readinessRunner = createLatestRunner();
   const statusRunner = createLatestRunner();
-  const worklistRunner = createLatestRunner();
 
   const S = {
     view: "overview",
@@ -74,7 +72,6 @@ export function createProgrammeUi(host) {
     activity: { status: "idle", items: [], total: 0, people: [], error: null, more: "idle", filters: { search: "", kind: "", person: "", from: "", to: "" } },
     serverStatus: new Map(),
     ws: { productId: null, status: "idle", data: null, error: null },
-    wl: emptyWorklistStatus(),
     staleLane: { status: "idle", error: null },
     sessionUser: null,
     gen: 0,
@@ -140,7 +137,6 @@ export function createProgrammeUi(host) {
   function activeNavId() {
     if (host.isProductMode?.()) return S.origin?.view || "portal";
     if (host.currentSurface?.() === "reference-dictionary") return "terminology";
-    if (host.currentSurface?.() === "queue") return "portal";
     const listTab = NAV_ITEMS.find((n) => n.surface && n.surface === host.currentSurface?.());
     if (listTab) return listTab.id;
     return S.view;
@@ -231,11 +227,6 @@ export function createProgrammeUi(host) {
       await host.openRailList(item.surface);
       renderNav();
       return;
-    }
-    if (item.kind === "worklist") {
-      host.showPortalWorklist();
-      renderNav();
-      return; // showing the worklist asks onWorklistShown() to read the server status
     }
     S.view = id;
     host.showSurface("programme");
@@ -564,6 +555,7 @@ export function createProgrammeUi(host) {
       L.error = info;
     }
     paintList();
+    host.onListPainted?.();
     if (L.restoreFocus != null) {
       const el = $("eapListBody")?.querySelector(`[data-open-product="${L.restoreFocus}"]`);
       if (el) el.focus({ preventScroll: true });
@@ -680,7 +672,7 @@ export function createProgrammeUi(host) {
       <th scope="row" data-label="Product"><button type="button" class="eap-product-link" data-open-product="${it.product_id}"><span class="eap-product-name">${esc(name)}</span></button></th>
       <td data-label="Status">${pill(overall.label, overall.tone, { title: overall.help })}</td>
       <td data-label="Product Details">${stageChip(it.product_details)}</td>
-      <td data-label="Composition">${stageChip(it.composition)}</td>
+      <td data-label="Composition">${stageChip(it.composition)}${host.recipeChip?.(it.product_id) || ""}</td>
       <td data-label="QC Register">${stageChip(it.qc_register)}</td>
       <td data-label="Documents">${docChip}</td>
     </tr>`;
@@ -954,94 +946,6 @@ export function createProgrammeUi(host) {
     requestAnimationFrame(maybeLoadMore);
   }
 
-  /* ---------------------------------- portal worklist: the server answer is part of every row ---------------------------------- */
-  async function loadWorklistStatus() {
-    syncSession();
-    const op = beginOp("worklist-status");
-    const prev = S.wl;
-    S.wl = { ...prev, status: "loading", error: null };
-    annotateWorklist();
-    try {
-      const out = await worklistRunner.run((signal) => readServerStatusMap(api, { signal }));
-      if (out === STALE || !sameSession(op)) return;
-      S.wl = { status: "ready", byId: out.byId, asOf: out.asOf, total: out.total, truncated: out.truncated, error: null, dirty: false, userId: op.userId, readAt: new Date().toISOString() };
-      for (const [id, r] of out.byId) S.serverStatus.set(id, { overall: r.overall, next: r.next, asOf: r.asOf });
-    } catch (err) {
-      if (!sameSession(op)) return;
-      const info = await describeError(err, "worklist-status");
-      S.wl = { ...prev, status: "error", error: info };
-    }
-    annotateWorklist();
-  }
-
-  function ensureWorklistChrome() {
-    const body = $("worklistBody");
-    if (!body) return false;
-    const table = body.closest("table");
-    const headRow = table?.querySelector("thead tr");
-    if (headRow && !headRow.querySelector("#eapWlTh")) headRow.insertAdjacentHTML("beforeend", '<th scope="col" id="eapWlTh">Programme status</th>');
-    const wrap = $("worklistTableWrap");
-    if (wrap && !$("eapWlNote")) wrap.insertAdjacentHTML("beforebegin", '<div id="eapWlNote" class="eap-wl-note" role="region" aria-label="About the status shown here"></div>');
-    return true;
-  }
-
-  function worklistNoteHtml() {
-    const w = S.wl;
-    const lead = "The older review checklist is shown for reference. <strong>Programme status</strong> is the server\u2019s answer and is the only thing that says whether a product is complete.";
-    let state;
-    if (w.status === "loading" && w.byId.size === 0) state = `${loadingHtml("Reading the server status\u2026")}`;
-    else if (w.status === "error") state = `<p class="eap-inline-msg eap-inline-msg--warning" role="alert"><strong>Server status ${w.byId.size ? "could not be refreshed" : "is unavailable"}.</strong> ${w.byId.size ? `Rows show what was read at ${esc(M.formatIst(w.asOf))} and are marked as not refreshed.` : "No row can be shown as complete until it is read."} <button type="button" class="eap-btn eap-btn--secondary eap-btn--sm" data-eap-act="refresh-worklist-status">Try again</button></p>`;
-    else if (w.truncated) state = `<p class="eap-inline-msg eap-inline-msg--warning" role="status">Only the first ${esc(w.byId.size)} of ${esc(w.total)} products were read. Other rows say so. <button type="button" class="eap-btn eap-btn--secondary eap-btn--sm" data-eap-act="refresh-worklist-status">Read again</button></p>`;
-    else if (w.status === "ready") state = `<p class="eap-muted" role="status">Server status as of ${esc(M.formatIst(w.asOf))}${w.dirty ? " \u2013 a change was just made; refreshing\u2026" : ""}. <button type="button" class="eap-link" data-eap-act="refresh-worklist-status">Refresh</button></p>`;
-    else state = "";
-    return `<p>${lead}</p>${state}`;
-  }
-
-  function annotateWorklist() {
-    const body = $("worklistBody");
-    if (!body) return;
-    ensureWorklistChrome();
-    // The legacy "Done" queue means done on the older review checklist, not complete in the programme; the tab says so.
-    const doneTab = $("worklistTabs")?.querySelector('[data-worklist-queue="DONE"]');
-    const doneText = doneTab?.firstChild;
-    if (doneText && doneText.nodeType === 3 && /^\s*Done\b/.test(doneText.data)) {
-      doneText.data = doneText.data.replace(/^(\s*)Done\b/, "$1Review done");
-      doneTab.title = "Done on the older review checklist. Programme status, shown for each product, says whether it is complete.";
-    }
-    const note = $("eapWlNote");
-    if (note) {
-      const html = worklistNoteHtml();
-      if (note.dataset.sig !== html) {
-        note.innerHTML = html;
-        note.dataset.sig = html;
-      }
-      note.setAttribute("aria-busy", S.wl.status === "loading" ? "true" : "false");
-    }
-    for (const tr of body.querySelectorAll("tr[data-product-id]")) {
-      const id = Number(tr.dataset.productId);
-      const legacyDone = host.getWorklistRow?.(id)?.queue === "DONE";
-      const a = rowAuthority({ productId: id, wl: S.wl, legacyDone });
-      tr.querySelector(".eap-server-flag")?.remove();
-      let cell = tr.querySelector("td.eap-wl-cell");
-      if (!cell) {
-        cell = document.createElement("td");
-        cell.className = "eap-wl-cell";
-        tr.appendChild(cell);
-      }
-      const note_ = rowNote(a, { productId: id });
-      const sig = `${a.state}|${a.overall}|${a.label}|${a.legacyConflict}|${note_}`;
-      if (cell.dataset.sig !== sig) {
-        cell.dataset.sig = sig;
-        cell.innerHTML = `${badge(a.label, a.tone, { title: a.detail })}${note_ ? `<span class="eap-wl-sub">${esc(note_)}</span>` : ""}`;
-      }
-      tr.classList.toggle("eap-legacy-conflict", a.legacyConflict);
-      if (a.legacyConflict) tr.title = note_;
-      tr.dataset.serverState = a.complete ? "complete" : a.state === "ready" ? String(a.overall || "").toLowerCase() : a.state;
-      const dots = tr.querySelector(".worklist-dots");
-      if (dots) dots.setAttribute("data-legacy", "older review checklist");
-    }
-  }
-
   /* ---------------------------------- refresh after a successful write ----------------------------------
    * Every successful write (the existing editing, verification, approval, reopening and terminology actions, plus this
    * page's own prepare / register / verify) marks what it can affect as dirty. One debounced flush then re-reads only what
@@ -1055,10 +959,6 @@ export function createProgrammeUi(host) {
     if (scopes.includes("workspace") && S.ws.productId && (productId == null || Number(productId) === S.ws.productId)) {
       S.ws.dirty = true;
       if (S.ws.data) paintWorkspace();
-    }
-    if (scopes.includes("worklist") && S.wl.byId.size && !S.wl.dirty) {
-      S.wl = { ...S.wl, dirty: true };
-      annotateWorklist();
     }
     clearTimeout(S.refreshTimer);
     S.refreshTimer = setTimeout(() => void flushRefresh(), REFRESH_DEBOUNCE_MS);
@@ -1083,11 +983,9 @@ export function createProgrammeUi(host) {
           else if (want.has("inventory")) jobs.push(loadList());
         } else if (S.view === "activity") jobs.push(loadActivity());
         else if (S.view === "documents") jobs.push(documentRegister.refresh());
-      } else if (surface === "queue" && want.has("worklist")) {
-        jobs.push(loadWorklistStatus());
       }
     }
-    if (want.has("worklist") && !now) host.refreshAfterWrite?.(); // the legacy worklist rows themselves (queues, next step)
+    if (want.has("worklist") && !now) host.refreshAfterWrite?.(); // product rows the page itself keeps (names, next step)
     await Promise.allSettled(jobs);
   }
 
@@ -1095,12 +993,6 @@ export function createProgrammeUi(host) {
   function onLegacyWrite(evt) {
     const pid = evt?.productId ?? (host.isProductMode?.() ? S.ws.productId : null);
     invalidate({ productId: pid, scopes: ALL_SCOPES });
-  }
-
-  /** The legacy page showed its worklist again (for example Back from a product). Read the server answer for its rows. */
-  function onWorklistShown() {
-    annotateWorklist();
-    void loadWorklistStatus();
   }
 
   /* ---------------------------------- workspace integration ---------------------------------- */
@@ -1290,7 +1182,6 @@ export function createProgrammeUi(host) {
     else if (name === "retry-activity-more") { S.activity.more = "idle"; void loadActivity({ more: true }); }
     else if (name === "retry-workspace") void loadWorkspaceReadiness();
     else if (name === "retry-stale") void loadStaleLane();
-    else if (name === "refresh-worklist-status") void loadWorklistStatus();
     else if (name === "open-filters") (S.filtersOpen ? closeFilters() : openFilters());
     else if (name === "close-filters") closeFilters();
     else if (name === "apply-filters") applyFilters(readFilterPanel());
@@ -1419,7 +1310,6 @@ export function createProgrammeUi(host) {
     if (t && !t.closest("#eapFilterPanel") && !t.closest("#eapFilterBtn")) closeFilters({ restoreFocus: false });
   }
 
-  /* ---------------------------------- worklist banner (legacy panel) ---------------------------------- */
   /* ---- row details popover (the small "i" next to a checklist row) ---- */
   let infoPop = null;
   let infoBtnEl = null;
@@ -1535,7 +1425,6 @@ export function createProgrammeUi(host) {
     listRunner.cancel();
     readinessRunner.cancel();
     statusRunner.cancel();
-    worklistRunner.cancel();
     S.summary = { status: "idle", data: null, error: null };
     S.list.data = null;
     S.list.status = "idle";
@@ -1544,12 +1433,10 @@ export function createProgrammeUi(host) {
     documentRegister.reset();
     S.staleLane = { status: "idle", error: null };
     S.serverStatus.clear();
-    S.wl = emptyWorklistStatus();
     S.dirty.clear();
     S.sessionUser = currentUserId();
     resetWorkspace();
     paintWorkspace();
-    annotateWorklist();
   }
 
   async function start() {
@@ -1558,10 +1445,6 @@ export function createProgrammeUi(host) {
     wireShell();
     renderNav();
     onReviewWrite((event) => onLegacyWrite(event)); // every successful existing write re-reads what it can affect
-    const wl = $("worklistBody");
-    if (wl && typeof MutationObserver === "function") new MutationObserver(() => annotateWorklist()).observe(wl, { childList: true });
-    const wt = $("worklistTabs");
-    if (wt && typeof MutationObserver === "function") new MutationObserver(() => annotateWorklist()).observe(wt, { childList: true });
     const hash = window.location.hash.replace(/^#/, "");
     const first = NAV_ITEMS.find((n) => n.id === hash && n.kind === "programme");
     try {
@@ -1578,6 +1461,7 @@ export function createProgrammeUi(host) {
   return {
     start,
     navigate,
+    showProducts: () => navigate("products"),
     renderNav,
     paintWorkspace,
     workspaceItem: () => (S.ws.data && Number(S.ws.productId) === Number(host.selectedProductId?.()) ? S.ws.data : null),
@@ -1587,9 +1471,7 @@ export function createProgrammeUi(host) {
     refreshSummary: () => loadSummary({ quiet: true }),
     restoreOrigin,
     hasOrigin: () => Boolean(S.origin),
-    annotateWorklist,
     onLegacyWrite,
-    onWorklistShown,
     invalidate,
     flushRefresh,
     clearOnSignOut,

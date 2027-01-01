@@ -4,20 +4,9 @@
  */
 import { fourEyesMessage } from "./eaushadhi-review-helpers.js";
 
-export const WORKLIST_TAB_KEY = "sasv.eaushadhi.worklistQueue";
-export const WORKLIST_FALLBACK_TEXT = "The worklist could not be loaded. Try Refresh.";
 export const ROLE_FALLBACK = { user_id: null, is_verifier: false, is_approver: false, can_edit: false };
 export const PORTAL_CONFIRMED_PRODUCT_ID = 262;
 export const CACHE_NAME_UX1 = "hub-cache-v389";
-
-export const WORKLIST_QUEUES = [
-  { id: "TO_VERIFY", label: "To verify" },
-  { id: "NEEDS_FIX", label: "Needs fix" },
-  { id: "NEEDS_DATA", label: "Needs data" },
-  { id: "AWAITING_APPROVAL", label: "Awaiting approval" },
-  { id: "READY_FOR_PORTAL", label: "Ready for portal" },
-  { id: "DONE", label: "Done" },
-];
 
 export const STAGE_DOTS = [
   ["stage_overview", "Overview"],
@@ -29,28 +18,6 @@ export const STAGE_DOTS = [
   ["stage_readiness", "Readiness"],
   ["stage_portal", "Portal"],
 ];
-
-const STATUS_PHRASE = {
-  DONE: "done",
-  IN_REVIEW: "in review",
-  TODO: "to do",
-  NOT_STARTED: "not started",
-  NEEDS_FIX: "needs fix",
-  NO_DATA: "no data",
-};
-
-const STATUS_TONE = {
-  DONE: "is-done",
-  IN_REVIEW: "is-review",
-  TODO: "is-todo",
-  NOT_STARTED: "is-todo",
-  NEEDS_FIX: "is-fix",
-  NO_DATA: "is-empty",
-};
-
-function stageTone(status) {
-  return STATUS_TONE[String(status || "NOT_STARTED")] || "is-todo";
-}
 
 export const REASONS = {
   approver: "Needs an approver. Ask an approver to do this step.",
@@ -109,8 +76,6 @@ export const PORTAL_WRITE_IDS = new Set([
   "qcNativeSaveOk",
 ]);
 
-export const CLOSED_PORTAL_ACTIONS = new Set(["arm", "dryRun", "nativeSaveConfirm"]);
-
 export const TECHNICAL_IDS = new Set([
   "qcFillBuild",
   "qcFillRuns",
@@ -163,11 +128,6 @@ export function signedInRoleLabel(roles) {
   return "Signed in as View only";
 }
 
-export function workspaceTabForStage(stage) {
-  if (stage === "portal") return "qc";
-  return stage || "overview";
-}
-
 export function normalizeWorklistRow(row) {
   const productId = Number(row?.product_id);
   const normalized = { ...(row || {}), product_id: productId };
@@ -184,243 +144,6 @@ export function normalizeWorklistRow(row) {
     done[key] = "DONE";
   });
   return done;
-}
-
-function cleanText(value) {
-  return String(value ?? "").trim();
-}
-
-const LEVEL_ALL_LABEL = {
-  category: "All categories",
-  subcategory: "All sub-categories",
-  group: "All groups",
-};
-
-export function classificationValue(row, level) {
-  if (level === "category") return cleanText(row?.category_name);
-  if (level === "subcategory") return cleanText(row?.subcategory_name);
-  if (level === "group") return cleanText(row?.group_name) || cleanText(row?.family);
-  if (level === "subgroup") return cleanText(row?.sub_group_name);
-  return "";
-}
-
-export function classificationGroup(row) {
-  return classificationValue(row, "group") || "Unassigned";
-}
-
-export function classificationPath(row) {
-  const parts = ["category", "subcategory", "group", "subgroup"]
-    .map((level) => classificationValue(row, level))
-    .filter(Boolean);
-  return parts.length ? parts.join(" > ") : "Unassigned";
-}
-
-export function worklistLevelChoices(rows, level) {
-  const values = (rows || []).map((row) => classificationValue(row, level));
-  const names = [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  const choices = [{ value: "all", label: LEVEL_ALL_LABEL[level] || "All" }];
-  if (values.some((value) => value === "")) choices.push({ value: "Unassigned", label: "Unassigned" });
-  names.forEach((name) => choices.push({ value: name, label: name }));
-  return choices;
-}
-
-function levelMatches(row, level, selected) {
-  if (!selected || selected === "all") return true;
-  const value = classificationValue(row, level);
-  if (selected === "Unassigned") return value === "";
-  return value === selected;
-}
-
-export function filterWorklistRows(rows, {
-  queue,
-  category,
-  subcategory,
-  group,
-  query,
-  blockedOnly,
-} = {}) {
-  const needle = String(query || "").trim().toLowerCase();
-  return (rows || []).filter((row) => {
-    if (queue && row.queue !== queue) return false;
-    if (!levelMatches(row, "category", category)) return false;
-    if (!levelMatches(row, "subcategory", subcategory)) return false;
-    if (!levelMatches(row, "group", group)) return false;
-    if (blockedOnly === true && !/blocked/i.test(String(row?.blocking_reason || ""))) return false;
-    if (!needle) return true;
-    return [
-      row.product_name,
-      row.product_id,
-      classificationValue(row, "category"),
-      classificationValue(row, "subcategory"),
-      classificationValue(row, "group"),
-      classificationValue(row, "subgroup"),
-      classificationPath(row),
-    ].join(" ").toLowerCase().includes(needle);
-  });
-}
-
-export function showingLabel(shown, total) {
-  return `Showing ${shown} of ${total}`;
-}
-
-export function formatIstDate(value) {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  return new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Kolkata",
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  }).format(date);
-}
-
-function escapeHtml(value) {
-  return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-export function progressSummary(row) {
-  const done = STAGE_DOTS.filter(([key]) => String(row?.[key] || "") === "DONE").length;
-  return `Progress, ${done} of ${STAGE_DOTS.length} done`;
-}
-
-export function progressDotsHtml(row) {
-  return STAGE_DOTS.map(([key, label]) => {
-    const status = String(row?.[key] || "NOT_STARTED");
-    const phrase = STATUS_PHRASE[status] || status.toLowerCase();
-    const cls = `worklist-dot ${stageTone(status)}`;
-    return `<span class="${cls}" title="${escapeHtml(`${label}: ${phrase}`)}"></span>`;
-  }).join("");
-}
-
-export function worklistTabsHtml(rows, activeQueue) {
-  return WORKLIST_QUEUES.map((item) => {
-    const count = (rows || []).filter((row) => row.queue === item.id).length;
-    const pressed = item.id === activeQueue ? "true" : "false";
-    return `<button type="button" data-worklist-queue="${item.id}" aria-pressed="${pressed}">${escapeHtml(item.label)} <span class="worklist-count">${count}</span></button>`;
-  }).join("");
-}
-
-export function worklistRowHtml(row) {
-  const name = escapeHtml(row?.product_name || "");
-  const group = classificationGroup(row);
-  const groupClass = group === "Unassigned" ? " muted-note" : "";
-  const action = escapeHtml(row?.next_action || "View");
-  const reason = row?.blocking_reason ? String(row.blocking_reason) : "Nothing blocking";
-  const stage = escapeHtml(workspaceTabForStage(row?.next_stage));
-  return `<tr class="queue-row" data-product-id="${escapeHtml(row?.product_id)}" data-next-stage="${stage}" tabindex="-1" title="${escapeHtml(reason)}">
-    <td class="num-cell worklist-id-cell">${escapeHtml(row?.product_id)}</td>
-    <td class="cell-product"><span class="worklist-name">${name}</span></td>
-    <td class="worklist-class-cell${groupClass}" title="${escapeHtml(classificationPath(row))}">${escapeHtml(group)}</td>
-    <td><span class="worklist-dots" aria-label="${escapeHtml(progressSummary(row))}">${progressDotsHtml(row)}</span></td>
-    <td class="worklist-next">${action}</td>
-    <td>${escapeHtml(formatIstDate(row?.last_changed_at))}</td>
-  </tr>`;
-}
-
-export function stageChipsHtml(row) {
-  return STAGE_DOTS.map(([key, label]) => {
-    const status = String(row?.[key] || "NOT_STARTED");
-    const phrase = STATUS_PHRASE[status] || status.toLowerCase();
-    return `<span class="worklist-chip ${stageTone(status)}" title="${escapeHtml(`${label}: ${phrase}`)}">${escapeHtml(label)}</span>`;
-  }).join("");
-}
-
-export function whoCanActText(row, roles) {
-  const decision = nextActionDecision(row, roles);
-  if (!decision.enabled) return decision.reason;
-  const kind = worklistStepKind(row);
-  if (kind === "wait" || kind === "view") return "You can open this product.";
-  if (kind === "approver") return "You can approve this step.";
-  return "You can save this for review. A different approver approves it later.";
-}
-
-export function worklistFiltersActive({ category, subcategory, group, blockedOnly } = {}) {
-  return (category && category !== "all")
-    || (subcategory && subcategory !== "all")
-    || (group && group !== "all")
-    || blockedOnly === true;
-}
-
-const APPROVER_NEXT_STAGES = new Set(["details", "composition", "actions"]);
-
-export function worklistStepKind(row) {
-  const stage = String(row?.next_stage || "");
-  if (Number(row?.product_id) === PORTAL_CONFIRMED_PRODUCT_ID && stage === "portal") return "portal-lock";
-  if (APPROVER_NEXT_STAGES.has(stage) && String(row?.[`stage_${stage}`] || "") === "IN_REVIEW") return "approver";
-  if (stage === "qc" && String(row?.stage_qc || "") === "NO_DATA") return "wait";
-  if (row?.queue === "DONE") return "view";
-  return "verifier";
-}
-
-export function nextActionDecision(row, roles) {
-  const kind = worklistStepKind(row);
-  const serverLabel = cleanText(row?.next_action) || "View";
-  if (kind === "portal-lock") {
-    return { enabled: false, reason: REASONS.portal, buttonLabel: "View", requiresApprover: false };
-  }
-  if (kind === "wait" || kind === "view") {
-    return { enabled: true, reason: "", buttonLabel: "View", requiresApprover: false };
-  }
-  if (kind === "approver") {
-    if (roles?.is_approver !== true) {
-      return { enabled: false, reason: REASONS.approver, buttonLabel: serverLabel, requiresApprover: true };
-    }
-    if (roles?.selfApproval === true) {
-      return { enabled: false, reason: REASONS.self, buttonLabel: serverLabel, requiresApprover: true };
-    }
-    return { enabled: true, reason: "", buttonLabel: serverLabel, requiresApprover: true };
-  }
-  if (roles?.is_verifier !== true) {
-    return { enabled: false, reason: REASONS.verifier, buttonLabel: serverLabel, requiresApprover: false };
-  }
-  return { enabled: true, reason: "", buttonLabel: serverLabel, requiresApprover: false };
-}
-
-function worklistTechHtml(row) {
-  const changedBy = row?.last_changed_by ? String(row.last_changed_by) : "Not recorded";
-  const stage = workspaceTabForStage(row?.next_stage);
-  return `<details id="worklistModalTech" class="worklist-tech">
-    <summary>Technical details</summary>
-    <div class="ea-change-item"><dl>
-      <div class="ea-change-pair"><dt>Changed by</dt><dd>${escapeHtml(changedBy)}</dd></div>
-      <div class="ea-change-pair"><dt>Next stage</dt><dd>${escapeHtml(stage)}</dd></div>
-      <div class="ea-change-pair"><dt>Source sheet</dt><dd>${escapeHtml(cleanText(row?.source_sheet) || "Not recorded")}</dd></div>
-    </dl></div>
-  </details>`;
-}
-
-export function worklistModalHtml(row, roles) {
-  const why = row?.blocking_reason ? String(row.blocking_reason) : "Nothing blocking";
-  const tech = roles?.is_approver === true ? worklistTechHtml(row) : "";
-  const quiet = why === "Nothing blocking" ? " is-quiet" : "";
-  return `<div class="worklist-modal">
-    <p class="worklist-modal-meta muted-note">${escapeHtml(classificationPath(row))}</p>
-    <div class="worklist-chip-row" aria-label="Progress">${stageChipsHtml(row)}</div>
-    <dl class="worklist-stats">
-      <div><dt>Composition verified</dt><dd>${escapeHtml(row?.composition_verified ?? 0)}/${escapeHtml(row?.composition_lines ?? 0)}</dd></div>
-      <div><dt>Open issues</dt><dd>${escapeHtml(row?.open_issues ?? 0)}</dd></div>
-      <div><dt>TG links</dt><dd>${escapeHtml(row?.therapeutic_links ?? 0)}</dd></div>
-    </dl>
-    <div class="worklist-copy">
-      <section class="worklist-callout${quiet}"><h3>Why it is here</h3><p>${escapeHtml(why)}</p></section>
-      <section class="worklist-note"><h3>Who can act</h3><p>${escapeHtml(whoCanActText(row, roles))}</p></section>
-    </div>
-    <p class="muted-note worklist-updated">Last change ${escapeHtml(formatIstDate(row?.last_changed_at) || "not recorded")}</p>
-    ${tech}
-  </div>`;
-}
-
-export function worklistEmptyHtml() {
-  return `<tr class="worklist-empty"><td colspan="6">No products match.</td></tr>`;
-}
-
-export function worklistTableHtml(rows) {
-  return (rows || []).map((row) => worklistRowHtml(row)).join("");
 }
 
 function cleanLabel(label) {
@@ -672,6 +395,3 @@ export function placeTechnicalDrawer(root, { isApprover = false, cacheName = CAC
   root.append(details);
 }
 
-export function portalActionClosed(productId, action) {
-  return Number(productId) === PORTAL_CONFIRMED_PRODUCT_ID && CLOSED_PORTAL_ACTIONS.has(action);
-}

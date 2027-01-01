@@ -21,6 +21,7 @@ import { enhancePharmActions, enhanceProductDetails, refreshQuickButtons, PORTAL
 import { openLineReferenceWindow, lineReferenceDetail } from "./eaushadhi-line-reference.js";
 import { deriveActions, exactKey, loadActionList, loadDiseaseMap, openDiseaseDialog } from "./eaushadhi-disease-map.js";
 import { createDiseaseTab, createProductListTab } from "./eaushadhi-rail-lists.js";
+import { changesAction, changesHtml, createPortalWordingTab, needsAttention, RECIPE_CHIP, recipeStripHtml, reopenReason } from "./eaushadhi-recipe-link.js";
 import { createQcRegisterApi, newStudyDraft, payloadFromDraft, sourceKeyFor } from "./eaushadhi-qc-register.js";
 import { createQcRegisterUi } from "./eaushadhi-qc-register-ui.js";
 import { createQcPortalPanel } from "./eaushadhi-qc-portal-panel.js";
@@ -29,14 +30,11 @@ import { stageList } from "./eaushadhi-programme-model.js";
 import { approveClassicalReference, classicalCardStates, classicalEntryHtml, classicalErrorText, classicalPortalRows, classicalSelectedId, loadClassicalReference, reopenClassicalReference, saveClassicalReference } from "./eaushadhi-classical.js";
 import {
   AUTOSAVE_DEBOUNCE_MS,
-  CLASS_LENSES,
   COMPOSITION_ATTENTION_FILTERS,
   COMPOSITION_REVIEW_LENSES,
   EVIDENCE_BUCKET,
   ERROR_KIND,
   QUEUE_RENDER_CHUNK,
-  REVIEW_LENSES,
-  SYSTEM_LENSES,
   WORKFLOW_STAGES,
   WORKSPACE_TABS,
   actionSetVerifyPendingCopy,
@@ -46,7 +44,6 @@ import {
   autosaveStateLabel,
   CANONICAL_PROMOTE_NOTES,
   CANONICAL_VERIFY_NOTES,
-  FIRST_CONTROLLED_PRODUCT_ID,
   canPromoteFormulation,
   canVerifyProductWorkflow,
   canCorrectWorkingSourceLine,
@@ -71,7 +68,6 @@ import {
   COMBINED_RESTRICTED_DECLARATION_LABEL,
   COMBINED_RESTRICTED_YES_UNAVAILABLE_COPY,
   compositionFiltersAreActive,
-  compositionIsComplete,
   DEFAULT_IN_PROGRESS_PORTAL_REASON,
   detailsDraftFromReview,
   detailsDirty,
@@ -83,25 +79,21 @@ import {
   portalFieldsSaveReady,
   portalTextDraftFromRow,
   portalTextEditableValue,
-  PORTAL_SHELFMONTH_ROUTE_OPTIONS,
   displayText,
   DOCUMENT_PURPOSE,
   EVIDENCE_CONTRACT_UNAVAILABLE,
   EVIDENCE_EXTENSION_REQUIRED_COPY,
   EVIDENCE_FILENAME_RENAME_COPY,
   EVIDENCE_MIME_EXTENSION_MISMATCH_COPY,
-  entryStatusChipClass,
   evidenceFileExtension,
   evidenceFileNameMatchesExpected,
   evidenceFileTypeMatchesExtension,
   filterCompositionLines,
   findQueueRow,
-  filterQueueRows,
   flushDebounced,
   formatFileSize,
   formatIssueDetails,
   formatRawQuantityDisplay,
-  formatShowingCount,
   formatVerifiedTotal,
   governedCopyUploadReady,
   idsEqual,
@@ -120,7 +112,6 @@ import {
   normalizeReviewNotesForDisplay,
   mergePreservedLineDraft,
   nextQueueRenderCount,
-  nextRequiredAction,
   nextRovingIndex,
   normalizeEntryStatus,
   normalizeReviewStatus,
@@ -130,7 +121,6 @@ import {
   optionId,
   parseOptionalNumericQuantity,
   portalFieldSpecs,
-  PORTAL_ENTRY_ON_NO_AUTOSAVE_COPY,
   classificationSelectedOptionDisplay,
   productDetailsVerifyPendingCopy,
   provenanceLabel,
@@ -160,13 +150,12 @@ import {
   validateEvidenceFile,
   workingActionReviewStatus,
   workingSourceChanges,
-  workingSourceDraftFromRow,
   SUGGESTION_FIELD_KEYS,
-  toInt,
   verifyReviewedConfirmLabel,
   verifyReviewedEmptyGuidance,
-  visibleQueueRows,
   workflowStageComplete,
+  PORTAL_SHELFMONTH_ROUTE_OPTIONS,
+  workingSourceDraftFromRow,
 } from "./eaushadhi-review-helpers.js";
 import {
   associateReferenceMappingsByLine,
@@ -211,6 +200,7 @@ import {
   reconcilePostEntryLineIngredientForm,
   reopenProductActions,
   fetchPortalStatus,
+  fetchPharmacologicalActionOptions,
   fetchProductChanges,
   recordPortalAction,
   reopenProductClassification,
@@ -227,25 +217,11 @@ import {
   uploadApprovedProductCopyObject,
 } from "./eaushadhi-review-api.js";
 import {
-  CACHE_NAME_UX1,
-  ROLE_FALLBACK,
-  WORKLIST_QUEUES,
-  WORKLIST_TAB_KEY,
-  actionDecision,
   decorateWorkspace,
-  filterWorklistRows,
-  nextActionDecision,
   normalizeWorklistRow,
   placeTechnicalDrawer,
-  setActionState,
   signedInRoleLabel,
-  worklistLevelChoices,
-  worklistEmptyHtml,
-  worklistFiltersActive,
-  worklistModalHtml,
-  worklistRowHtml,
-  worklistTabsHtml,
-  workspaceTabForStage,
+  ROLE_FALLBACK,
 } from "./eaushadhi-review-worklist.js";
 import {
   captureWorkerPortalContract,
@@ -281,7 +257,7 @@ const access = {
 };
 
 const state = {
-  surface: "queue",
+  surface: "programme",
   queue: [],
   queueView: {
     search: "",
@@ -325,16 +301,6 @@ const state = {
   pendingApproval: null,
   worklist: null,
   worklistRow: null,
-  worklistError: false,
-  worklistQueue: "TO_VERIFY",
-  worklistCategory: "all",
-  worklistSubcategory: "all",
-  worklistGroup: "all",
-  worklistBlocked: false,
-  worklistQuery: "",
-  worklistRenderedCount: 0,
-  worklistScrollTop: 0,
-  worklistFocusedId: null,
   tab: "overview",
   queueRow: null,
   review: null,
@@ -377,6 +343,8 @@ const state = {
   actionsDraft: [],
   actionsBaseline: [],
   unlinkedLineIds: null,
+  recipeState: null,
+  recipeStates: new Map(),
   linkCache: new Map(),
   promoteNotes: "",
   promoteNotesOrigin: "unset",
@@ -452,7 +420,6 @@ const state = {
   docNotice: "",
 };
 
-let searchTimer = null;
 let compositionSearchTimer = null;
 const autosaveTimers = new Map();
 const lineInflight = new Set();
@@ -488,17 +455,16 @@ let programme = null;
 function setAppMode(mode) {
   const surfaces = {
     programme: "programmePanel",
-    queue: "queuePanel",
     product: "workspacePanel",
     "reference-dictionary": "referenceDictionaryPanel",
     "disease-map": "diseaseMapPanel",
     "product-list": "productListPanel",
+    "portal-wording": "portalWordingPanel",
   };
   if (!Object.hasOwn(surfaces, mode)) throw new Error(`Unknown application surface: ${mode}`);
   state.surface = mode;
   if (mode !== "reference-dictionary") closeReferenceDictionaryFilterMenu();
   document.body.classList.toggle("ea-mode-programme", mode === "programme");
-  document.body.classList.toggle("ea-mode-queue", mode === "queue");
   document.body.classList.toggle("ea-mode-product", mode === "product");
   document.body.classList.toggle("ea-mode-reference-dictionary", mode === "reference-dictionary");
   Object.entries(surfaces).forEach(([surface, panelId]) => {
@@ -1043,7 +1009,8 @@ function syncCompositionLineFooterMessage() {
 }
 
 function toastError(err) {
-  showToast(userMessageForError(err) || "Something went wrong.", "error", 5200);
+  const recipe = String(err?.original?.message || "").match(/^(?:RECIPE_[A-Z_]+|FROM_PRODUCT_RECIPE): (.+)/);
+  showToast(recipe?.[1] || userMessageForError(err) || "Something went wrong.", "error", 5200);
 }
 
 function workspaceIsDirty() {
@@ -1217,39 +1184,6 @@ function provenanceChipHtml(lineId, draftKey, provenance) {
   return `<span class="prov-chip" data-provenance="${escapeHtml(code)}" data-prov-for="${escapeHtml(lineId)}-${escapeHtml(draftKey)}"><span aria-hidden="true">✦</span> ${escapeHtml(provenanceLabel(code))}</span>`;
 }
 
-function filteredQueue() {
-  return filterQueueRows(state.queue, {
-    search: state.queueView.search,
-    reviewLens: state.queueView.reviewLens,
-    systemLens: state.queueView.systemLens,
-    classLens: state.queueView.classLens,
-  });
-}
-
-function saveQueueScroll() {
-  const wrap = $("queueTableWrap");
-  if (wrap) state.queueView.scrollTop = wrap.scrollTop;
-}
-
-function restoreQueueScroll() {
-  const wrap = $("queueTableWrap");
-  if (!wrap) return;
-  wrap.scrollTop = state.queueView.scrollTop;
-}
-
-function resetQueueChunkAndScroll() {
-  const filtered = filteredQueue();
-  state.queueView.renderedCount = resetQueueRenderCount(filtered.length);
-  state.queueView.scrollTop = 0;
-  const wrap = $("queueTableWrap");
-  if (wrap) wrap.scrollTop = 0;
-}
-
-function syncSearchClear() {
-  const clear = $("queueSearchClear");
-  if (clear) clear.hidden = !safeText(state.queueView.search);
-}
-
 function renderLensGroup(hostId, items, current, attr, { role = "radio" } = {}) {
   const host = $(hostId);
   if (!host) return;
@@ -1264,14 +1198,6 @@ function renderLensGroup(hostId, items, current, attr, { role = "radio" } = {}) 
       return `<button type="button" class="${className}" data-${attr}="${escapeHtml(item.id)}" ${selectedAttrs} tabindex="${selected ? "0" : "-1"}">${escapeHtml(item.label)}</button>`;
     })
     .join("");
-}
-
-function renderLenses() {
-  renderLensGroup("reviewLenses", REVIEW_LENSES, state.queueView.reviewLens, "review-lens", {
-    role: "tab",
-  });
-  renderLensGroup("systemLenses", SYSTEM_LENSES, state.queueView.systemLens, "system-lens");
-  renderLensGroup("classLenses", CLASS_LENSES, state.queueView.classLens, "class-lens");
 }
 
 function renderCompositionFilterLenses() {
@@ -1315,54 +1241,6 @@ function syncCompositionFilterControls() {
   if (clear) clear.disabled = !compositionFiltersAreActive(state.compositionView);
 }
 
-function queueRowHtml(row) {
-  const ready = row.is_ready_for_entry === true;
-  const blockers = toInt(row.open_blockers);
-  const portal = toInt(row.open_portal_issues);
-  const issues =
-    blockers || portal
-      ? `B ${blockers} / P ${portal}`
-      : "None";
-  return `<tr class="queue-row" data-product-id="${escapeHtml(row.product_id)}" tabindex="-1">
-    <td class="cell-product">${escapeHtml(displayText(row.product_name))}</td>
-    <td><div class="cell-stack"><span class="primary">${escapeHtml(displayText(row.system_label))}</span><span class="secondary">${escapeHtml(displayText(row.medicine_class_label))}</span></div></td>
-    <td><div class="cell-stack"><span class="primary">${escapeHtml(displayText(row.dosage_form_label))}</span><span class="secondary">${escapeHtml(displayText(row.subtype_label))}</span></div></td>
-    <td>${chip(reviewStatusChipClass(row.review_status), displayText(row.review_status, "PENDING"))}</td>
-    <td class="num-cell">${escapeHtml(formatVerifiedTotal(row.verified_lines, row.composition_lines))}</td>
-    <td class="num-cell">${escapeHtml(issues)}</td>
-    <td>${ready ? chip("success", "READY") : chip("neutral", "Not ready")}</td>
-    <td>${chip(entryStatusChipClass(row.entry_status), normalizeEntryStatus(row.entry_status))}</td>
-  </tr>`;
-}
-
-function visibleQueueRowEls() {
-  return Array.from(document.querySelectorAll("#queueTbody tr.queue-row[data-product-id]"));
-}
-
-function applyQueueRowRoving() {
-  const rows = visibleQueueRowEls();
-  if (!rows.length) return;
-  const wanted = String(state.queueView.focusedProductId || "");
-  const active =
-    rows.find((row) => String(row.dataset.productId) === wanted) || rows[0];
-  rows.forEach((row) => {
-    const on = row === active;
-    row.tabIndex = on ? 0 : -1;
-    row.classList.toggle("is-focused", on);
-  });
-  state.queueView.focusedProductId = active.dataset.productId;
-  return active;
-}
-
-function focusQueueRow(productId, { scroll = true } = {}) {
-  if (productId != null) state.queueView.focusedProductId = productId;
-  const active = applyQueueRowRoving();
-  if (!active) return null;
-  active.focus();
-  if (scroll) active.scrollIntoView({ block: "nearest" });
-  return active;
-}
-
 function handleRovingKey(event, host, { wrap = true, autoActivate = true, onActivate } = {}) {
   const key = event.key;
   if (!["ArrowLeft", "ArrowRight", "Home", "End", "Enter", " "].includes(key)) return;
@@ -1378,74 +1256,6 @@ function handleRovingKey(event, host, { wrap = true, autoActivate = true, onActi
   const next = nextRovingIndex(current, items.length, key, { wrap });
   items[next]?.focus();
   if (autoActivate) onActivate?.(items[next]);
-}
-
-function updateShowingCount(shown, total) {
-  const count = $("queueRowCount");
-  if (count) count.textContent = formatShowingCount(shown, total);
-}
-
-function paintQueueBody(rows, emptyMessage) {
-  const tbody = $("queueTbody");
-  if (!tbody) return;
-  if (!rows.length) {
-    tbody.innerHTML = `<tr><td colspan="8"><div class="empty-state">${escapeHtml(emptyMessage)}</div></td></tr>`;
-    return;
-  }
-  tbody.innerHTML = rows.map(queueRowHtml).join("");
-}
-
-function renderQueue({ resetChunk = false, restoreScroll = false } = {}) {
-  const filtered = filteredQueue();
-  if (resetChunk) resetQueueChunkAndScroll();
-  if (state.queueView.renderedCount <= 0 && filtered.length) {
-    state.queueView.renderedCount = resetQueueRenderCount(filtered.length);
-  }
-  if (state.queueView.renderedCount > filtered.length) {
-    state.queueView.renderedCount = filtered.length;
-  }
-  const visible = visibleQueueRows(filtered, state.queueView.renderedCount);
-  updateShowingCount(visible.length, filtered.length);
-  if (!state.queue.length) {
-    paintQueueBody([], "No products in the e-Aushadhi review queue.");
-  } else if (!filtered.length) {
-    paintQueueBody([], "No products match the current search or filter.");
-  } else {
-    paintQueueBody(visible, "");
-  }
-  applyQueueRowRoving();
-  if (restoreScroll) {
-    requestAnimationFrame(() => restoreQueueScroll());
-  }
-}
-
-function appendQueueChunk({ force = false } = {}) {
-  if (isProductMode()) return false;
-  const wrap = $("queueTableWrap");
-  const tbody = $("queueTbody");
-  if (!wrap || !tbody) return false;
-  const filtered = filteredQueue();
-  if (state.queueView.renderedCount >= filtered.length) return false;
-  if (
-    !force &&
-    !shouldAppendQueueChunk({
-      scrollTop: wrap.scrollTop,
-      clientHeight: wrap.clientHeight,
-      scrollHeight: wrap.scrollHeight,
-    })
-  ) {
-    return false;
-  }
-  const next = nextQueueRenderCount(state.queueView.renderedCount, filtered.length);
-  const extra = filtered.slice(state.queueView.renderedCount, next);
-  if (!extra.length) return false;
-  const empty = tbody.querySelector(".empty-state");
-  if (empty) tbody.innerHTML = "";
-  tbody.insertAdjacentHTML("beforeend", extra.map(queueRowHtml).join(""));
-  state.queueView.renderedCount = next;
-  updateShowingCount(Math.min(next, filtered.length), filtered.length);
-  applyQueueRowRoving();
-  return true;
 }
 
 function optionHtml(options, selectedId, extra = []) {
@@ -1671,7 +1481,7 @@ function applyDeclarationChoice(value) {
 function renderOverview() {
   const host = $("tab-overview");
   // The status card and the stage board are painted by the programme layer; line warnings belong to the Composition tab.
-  host.innerHTML = `<div id="eapWsStatus" class="eap-ws-status" aria-live="polite"></div>`;
+  host.innerHTML = `<div id="eapWsStatus" class="eap-ws-status" aria-live="polite"></div>${needsAttention(recipeInfo()) ? recipeStripHtml(recipeInfo()) : ""}`;
   programme?.paintWorkspace();
 }
 
@@ -1783,7 +1593,7 @@ function identityOption(row) {
 
 /** First card of the line panel: whether the written ingredient is linked to the master list, and linking it. */
 function linkCardHtml(row) {
-  if (!state.unlinkedLineIds) return "";
+  if (!state.unlinkedLineIds || followsRecipe()) return "";
   const id = escapeHtml(String(row.source_composition_line_id));
   const unlinked = isUnlinkedLine(row);
   const head = `<div class="ea-link-head"><span class="ea-link-title">${lineIcon("M6.8 9.2l2.4-2.4M7.2 4.8l.9-.9a2.8 2.8 0 0 1 4 4l-.9.9M8.8 11.2l-.9.9a2.8 2.8 0 0 1-4-4l.9-.9")}Ingredient link</span>${chip(unlinked ? "warning" : "success", unlinked ? "Required" : "Linked")}</div>`;
@@ -2385,7 +2195,7 @@ function renderCompositionLegacy() {
   const count = $("compositionRowCount");
   if (count) count.textContent = `${filtered.length} of ${state.lines.length}`;
   if (!state.lines.length) {
-    host.innerHTML = `${executionPanel}<div class="section-card empty-state">No composition lines returned for this product.</div>`;
+    host.innerHTML = `${executionPanel}<div class="section-card empty-state">${recipeInfo() && recipeInfo().recipe_status !== "APPROVED" ? "No lines. They appear once the product's recipe is approved in Product Recipes." : "No composition lines returned for this product."}</div>`;
     return;
   }
   if (!filtered.length) {
@@ -2440,7 +2250,7 @@ function renderCompositionLegacy() {
       const qty = formatRawQuantityDisplay(row.raw_quantity_text, row.raw_unit_text);
       const scientific = escapeHtml(safeText(row.raw_scientific_name));
       const notesId = `line-${id}-reviewNotes`;
-      const canResolve = !locked && lineHasResolvableSourceIssue(state.issues, id);
+      const canResolve = !locked && !followsRecipe() && lineHasResolvableSourceIssue(state.issues, id);
       const canCorrect = canCorrectWorkingSourceLine({
         reviewStatus: row.review_status,
         approvedFormulationPresent: state.evidence?.approved_formulation_present,
@@ -2479,7 +2289,7 @@ function renderCompositionLegacy() {
       const referenceStatus = referenceGovernanceLabel(reference);
       const hasWording = sourceReference !== "-";
       const referenceBlock = `<section class="ea-ref-block${reference ? "" : " is-blocked"}"${reference ? ` data-reference-mapping-id="${escapeHtml(reference.mapping_id)}"` : ""}>
-        <div class="ea-ref-head"><span class="portal-mapping-label">Source reference</span>${locked ? "" : `<button type="button" class="icon-btn with-label ea-ref-set" data-edit-action="true" data-set-reference="${escapeHtml(id)}">${hasWording ? "Change" : "Set"}</button>`}</div>
+        <div class="ea-ref-head"><span class="portal-mapping-label">Source reference</span>${locked || (followsRecipe() && hasWording) ? "" : `<button type="button" class="icon-btn with-label ea-ref-set" data-edit-action="true" data-set-reference="${escapeHtml(id)}">${hasWording ? "Change" : "Set"}</button>`}</div>
         <dl class="ea-ref-rows">
           <dt>This line</dt><dd>${hasWording ? escapeHtml(sourceReference) : "Not set"}<span data-ref-detail="${escapeHtml(id)}"></span></dd>
           <dt data-ref-record-label hidden>Product record</dt><dd data-ref-record hidden></dd>
@@ -2507,10 +2317,10 @@ function renderCompositionLegacy() {
           }${lineDecision.code ? ` data-block-code="${escapeHtml(lineDecision.code)}"` : ""}${
             lineDecision.reason ? ` title="${escapeHtml(lineDecision.reason)}"` : ""
           }><svg class="ea-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5.2 8.2l2 2 3.7-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="ea-btn-label">Approve</span></button>
-          ${canCorrect
+          ${canCorrect && !followsRecipe()
             ? `<button type="button" class="icon-btn with-label ea-line-btn" data-edit-action="true" id="btn-correct-${escapeHtml(id)}" data-source-correct="${escapeHtml(id)}" title="Edit the current working source before approval." aria-label="Correct source"><svg class="ea-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M10.8 2.7l2.5 2.5-7.6 7.6-3.2.7.7-3.2 7.6-7.6Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg><span class="ea-btn-label">Correct source</span></button>`
             : ""}
-          <button type="button" class="icon-btn with-label ea-line-btn ea-line-remove" data-edit-action="true" aria-label="Remove line" title="Remove this line from the composition" data-line-remove="${escapeHtml(id)}"><svg class="ea-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M3 4.5h10M6.5 4V2.8h3V4M4.5 4.5l.6 8.7h5.8l.6-8.7M6.8 7v4M9.2 7v4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="ea-btn-label">Remove line</span></button>`;
+          ${followsRecipe() ? "" : `<button type="button" class="icon-btn with-label ea-line-btn ea-line-remove" data-edit-action="true" aria-label="Remove line" title="Remove this line from the composition" data-line-remove="${escapeHtml(id)}"><svg class="ea-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M3 4.5h10M6.5 4V2.8h3V4M4.5 4.5l.6 8.7h5.8l.6-8.7M6.8 7v4M9.2 7v4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="ea-btn-label">Remove line</span></button>`}`;
       return `<article class="line-card${hasBlocker ? " has-blocker" : hasError ? " has-error" : ""}${locked ? " is-verified" : ""}" data-line-id="${escapeHtml(id)}">
         ${
           resolved
@@ -2638,7 +2448,8 @@ function reviewedLinesSummary() {
 
 function renderCompositionToolbarActions() {
   const host = $("compositionToolbarActions");
-  if (host) host.innerHTML = sourceReferenceToolbarHtml();
+  // with a recipe the books come from it; only a line the recipe gives no book for is set here
+  if (host) host.innerHTML = followsRecipe() && (!recipeInfo()?.recipe_status || state.lines.every((line) => line.raw_reference_text)) ? "" : sourceReferenceToolbarHtml();
   const batchRunning = state.verifyReviewed.running === true;
   const approve = $("btnVerifyReviewedLines");
   if (approve) {
@@ -2695,6 +2506,71 @@ function openReferenceWindow(trigger, focusLineId = null) {
   });
 }
 
+/** The open product's recipe state; null when there is none or it could not be read. */
+const recipeInfo = () => (state.recipeState?.product_id === Number(state.selectedProductId) ? state.recipeState : null);
+const followsRecipe = () => recipeInfo()?.owns === true;
+
+/** Products whose recipe differs or is being revised, for the chips in the lists. */
+async function loadRecipeStates() {
+  const { data, error } = await supabase.rpc("rpc_eaushadhi_recipe_states_v1");
+  if (error) return;
+  state.recipeStates = new Map((data || []).map((row) => [Number(row.product_id), row.state]));
+  paintRecipeBanner();
+}
+
+/** Above the Licensed Products list: the products that need a look, each opening on a click. */
+function paintRecipeBanner() {
+  const list = $("eapListScroll");
+  $("eaRecipeBanner")?.remove();
+  if (!list) return;
+  const flagged = [...state.recipeStates].filter(([, value]) => value === "CHANGED" || value === "REVISING");
+  if (!flagged.length) return;
+  const name = (id) => state.worklist?.find((row) => Number(row.product_id) === id)?.product_name || `Product ${id}`;
+  const banner = document.createElement("div");
+  banner.id = "eaRecipeBanner";
+  banner.className = "ea-recipe-strip is-differs";
+  banner.innerHTML = `<span>Recipe changed or being revised:</span>${flagged.slice(0, 8).map(([id, value]) => `<button type="button" class="eap-product-link" data-open-product="${id}" title="${escapeHtml(RECIPE_CHIP[value][0])}">${escapeHtml(name(id))}</button>`).join("")}${flagged.length > 8 ? `<span>and ${flagged.length - 8} more</span>` : ""}`;
+  list.before(banner);
+}
+
+async function openRecipeChanges(trigger) {
+  const info = recipeInfo();
+  if (!info) return;
+  const action = changesAction(info);
+  const refresh = async () => {
+    await reloadSelected({ preserveDrafts: true });
+    await loadRecipeStates();
+  };
+  openLineDialog({
+    title: "Recipe changes",
+    bodyHtml: changesHtml(info),
+    okLabel: action.label,
+    trigger,
+    onSubmit: async ({ close }) => {
+      if (action.key === "take") {
+        await recordPortalAction("rpc_eaushadhi_recipe_take_v1", { p_product_id: info.product_id });
+        close();
+        showToast("The recipe's values were taken. Approve the changed lines.", "success");
+        await refresh();
+      } else {
+        close();
+        if (action.key === "reopen") openPortalAction("reopen", trigger, reopenReason(info));
+      }
+    },
+  });
+  document.querySelector("#lineEditDialog [data-recipe-keep]")?.addEventListener("click", async () => {
+    const reason = $("eaRecipeKeepReason")?.value.trim() || "";
+    const { error } = await supabase.rpc("rpc_eaushadhi_recipe_keep_v1", { p_product_id: info.product_id, p_reason: reason });
+    if (error) {
+      showToast(String(error.message || "").replace(/^[A-Z_]+: /, ""), "error", 5200);
+      return;
+    }
+    $("lineEditBackdrop")?.remove();
+    showToast("Kept as it is.", "success");
+    await refresh();
+  });
+}
+
 function renderComposition({ resetChunk = false, preserveModal = true } = {}) {
   const host = $("tab-composition");
   if (!host) return;
@@ -2703,10 +2579,12 @@ function renderComposition({ resetChunk = false, preserveModal = true } = {}) {
   syncProductLock();
   // a classical product has no lines here: no search, filters or line buttons, just the one portal row
   const classical = classicalEntry();
-  if (state.tab === "composition" && $("compositionFilters")) $("compositionFilters").hidden = Boolean(classical);
+  // with no approved recipe there is nothing to search or approve
+  const noRecipe = Boolean(recipeInfo()) && recipeInfo().recipe_status !== "APPROVED";
+  if (state.tab === "composition" && $("compositionFilters")) $("compositionFilters").hidden = Boolean(classical) || noRecipe;
   if (classical) {
     if (state.compositionModalLineId) closeCompositionLineModalNow();
-    host.innerHTML = compositionPortalExecutionHtml();
+    host.innerHTML = (needsAttention(recipeInfo()) ? recipeStripHtml(recipeInfo()) : "") + compositionPortalExecutionHtml();
     return;
   }
   const modalLineId = preserveModal ? state.compositionModalLineId : null;
@@ -2716,13 +2594,14 @@ function renderComposition({ resetChunk = false, preserveModal = true } = {}) {
   state.compositionLineHtml = new Map(
     Array.from(host.querySelectorAll(".line-card[data-line-id]")).map((card) => [String(card.dataset.lineId), card.outerHTML]),
   );
-  const execution = host.querySelector(".composition-portal-execution")?.outerHTML || "";
+  const execution = recipeStripHtml(recipeInfo()) + (host.querySelector(".composition-portal-execution")?.outerHTML || "");
+  if ($("btnAddCompositionLine")) $("btnAddCompositionLine").hidden = followsRecipe();
   state.compositionView = activeView;
   const filtered = compositionFilteredLines();
   if (resetChunk) state.compositionView.renderedCount = resetQueueRenderCount(filtered.length);
   if (!filtered.length) {
     if (!state.lines.length) {
-      host.innerHTML = `${execution}<div class="section-card empty-state">No composition lines returned for this product.</div>`;
+      host.innerHTML = `${execution}<div class="section-card empty-state">${recipeInfo() && recipeInfo().recipe_status !== "APPROVED" ? "No lines. They appear once the product's recipe is approved in Product Recipes." : "No composition lines returned for this product."}</div>`;
       return;
     }
     host.innerHTML = `${execution}<div class="section-card empty-state"><p>No ingredient lines match the current composition filters.</p><button type="button" class="icon-btn with-label ea-btn ea-btn--quiet" id="btnClearCompositionFilters">Clear filters</button></div>`;
@@ -2928,6 +2807,7 @@ async function closeProductForRail(returnFocus) {
 }
 
 let diseaseTab = null;
+let wordingTab = null;
 let productListTab = null;
 
 function railInfo(id, title, text) {
@@ -2936,9 +2816,14 @@ function railInfo(id, title, text) {
 }
 
 async function openRailList(surface) {
-  if (!(await closeProductForRail(surface === "disease-map" ? "eaNav-diseases" : "eaNav-productlist"))) return;
+  const railId = { "disease-map": "eaNav-diseases", "portal-wording": "eaNav-wording" }[surface] || "eaNav-productlist";
+  if (!(await closeProductForRail(railId))) return;
   setAppMode(surface);
-  if (surface === "disease-map") {
+  if (surface === "portal-wording") {
+    railInfo("portalWordingInfo", "Portal wording", "Our parts and books, and the government portal's word for each. A match is made once, by one approver and verified by another, and then used for every product.");
+    wordingTab ||= createPortalWordingTab({ client: supabase, canEdit: canWrite, notify: (message, kind) => showToast(message, kind) });
+    await wordingTab.open();
+  } else if (surface === "disease-map") {
     railInfo("diseaseMapInfo", "Diseases and actions", "Each disease or condition has one specific action. The action gives its condition group, body system and portal heading. Choosing diseases on a product fills its Pharmacological action from here.");
     diseaseTab ||= createDiseaseTab({ client: supabase, loadMap: refreshDiseaseMap, headingOptions: portalActionOptions, canEdit: canWrite });
     await diseaseTab.open();
@@ -5490,37 +5375,6 @@ function renderSignedInRole() {
   node.setAttribute("aria-label", full);
 }
 
-function showWorklistMode(on) {
-  const home = $("worklistHome");
-  const loading = $("worklistLoading");
-  const fallback = $("worklistFallback");
-  const oldControls = $("legacyQueueControls");
-  const oldTable = $("queueTableWrap");
-  if (home) home.hidden = !on;
-  if (loading) loading.hidden = true;
-  if (fallback) fallback.hidden = on || state.worklistError !== true;
-  if (oldControls) oldControls.hidden = on;
-  if (oldTable) oldTable.hidden = on;
-}
-
-function readWorklistQueue() {
-  try {
-    const saved = localStorage.getItem(WORKLIST_TAB_KEY);
-    return WORKLIST_QUEUES.some((item) => item.id === saved) ? saved : "TO_VERIFY";
-  } catch {
-    return "TO_VERIFY";
-  }
-}
-
-function rememberWorklistQueue(queue) {
-  try {
-    localStorage.setItem(WORKLIST_TAB_KEY, queue);
-  } catch {
-    /* the queue still works for this visit */
-  }
-}
-
-let worklistSearchTimer = 0;
 
 function optionListHtml(choices, selected) {
   return choices.map((choice) => {
@@ -5529,359 +5383,6 @@ function optionListHtml(choices, selected) {
     const on = choice.value === selected ? " selected" : "";
     return `<option value="${value}"${on}>${label}</option>`;
   }).join("");
-}
-
-function filteredWorklist() {
-  return filterWorklistRows(state.worklist || [], {
-    queue: state.worklistQueue,
-    category: state.worklistCategory,
-    subcategory: state.worklistSubcategory,
-    group: state.worklistGroup,
-    blockedOnly: state.worklistBlocked === true,
-    query: state.worklistQuery,
-  });
-}
-
-function queueWorklistRows() {
-  return (state.worklist || []).filter((row) => row.queue === state.worklistQueue);
-}
-
-function setLevelSelect(select, rows, level, selected) {
-  if (!select) return selected || "all";
-  const choices = worklistLevelChoices(rows, level);
-  let value = selected || "all";
-  if (!choices.some((choice) => choice.value === value)) value = "all";
-  select.innerHTML = optionListHtml(choices, value);
-  select.value = value;
-  return value;
-}
-
-function syncWorklistFilterControls() {
-  const rows = queueWorklistRows();
-  const category = setLevelSelect($("worklistCategory"), rows, "category", state.worklistCategory);
-  const subcategory = setLevelSelect(
-    $("worklistSubcategory"),
-    filterWorklistRows(rows, { category }),
-    "subcategory",
-    state.worklistSubcategory,
-  );
-  const group = setLevelSelect(
-    $("worklistGroup"),
-    filterWorklistRows(rows, { category, subcategory }),
-    "group",
-    state.worklistGroup,
-  );
-  state.worklistCategory = category;
-  state.worklistSubcategory = subcategory;
-  state.worklistGroup = group;
-  const blocked = $("worklistBlocked");
-  if (blocked) blocked.checked = state.worklistBlocked === true;
-  const dot = $("worklistFilterDot");
-  if (dot) {
-    dot.hidden = !worklistFiltersActive({
-      category,
-      subcategory,
-      group,
-      blockedOnly: state.worklistBlocked,
-    });
-  }
-  const clear = $("worklistSearchClear");
-  if (clear) clear.hidden = !safeText(state.worklistQuery);
-  syncWorklistFilteredCount(filterWorklistRows(rows, {
-    category: state.worklistCategory,
-    subcategory: state.worklistSubcategory,
-    group: state.worklistGroup,
-    blockedOnly: state.worklistBlocked === true,
-    query: state.worklistQuery,
-  }).length);
-}
-
-function syncWorklistFilteredCount(total) {
-  const node = $("worklistFilteredCount");
-  if (!node) return;
-  const active = worklistFiltersActive({
-    category: state.worklistCategory,
-    subcategory: state.worklistSubcategory,
-    group: state.worklistGroup,
-    blockedOnly: state.worklistBlocked,
-  }) || Boolean(safeText(state.worklistQuery));
-  if (!active) {
-    node.hidden = true;
-    node.textContent = "";
-    return;
-  }
-  const count = Number(total) || 0;
-  node.hidden = false;
-  node.textContent = `${count} ${count === 1 ? "product" : "products"}`;
-}
-
-function refreshChildClassificationDrafts() {
-  const rows = queueWorklistRows();
-  const category = $("worklistCategory")?.value || "all";
-  const subcategory = setLevelSelect(
-    $("worklistSubcategory"),
-    filterWorklistRows(rows, { category }),
-    "subcategory",
-    $("worklistSubcategory")?.value || "all",
-  );
-  setLevelSelect(
-    $("worklistGroup"),
-    filterWorklistRows(rows, { category, subcategory }),
-    "group",
-    $("worklistGroup")?.value || "all",
-  );
-}
-
-function worklistRowEls() {
-  return Array.from(document.querySelectorAll("#worklistBody tr.queue-row[data-product-id]"));
-}
-
-function applyWorklistRoving() {
-  const rows = worklistRowEls();
-  if (!rows.length) return null;
-  const wanted = String(state.worklistFocusedId || "");
-  const active = rows.find((row) => String(row.dataset.productId) === wanted) || rows[0];
-  rows.forEach((row) => {
-    const on = row === active;
-    row.tabIndex = on ? 0 : -1;
-    row.classList.toggle("is-focused", on);
-  });
-  state.worklistFocusedId = active.dataset.productId;
-  return active;
-}
-
-function focusWorklistRow(productId) {
-  if (productId != null) state.worklistFocusedId = productId;
-  const active = applyWorklistRoving();
-  if (!active) return null;
-  active.focus();
-  active.scrollIntoView({ block: "nearest" });
-  return active;
-}
-
-function saveWorklistScroll() {
-  const wrap = $("worklistTableWrap");
-  if (wrap) state.worklistScrollTop = wrap.scrollTop;
-}
-
-function restoreWorklistScroll() {
-  const wrap = $("worklistTableWrap");
-  if (!wrap) return;
-  wrap.scrollTop = state.worklistScrollTop || 0;
-}
-
-function renderWorklist({ resetChunk = false, restoreScroll = false } = {}) {
-  const rows = state.worklist || [];
-  const tabs = $("worklistTabs");
-  if (tabs) tabs.innerHTML = worklistTabsHtml(rows, state.worklistQueue);
-  syncWorklistFilterControls();
-  const filtered = filteredWorklist();
-  if (resetChunk) {
-    state.worklistRenderedCount = resetQueueRenderCount(filtered.length);
-    state.worklistScrollTop = 0;
-    const wrap = $("worklistTableWrap");
-    if (wrap) wrap.scrollTop = 0;
-  }
-  if (state.worklistRenderedCount <= 0 && filtered.length) {
-    state.worklistRenderedCount = resetQueueRenderCount(filtered.length);
-  }
-  if (state.worklistRenderedCount > filtered.length) state.worklistRenderedCount = filtered.length;
-  const visible = visibleQueueRows(filtered, state.worklistRenderedCount);
-  const body = $("worklistBody");
-  if (!body) return;
-  const markup = visible.length ? visible.map((row) => worklistRowHtml(row)).join("") : worklistEmptyHtml();
-  const template = document.createElement("template");
-  template.innerHTML = `<table><tbody>${markup}</tbody></table>`;
-  const fragment = document.createDocumentFragment();
-  const built = template.content.querySelector("tbody");
-  while (built?.firstChild) fragment.append(built.firstChild);
-  body.replaceChildren(fragment);
-  applyWorklistRoving();
-  if (restoreScroll) requestAnimationFrame(() => restoreWorklistScroll());
-}
-
-function appendWorklistChunk({ force = false } = {}) {
-  if (isProductMode()) return false;
-  const wrap = $("worklistTableWrap");
-  const body = $("worklistBody");
-  if (!wrap || !body) return false;
-  const filtered = filteredWorklist();
-  if (state.worklistRenderedCount >= filtered.length) return false;
-  if (
-    !force &&
-    !shouldAppendQueueChunk({
-      scrollTop: wrap.scrollTop,
-      clientHeight: wrap.clientHeight,
-      scrollHeight: wrap.scrollHeight,
-    })
-  ) {
-    return false;
-  }
-  const next = nextQueueRenderCount(state.worklistRenderedCount, filtered.length);
-  const extra = filtered.slice(state.worklistRenderedCount, next);
-  if (!extra.length) return false;
-  const template = document.createElement("template");
-  template.innerHTML = `<table><tbody>${extra.map((row) => worklistRowHtml(row)).join("")}</tbody></table>`;
-  const fragment = document.createDocumentFragment();
-  const built = template.content.querySelector("tbody");
-  while (built?.firstChild) fragment.append(built.firstChild);
-  body.append(fragment);
-  state.worklistRenderedCount = next;
-  applyWorklistRoving();
-  return true;
-}
-
-function placeWorklistFilterPopover() {
-  const drawer = $("worklistFilterDrawer");
-  const button = $("worklistFilterBtn");
-  if (!drawer || !button) return;
-  const rect = button.getBoundingClientRect();
-  const margin = 8;
-  const width = Math.min(320, window.innerWidth - margin * 2);
-  let left = rect.left;
-  if (left + width > window.innerWidth - margin) left = window.innerWidth - margin - width;
-  if (left < margin) left = margin;
-  let top = rect.bottom + 6;
-  drawer.style.width = `${Math.round(width)}px`;
-  drawer.style.left = `${Math.round(left)}px`;
-  drawer.style.top = `${Math.round(top)}px`;
-  const height = drawer.getBoundingClientRect().height;
-  if (top + height > window.innerHeight - margin && rect.top - 6 - height >= margin) {
-    drawer.style.top = `${Math.round(rect.top - 6 - height)}px`;
-  }
-}
-
-function setWorklistFiltersOpen(open) {
-  const drawer = $("worklistFilterDrawer");
-  const button = $("worklistFilterBtn");
-  const home = $("worklistHome");
-  if (!drawer || !button) return;
-  const wasOpen = drawer.hidden !== true;
-  if (setWorklistFiltersOpen.onKey) {
-    document.removeEventListener("keydown", setWorklistFiltersOpen.onKey, true);
-    setWorklistFiltersOpen.onKey = null;
-  }
-  if (setWorklistFiltersOpen.onPointer) {
-    document.removeEventListener("pointerdown", setWorklistFiltersOpen.onPointer, true);
-    setWorklistFiltersOpen.onPointer = null;
-  }
-  drawer.hidden = !open;
-  button.setAttribute("aria-expanded", open ? "true" : "false");
-  if (!open) {
-    drawer.style.top = "";
-    drawer.style.left = "";
-    drawer.style.width = "";
-    const table = $("worklistTableWrap");
-    if (home && table && drawer.parentElement !== home) home.insertBefore(drawer, table);
-    syncWorklistFilterControls();
-    if (wasOpen) button.focus();
-    return;
-  }
-  document.body.append(drawer);
-  placeWorklistFilterPopover();
-  const onKey = (event) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      setWorklistFiltersOpen(false);
-      return;
-    }
-    trapModalTab(event, "worklistFilterDrawer");
-  };
-  const onPointer = (event) => {
-    if (drawer.contains(event.target) || button.contains(event.target)) return;
-    setWorklistFiltersOpen(false);
-  };
-  setWorklistFiltersOpen.onKey = onKey;
-  setWorklistFiltersOpen.onPointer = onPointer;
-  document.addEventListener("keydown", onKey, true);
-  document.addEventListener("pointerdown", onPointer, true);
-  $("worklistCategory")?.focus();
-}
-
-function closeWorklistModal({ restoreFocus = true } = {}) {
-  if (openWorklistModal.onKey) document.removeEventListener("keydown", openWorklistModal.onKey, true);
-  const backdrop = $("worklistModalBackdrop");
-  const productId = backdrop?.dataset.productId;
-  backdrop?.remove();
-  if (restoreFocus && productId) focusWorklistRow(productId);
-}
-
-function openWorklistModal(productId) {
-  const row = (state.worklist || []).find((item) => Number(item.product_id) === Number(productId));
-  if (!row || $("worklistModalBackdrop")) return;
-  state.worklistFocusedId = productId;
-  const roles = {
-    ...(state.myRoles || {}),
-    selfApproval: String(row.last_changed_by || "") !== "" && String(row.last_changed_by) === String(state.myRoles?.user_id || ""),
-  };
-  const decision = nextActionDecision(row, roles);
-  const backdrop = document.createElement("div");
-  backdrop.id = "worklistModalBackdrop";
-  backdrop.className = "sasv-modal-backdrop";
-  backdrop.dataset.productId = String(row.product_id);
-  const dialog = document.createElement("div");
-  dialog.id = "worklistModalDialog";
-  dialog.className = "sasv-modal";
-  dialog.setAttribute("role", "dialog");
-  dialog.setAttribute("aria-modal", "true");
-  dialog.setAttribute("aria-labelledby", "worklistModalTitle");
-  dialog.tabIndex = -1;
-  const header = document.createElement("div");
-  header.className = "sasv-modal__header";
-  const title = document.createElement("h2");
-  title.id = "worklistModalTitle";
-  title.className = "sasv-modal__title";
-  const name = document.createElement("span");
-  name.textContent = row.product_name || "Product";
-  const id = document.createElement("span");
-  id.className = "worklist-modal-id muted-note";
-  id.textContent = row.product_id == null ? "" : String(row.product_id);
-  title.append(name, id);
-  header.append(title);
-  const body = document.createElement("div");
-  body.className = "sasv-modal__body";
-  body.innerHTML = worklistModalHtml(row, roles);
-  const footer = document.createElement("div");
-  footer.className = "sasv-modal__footer";
-  const closeBtn = document.createElement("button");
-  closeBtn.type = "button";
-  closeBtn.id = "worklistModalClose";
-  closeBtn.className = "icon-btn with-label";
-  closeBtn.textContent = "Close";
-  const primary = document.createElement("button");
-  primary.type = "button";
-  primary.id = "worklistModalPrimary";
-  primary.className = "icon-btn with-label primary";
-  primary.textContent = decision.buttonLabel || "View";
-  footer.append(closeBtn, primary);
-  dialog.append(header, body, footer);
-  backdrop.append(dialog);
-  document.body.append(backdrop);
-  setActionState(primary, decision);
-  const stage = workspaceTabForStage(row.next_stage);
-  const close = () => closeWorklistModal();
-  backdrop.addEventListener("click", (event) => {
-    if (event.target === backdrop) close();
-  });
-  closeBtn.addEventListener("click", close);
-  primary.addEventListener("click", () => {
-    if (primary.disabled) return;
-    closeWorklistModal({ restoreFocus: false });
-    void openWorklistProduct(row.product_id, stage).catch(toastError);
-  });
-  const onKey = (event) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      close();
-      return;
-    }
-    trapModalTab(event, "worklistModalDialog");
-  };
-  openWorklistModal.onKey = onKey;
-  document.addEventListener("keydown", onKey, true);
-  dialog.focus();
 }
 
 function compositionModalFilteredIds() {
@@ -6174,36 +5675,15 @@ function selectedEntryProductName() {
 }
 
 async function loadReviewHome() {
-  state.worklistQueue = readWorklistQueue();
+  void loadRecipeStates();
   await loadMyRoles();
-  let worklistError = null;
   try {
     state.worklist = (await fetchWorklist()).map((row) => normalizeWorklistRow(row));
   } catch (error) {
-    worklistError = error;
     state.worklist = null;
+    toastError(error);
   }
-  try {
-    state.catalogs = await loadSessionCatalogs();
-  } catch (error) {
-    if (!worklistError) throw error;
-  }
-  renderLenses();
-  if (worklistError) {
-    state.worklistError = true;
-    showWorklistMode(false);
-    try {
-      state.queue = await fetchProductQueue();
-      renderQueue({ resetChunk: true });
-    } catch (error) {
-      toastError(error);
-      setStatus(error.message || "Failed to load the product queue.", "error");
-    }
-    return;
-  }
-  state.worklistError = false;
-  showWorklistMode(true);
-  renderWorklist({ resetChunk: true });
+  state.catalogs = await loadSessionCatalogs();
 }
 
 async function ensureProductQueue() {
@@ -6213,14 +5693,6 @@ async function ensureProductQueue() {
   } catch {
     state.queue = state.queue || [];
   }
-}
-
-async function openWorklistProduct(productId, stage) {
-  saveWorklistScroll();
-  await ensureProductQueue();
-  await openProduct(productId);
-  if (Number(state.selectedProductId) !== Number(productId)) return;
-  selectWorkflowTab(workspaceTabForStage(stage));
 }
 
 function renderActiveTab() {
@@ -6407,6 +5879,9 @@ function applyWorkspacePayload(payload, { preserveDrafts = false } = {}) {
   state.referenceMappings = payload.referenceMappings || [];
   state.lines = associateReferenceMappingsByLine(payload.lines, state.referenceMappings);
   // null = not known (the database reading is unavailable): then nothing is claimed either way
+  state.recipeState = payload.recipeState || null;
+  // without an approved recipe a product shows no lines at all, not even tentative ones
+  if (state.recipeState?.recipe_status !== undefined && state.recipeState.recipe_status !== "APPROVED") state.lines = [];
   state.unlinkedLineIds = Array.isArray(payload.unlinkedLines) ? new Set(payload.unlinkedLines.map((row) => String(row.source_composition_line_id))) : null;
   state.linkCache.clear();
   // A line cannot be approved until its ingredient is linked.
@@ -6535,8 +6010,6 @@ async function refreshQueue({ silent = false } = {}) {
   if (state.selectedProductId) {
     state.queueRow = findQueueRow(state.queue, state.selectedProductId);
   }
-  renderLenses();
-  if (!isProductMode()) renderQueue();
   if (isProductMode()) renderProductHeader();
   if (!silent) setStatus("");
 }
@@ -6549,9 +6022,6 @@ async function openProduct(productId, returnFocus = null) {
     await flushAllLineAutosaves();
     await flushActionsAutosave();
   }
-  saveQueueScroll();
-  state.queueView.focusedProductId = productId;
-  state.queueView.openedProductId = productId;
   state.compositionView = {
     search: "",
     reviewLens: "all",
@@ -6740,37 +6210,7 @@ async function backToQueue() {
     await programme.restoreOrigin();
     return;
   }
-  showPortalWorklistSurface();
-}
-
-function showPortalWorklistSurface() {
-  setAppMode("queue");
-  programme?.onWorklistShown();
-  renderLenses();
-  syncSearchClear();
-  const search = $("queueSearch");
-  if (search) search.value = state.queueView.search;
-  if ($("worklistHome") && !$("worklistHome").hidden) renderWorklist({ restoreScroll: true });
-  else renderQueue({ restoreScroll: true });
-  requestAnimationFrame(() => {
-    if ($("worklistHome") && !$("worklistHome").hidden) {
-      restoreWorklistScroll();
-      const wanted = state.worklistFocusedId;
-      const rows = worklistRowEls();
-      const exists = rows.some((row) => String(row.dataset.productId) === String(wanted));
-      if (exists) focusWorklistRow(wanted);
-      else if (rows[0]) focusWorklistRow(rows[0].dataset.productId);
-      else $("worklistSearch")?.focus();
-      return;
-    }
-    restoreQueueScroll();
-    const wanted = state.queueView.openedProductId || state.queueView.focusedProductId;
-    const rows = visibleQueueRowEls();
-    const exists = rows.some((row) => String(row.dataset.productId) === String(wanted));
-    if (exists) focusQueueRow(wanted);
-    else if (rows[0]) focusQueueRow(rows[0].dataset.productId);
-    else $("queueSearch")?.focus();
-  });
+  await programme?.showProducts();
 }
 
 async function handleStale(err) {
@@ -7452,17 +6892,6 @@ async function autosaveActions() {
   }
 }
 
-function queueActionsAutosave(immediate) {
-  if (immediate) {
-    flushDebounced(autosaveTimers, "actions");
-    void autosaveActions();
-    return;
-  }
-  scheduleDebounced(autosaveTimers, "actions", AUTOSAVE_DEBOUNCE_MS, () => {
-    void autosaveActions();
-  });
-}
-
 async function flushActionsAutosave() {
   if (flushDebounced(autosaveTimers, "actions")) await autosaveActions();
 }
@@ -7872,9 +7301,9 @@ function syncReopenConfirm() {
   btn.dataset.forceDisabled = ok ? "false" : "true";
 }
 
-function openPortalAction(kind, trigger) {
+function openPortalAction(kind, trigger, reason = "") {
   if (!PORTAL_ACTIONS[kind] || !canWrite()) return;
-  state.reopen = { open: true, kind, lineId: null, reason: (currentPortalStage() === "open" && PORTAL_ACTIONS[kind].prefillOpen) || PORTAL_ACTIONS[kind].prefill || "", word: "", date: new Date().toLocaleDateString("en-CA"), trigger };
+  state.reopen = { open: true, kind, lineId: null, reason: reason || (currentPortalStage() === "open" && PORTAL_ACTIONS[kind].prefillOpen) || PORTAL_ACTIONS[kind].prefill || "", word: "", date: new Date().toLocaleDateString("en-CA"), trigger };
   $("reopenBackdrop").hidden = false;
   renderReopenBody();
   $("reopenDialog")?.focus();
@@ -8610,11 +8039,6 @@ async function checkCanonicalCopy() {
   });
 }
 
-function applyQueueFilterChange() {
-  renderLenses();
-  renderQueue({ resetChunk: true });
-}
-
 function handleCompositionLineChange(event) {
   const el = event.target;
   const lineId = el.dataset.lineId;
@@ -8803,109 +8227,6 @@ function wireEvents() {
     programme?.clearOnSignOut();
     Platform.goHome();
   });
-  $("worklistRefresh")?.addEventListener("click", () => void loadReviewHome().then(() => programme?.onWorklistShown()).catch(toastError));
-  $("worklistTabs")?.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-worklist-queue]");
-    if (!button) return;
-    state.worklistQueue = button.dataset.worklistQueue;
-    rememberWorklistQueue(state.worklistQueue);
-    renderWorklist({ resetChunk: true });
-  });
-  $("worklistFilterBtn")?.addEventListener("click", () => {
-    const drawer = $("worklistFilterDrawer");
-    if (!drawer) return;
-    setWorklistFiltersOpen(drawer.hidden);
-  });
-  $("worklistFilterDrawer")?.addEventListener("click", (event) => {
-    if (event.target === $("worklistFilterDrawer")) setWorklistFiltersOpen(false);
-  });
-  $("worklistCategory")?.addEventListener("change", refreshChildClassificationDrafts);
-  $("worklistSubcategory")?.addEventListener("change", () => {
-    const category = $("worklistCategory")?.value || "all";
-    const subcategory = $("worklistSubcategory")?.value || "all";
-    setLevelSelect(
-      $("worklistGroup"),
-      filterWorklistRows(queueWorklistRows(), { category, subcategory }),
-      "group",
-      $("worklistGroup")?.value || "all",
-    );
-  });
-  $("worklistFilterApply")?.addEventListener("click", () => {
-    state.worklistCategory = $("worklistCategory")?.value || "all";
-    state.worklistSubcategory = $("worklistSubcategory")?.value || "all";
-    state.worklistGroup = $("worklistGroup")?.value || "all";
-    state.worklistBlocked = $("worklistBlocked")?.checked === true;
-    setWorklistFiltersOpen(false);
-    renderWorklist({ resetChunk: true });
-  });
-  $("worklistFilterClear")?.addEventListener("click", () => {
-    state.worklistCategory = "all";
-    state.worklistSubcategory = "all";
-    state.worklistGroup = "all";
-    state.worklistBlocked = false;
-    renderWorklist({ resetChunk: true });
-  });
-  $("worklistSearch")?.addEventListener("input", (event) => {
-    window.clearTimeout(worklistSearchTimer);
-    const value = event.target.value || "";
-    worklistSearchTimer = window.setTimeout(() => {
-      state.worklistQuery = value;
-      syncWorklistFilterControls();
-      renderWorklist({ resetChunk: true });
-    }, 180);
-  });
-  $("worklistSearch")?.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
-    event.preventDefault();
-    if (safeText(state.worklistQuery)) {
-      $("worklistSearch").value = "";
-      state.worklistQuery = "";
-      renderWorklist({ resetChunk: true });
-      return;
-    }
-    $("worklistSearch").blur();
-    const row = worklistRowEls()[0];
-    (row || $("worklistFilterBtn"))?.focus();
-  });
-  $("worklistSearchClear")?.addEventListener("click", () => {
-    const search = $("worklistSearch");
-    if (search) search.value = "";
-    state.worklistQuery = "";
-    renderWorklist({ resetChunk: true });
-    $("worklistSearch")?.focus();
-  });
-  $("worklistTableWrap")?.addEventListener("scroll", () => {
-    saveWorklistScroll();
-    appendWorklistChunk();
-  }, { passive: true });
-  $("worklistBody")?.addEventListener("click", (event) => {
-    const row = event.target.closest("tr.queue-row[data-product-id]");
-    if (!row) return;
-    openWorklistModal(row.dataset.productId);
-  });
-  $("worklistBody")?.addEventListener("keydown", (event) => {
-    if (isEditableKeyboardTarget(event.target)) return;
-    const row = event.target.closest("tr.queue-row[data-product-id]");
-    if (!row) return;
-    const rows = worklistRowEls();
-    const current = rows.indexOf(row);
-    if (current < 0) return;
-    if (event.key === "Enter") {
-      event.preventDefault();
-      openWorklistModal(row.dataset.productId);
-      return;
-    }
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      let rowsNow = rows;
-      let next = nextRovingIndex(current, rowsNow.length, event.key, { wrap: false });
-      if (event.key === "ArrowDown" && next === current && appendWorklistChunk({ force: true })) {
-        rowsNow = worklistRowEls();
-        next = current + 1;
-      }
-      if (rowsNow[next]) focusWorklistRow(rowsNow[next].dataset.productId);
-    }
-  });
   $("backToQueueBtn")?.addEventListener("click", backToQueue);
   $("referenceDictionarySearch")?.addEventListener("input", (event) => {
     state.referenceDictionary.search = event.target.value || "";
@@ -8916,130 +8237,6 @@ function wireEvents() {
     if (!sourceRow) return;
     const row = state.referenceDictionary.rows.find((item) => item.source_reference_text === sourceRow.dataset.referenceSource);
     if (row) void openReferenceReview(row, sourceRow).catch(toastError);
-  });
-  $("queueSearch")?.addEventListener("input", (event) => {
-    const value = event.target.value || "";
-    clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => {
-      state.queueView.search = value;
-      syncSearchClear();
-      applyQueueFilterChange();
-    }, 180);
-  });
-  $("queueSearch")?.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
-    event.preventDefault();
-    if (safeText(state.queueView.search)) {
-      $("queueSearch").value = "";
-      state.queueView.search = "";
-      syncSearchClear();
-      applyQueueFilterChange();
-      return;
-    }
-    $("queueSearch").blur();
-    const firstLens = $("reviewLenses")?.querySelector('button[tabindex="0"]');
-    (firstLens || visibleQueueRowEls()[0] || $("homeBtn"))?.focus();
-  });
-  $("queueSearchClear")?.addEventListener("click", () => {
-    $("queueSearch").value = "";
-    state.queueView.search = "";
-    syncSearchClear();
-    applyQueueFilterChange();
-    $("queueSearch")?.focus();
-  });
-  $("reviewLenses")?.addEventListener("click", (event) => {
-    const btn = event.target.closest("[data-review-lens]");
-    if (!btn) return;
-    state.queueView.reviewLens = btn.dataset.reviewLens || "all";
-    applyQueueFilterChange();
-  });
-  $("reviewLenses")?.addEventListener("keydown", (event) => {
-    handleRovingKey(event, $("reviewLenses"), {
-      onActivate: (btn) => {
-        state.queueView.reviewLens = btn.dataset.reviewLens || "all";
-        applyQueueFilterChange();
-        $("reviewLenses")?.querySelector(`[data-review-lens="${state.queueView.reviewLens}"]`)?.focus();
-      },
-    });
-  });
-  $("systemLenses")?.addEventListener("click", (event) => {
-    const btn = event.target.closest("[data-system-lens]");
-    if (!btn) return;
-    state.queueView.systemLens = btn.dataset.systemLens || "all";
-    applyQueueFilterChange();
-  });
-  $("systemLenses")?.addEventListener("keydown", (event) => {
-    handleRovingKey(event, $("systemLenses"), {
-      onActivate: (btn) => {
-        state.queueView.systemLens = btn.dataset.systemLens || "all";
-        applyQueueFilterChange();
-        $("systemLenses")?.querySelector(`[data-system-lens="${state.queueView.systemLens}"]`)?.focus();
-      },
-    });
-  });
-  $("classLenses")?.addEventListener("click", (event) => {
-    const btn = event.target.closest("[data-class-lens]");
-    if (!btn) return;
-    state.queueView.classLens = btn.dataset.classLens || "all";
-    applyQueueFilterChange();
-  });
-  $("classLenses")?.addEventListener("keydown", (event) => {
-    handleRovingKey(event, $("classLenses"), {
-      onActivate: (btn) => {
-        state.queueView.classLens = btn.dataset.classLens || "all";
-        applyQueueFilterChange();
-        $("classLenses")?.querySelector(`[data-class-lens="${state.queueView.classLens}"]`)?.focus();
-      },
-    });
-  });
-  $("queueTableWrap")?.addEventListener(
-    "scroll",
-    () => {
-      state.queueView.scrollTop = $("queueTableWrap")?.scrollTop || 0;
-      appendQueueChunk();
-    },
-    { passive: true },
-  );
-  $("queueTbody")?.addEventListener("click", (event) => {
-    const row = event.target.closest("[data-product-id]");
-    if (!row) return;
-    openProduct(row.dataset.productId, row);
-  });
-  $("queueTbody")?.addEventListener("keydown", (event) => {
-    if (isEditableKeyboardTarget(event.target)) return;
-    const row = event.target.closest("tr.queue-row[data-product-id]");
-    if (!row) return;
-    const rows = visibleQueueRowEls();
-    const current = rows.indexOf(row);
-    if (current < 0) return;
-    if (event.key === "Enter") {
-      event.preventDefault();
-      openProduct(row.dataset.productId, row);
-      return;
-    }
-    if (event.key === " ") {
-      event.preventDefault();
-      focusQueueRow(row.dataset.productId);
-      return;
-    }
-    if (event.key === "Home") {
-      event.preventDefault();
-      if (rows[0]) focusQueueRow(rows[0].dataset.productId);
-      return;
-    }
-    if (event.key === "End") {
-      event.preventDefault();
-      appendQueueChunk({ force: true });
-      const nextRows = visibleQueueRowEls();
-      const last = nextRows[nextRows.length - 1];
-      if (last) focusQueueRow(last.dataset.productId);
-      return;
-    }
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      const next = nextRovingIndex(current, rows.length, event.key, { wrap: false });
-      if (rows[next]) focusQueueRow(rows[next].dataset.productId);
-    }
   });
   $("workspaceTabs")?.addEventListener("click", (event) => {
     const btn = event.target.closest("[data-tab]");
@@ -9539,6 +8736,10 @@ function wireEvents() {
   $("reopenClose")?.addEventListener("click", closeReopen);
   $("reopenCancel")?.addEventListener("click", closeReopen);
   $("reopenConfirm")?.addEventListener("click", submitReopen);
+  document.addEventListener("click", (event) => {
+    const changes = event.target.closest("[data-recipe-changes]");
+    if (changes) void openRecipeChanges(changes);
+  });
   $("eapLockBanner")?.addEventListener("click", (event) => {
     const action = event.target.closest("[data-portal-action]");
     if (action) openPortalAction(action.dataset.portalAction, action);
@@ -9684,12 +8885,6 @@ function wireEvents() {
       trapModalTab(event, "verifyReviewedDialog");
       return;
     }
-    if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      if (isProductMode() || isEditableKeyboardTarget(event.target)) return;
-      event.preventDefault();
-      if ($("worklistHome") && !$("worklistHome").hidden) $("worklistSearch")?.focus();
-      else $("queueSearch")?.focus();
-    }
   });
 
   window.addEventListener("beforeunload", (event) => {
@@ -9745,12 +8940,16 @@ function programmeHost() {
     leaveProduct: () => leaveProduct("backToQueueBtn"),
     setBackLabel: (label) => {
       const btn = $("backToQueueBtn");
-      if (btn) btn.textContent = label || "Back to queue";
+      if (btn) btn.textContent = label || "Back to Licensed products";
     },
     showSurface: (mode) => setAppMode(mode),
     openTerminology: () => openReferenceDictionary(),
     openRailList: (surface) => openRailList(surface),
-    showPortalWorklist: () => showPortalWorklistSurface(),
+    recipeChip: (productId) => {
+      const chip = RECIPE_CHIP[state.recipeStates.get(Number(productId))];
+      return chip ? ` <span class="ea-recipe-chip is-${chip[1]}">${escapeHtml(chip[0])}</span>` : "";
+    },
+    onListPainted: () => paintRecipeBanner(),
     openProduct: async (productId, trigger) => {
       await ensureProductQueue();
       await openProduct(productId, trigger);
@@ -9783,7 +8982,6 @@ function programmeHost() {
 async function initPage() {
   programme = createProgrammeUi(programmeHost());
   setAppMode("programme");
-  renderLenses();
   wireEvents();
   try {
     await loadAccessState();
@@ -9806,7 +9004,6 @@ async function initPage() {
     const home = loadReviewHome();
     void programme.start();
     await home;
-    programme.annotateWorklist();
     setStatus("");
   } catch (err) {
     console.error("[eaushadhi] initial load failed", err);

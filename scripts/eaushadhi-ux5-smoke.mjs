@@ -93,10 +93,6 @@ check(
   "UX-5.1 openQcConfirm accepts an element or id for return focus",
 );
 check(
-  /openProduct\(row\.dataset\.productId,\s*row\)/.test(control),
-  "UX-5.1 queue row click/Enter passes the clicked row as return focus",
-);
-check(
   control.includes(
     "This line has a save conflict. Refresh the product, then save for review again.",
   )
