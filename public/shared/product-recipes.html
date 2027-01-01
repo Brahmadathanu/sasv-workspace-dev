@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en" data-sasv-theme="sasv-core">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SASV WORKSPACE | Product Recipes</title>
+    <link rel="stylesheet" href="css/style.css" />
+    <link rel="stylesheet" href="css/sasv-module-rail.css" />
+    <link rel="stylesheet" href="css/sasv-product-recipes.css" />
+  </head>
+  <body class="sasv-module sasv-module--app sasv-product-recipes" data-theme="system">
+    <div class="page-header">
+      <div>
+        <h1>Product Recipes</h1>
+        <div class="page-sub">The disclosed ingredient list of every product</div>
+      </div>
+      <button id="homeBtn" type="button" class="icon-btn" title="HOME" aria-label="HOME"></button>
+    </div>
+    <div class="sasv-rail-shell pr-shell">
+      <nav class="sasv-rail" id="prRail" aria-label="Product Recipes sections"><div class="sasv-rail-list" id="prRailList"></div></nav>
+      <div class="pr-narrow-nav" id="prNarrowNav" role="group" aria-label="Product Recipes sections"></div>
+      <main id="prMain" class="pr-main" tabindex="-1"><p class="pr-note" role="status">Loading...</p></main>
+    </div>
+    <script type="module" src="js/product-recipes.js"></script>
+  </body>
+</html>
