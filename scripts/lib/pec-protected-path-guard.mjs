@@ -262,6 +262,14 @@ export const REVIEWED_RUNTIME_RELIABILITY_SW_PINS = Object.freeze({
     heads: Object.freeze(["claude/cross-module-runtime-reliability"]),
   }),
 });
+// Product Recipes screens (PR #748): the ONLY change to public/sw.js is one network-first rule group for the four product-recipes scripts and their
+// stylesheet. CACHE_NAME is unchanged (hub-cache-v397). Owner-approved 1 January 2027. Exact path, head branch, LF SHA-256.
+export const REVIEWED_PRODUCT_RECIPES_SW_PINS = Object.freeze({
+  "public/sw.js": Object.freeze({
+    sha256: "6ae564e134ce9a1a88f1906221fbf5e34c3197776a626ca32af284f5fcd0691d",
+    heads: Object.freeze(["claude/product-recipes"]),
+  }),
+});
 export const REVIEWED_FILL_PLANNER_SW_PINS = Object.freeze({
   "public/sw.js": Object.freeze({
     sha256: "8a67f1df75ed7df15b8fec6f0507174522211f5996419d4a6b073284030c3111",
@@ -545,7 +553,7 @@ const lfSha256 = (text) => createHash("sha256").update(String(text).replace(/\r\
 
 function reviewedServerException(path, ctx) {
   if (!ctx || typeof ctx.readText !== "function") return false;
-  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_INVENTORY_CANONICAL_SW_PINS[path], REVIEWED_FILL_PLANNER_SW_PINS[path], REVIEWED_RUNTIME_RELIABILITY_SW_PINS[path], REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS[path], REVIEWED_SASV_RECEIPT_30_MIGRATION_PINS[path], REVIEWED_SASV_STOCK_POSTING_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_EI_DEBTOR_KYC_TESTS[path], REVIEWED_EI_STATE_SORTING_FILES[path], REVIEWED_COSTING_RETENTION_FILES[path], REVIEWED_EXTERNAL_REPORTING_SQL[path], REVIEWED_EI_R8_ALERTS_RECOVERY_SQL[path], REVIEWED_EI_DEBTOR_KYC_FINAL[path], REVIEWED_EI_KYC_OVERVIEW[path], REVIEWED_EI_FG_PRIORITY[path], REVIEWED_EI_PERIODIC_EVIDENCE[path], REVIEWED_EI_PERIODIC_BLOCKER[path], REVIEWED_EI_FINAL_CLOSURE[path], REVIEWED_IND_EI_INTEGRATION[path]].some((entry) => {
+  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_INVENTORY_CANONICAL_SW_PINS[path], REVIEWED_FILL_PLANNER_SW_PINS[path], REVIEWED_PRODUCT_RECIPES_SW_PINS[path], REVIEWED_RUNTIME_RELIABILITY_SW_PINS[path], REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS[path], REVIEWED_SASV_RECEIPT_30_MIGRATION_PINS[path], REVIEWED_SASV_STOCK_POSTING_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_EI_DEBTOR_KYC_TESTS[path], REVIEWED_EI_STATE_SORTING_FILES[path], REVIEWED_COSTING_RETENTION_FILES[path], REVIEWED_EXTERNAL_REPORTING_SQL[path], REVIEWED_EI_R8_ALERTS_RECOVERY_SQL[path], REVIEWED_EI_DEBTOR_KYC_FINAL[path], REVIEWED_EI_KYC_OVERVIEW[path], REVIEWED_EI_FG_PRIORITY[path], REVIEWED_EI_PERIODIC_EVIDENCE[path], REVIEWED_EI_PERIODIC_BLOCKER[path], REVIEWED_EI_FINAL_CLOSURE[path], REVIEWED_IND_EI_INTEGRATION[path]].some((entry) => {
     if (!entry || !entry.heads.includes(ctx.headBranch)) return false;
     try { return lfSha256(ctx.readText(path)) === entry.sha256; } catch { return false; }
   });

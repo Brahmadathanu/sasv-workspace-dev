@@ -196,6 +196,8 @@ const check = (ok, msg) => { if (!ok) { failures++; console.error("FAIL:", msg);
 
 async function open(scenario, vp) {
   const ctx = await browser.newContext({ viewport: vp, deviceScaleFactor: 1 });
+  // The fixtures are dated 2026, so the page must not follow the real calendar into another year.
+  await ctx.clock.setFixedTime(new Date("2026-12-30T10:00:00+05:30"));
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", (e) => { errors.push(String(e)); if (process.env.PEC_DEBUG) console.error("PAGEERROR", String(e)); });
