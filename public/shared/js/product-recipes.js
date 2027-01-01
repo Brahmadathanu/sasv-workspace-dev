@@ -334,12 +334,35 @@ async function openRecipe(productId) {
     const stored = await rpc("rpc_product_recipe_get", { p_product_id: productId });
     if (S.product !== product) return;
     S.recipe = stored ? titled(stored) : { status: "NO_RECIPE", row_version: null, ...defaultBasis(product), basis_weight: null, wording: WORDINGS[0], lines: [], history: [] };
-    Object.assign(S, { selected: null, unlocked: false, save: "idle" });
+    Object.assign(S, { selected: null, unlocked: false, save: "idle", context: null });
     paintRecipe();
+    void loadContext(product);
   } catch (error) {
     if (S.product !== product) return;
     main.innerHTML = `<div class="pr-card pr-empty"><p>${esc(problemText(error))}</p>${button("reload", "refresh", "Try again")} ${button("back", "close", "Close recipe")}</div>`;
   }
+}
+
+const EAUSHADHI_STAGE = { APPROVED: "approved", PORTAL_STARTED: "being entered on the portal", ON_PORTAL: "on the portal", REOPENED: "reopened", SUBMITTED: "submitted" };
+
+/** The product's book and where it stands in e-Aushadhi. The recipe works without either, so a failed read is left alone. */
+async function loadContext(product) {
+  try {
+    const context = await rpc("rpc_product_recipe_context_v1", { p_product_id: product.product_id });
+    if (S.product !== product || !context) return;
+    S.context = context;
+    paintHead();
+    const book = $("prBook");
+    if (book && context.product_book && !isProprietary(product)) book.placeholder = context.product_book;
+  } catch (error) {
+    console.warn("[product recipes] product context unavailable", error);
+  }
+}
+
+/** What the person should know before reopening a recipe that e-Aushadhi already relies on. */
+function reopenWarning() {
+  const stage = EAUSHADHI_STAGE[S.context?.eaushadhi_stage];
+  return stage && isProprietary(S.product) ? `<p class="pr-note">This product is ${stage} in e-Aushadhi. Nothing changes there by itself: after the recipe is approved again, any difference is shown there to be dealt with.</p>` : "";
 }
 
 function paintRecipe() {
@@ -365,7 +388,7 @@ function paintHead() {
   let notice = review ? "Waiting for approval." : "Approved.";
   if (S.canEdit && review && r.sent_by_me) notice = "You sent this recipe, so another person must approve it.";
   if (S.canEdit && !review && r.approved_by_me) notice = "You approved this recipe, so another person must reopen it.";
-  $("prHead").innerHTML = `<div class="pr-title-name"><h2>${esc(p.product_name)}</h2><div class="pr-strip"><span>${esc([p.category, p.sub_category, p.product_group, p.sub_group !== p.product_group && p.sub_group].filter(Boolean).join(" \u203a "))}</span>${pill(r.status)}</div></div>
+  $("prHead").innerHTML = `<div class="pr-title-name"><h2>${esc(p.product_name)}</h2><div class="pr-strip"><span>${esc([p.category, p.sub_category, p.product_group, p.sub_group !== p.product_group && p.sub_group].filter(Boolean).join(" \u203a "))}</span>${pill(r.status)}${EAUSHADHI_STAGE[S.context?.eaushadhi_stage] ? `<span>e-Aushadhi: ${EAUSHADHI_STAGE[S.context.eaushadhi_stage]}${S.context.eaushadhi_state === "CHANGED" ? ", recipe differs" : ""}</span>` : ""}</div></div>
     <span class="pr-save" id="prSave" role="status"></span><div class="pr-actions">${locked ? "" : actions}${button("back", "close", "Close recipe", { iconOnly: true })}</div>`;
   $("prLock").hidden = !locked;
   $("prLock").innerHTML = locked ? `<b>${review ? "In review" : "Locked"}</b><span>${notice}</span><div class="pr-actions">${actions}</div>` : "";
@@ -424,7 +447,7 @@ function paintSide() {
     <label class="pr-main-name"><input type="checkbox" data-line-field="is_purified"${l.is_purified ? " checked" : ""}${off} /><span>Purified (Śuddhi)</span></label>
     <div class="pr-two pr-rule">${field(l.is_qs ? "Quantity" : "Quantity*", `<input class="pr-input" data-line-field="quantity" inputmode="decimal" value="${esc(l.badQuantity ?? l.quantity)}"${l.is_qs ? " disabled" : off} />`)}
       ${field("Unit*", `<select class="pr-input" data-line-field="uom_id"${off}>${options([["", "-"], ...S.lookup.units.map((u) => [u.id, u.code]), ["qs", QS]], l.is_qs ? "qs" : l.uom_id)}</select>`)}</div>
-    <div class="pr-field pr-rule"><label for="prBook">${labelHtml(isProprietary(S.product) ? "Book*" : "Book")}</label><div class="pr-combo-wrap"><input class="pr-input" id="prBook" value="${esc(l.book)}"${off} /></div></div>
+    <div class="pr-field pr-rule"><label for="prBook">${labelHtml(isProprietary(S.product) ? "Book*" : "Book")}</label><div class="pr-combo-wrap"><input class="pr-input" id="prBook" value="${esc(l.book)}"${!isProprietary(S.product) && S.context?.product_book ? ` placeholder="${esc(S.context.product_book)}" title="The product's book in the products master"` : ""}${off} /></div></div>
     <div class="pr-two">${field("Chapter", `<input class="pr-input" data-line-field="reference_chapter" value="${esc(l.reference_chapter)}"${off} />`)}${field("Page", `<input class="pr-input" data-line-field="reference_page" value="${esc(l.reference_page)}"${off} />`)}</div>
     ${field("Note", `<input class="pr-input" data-line-field="note" value="${esc(l.note)}"${off} />`)}
     <div class="pr-side-foot">${button("prev", "chevron-left", "Previous line", { iconOnly: true, disabled: at === 0 })}${button("next", "chevron-right", "Next line", { iconOnly: true, disabled: at === S.recipe.lines.length - 1 })}<span></span>${edit ? button("up", "chevron-up", "Move line up", { iconOnly: true, disabled: at === 0 }) + button("down", "chevron-down", "Move line down", { iconOnly: true, disabled: at === S.recipe.lines.length - 1 }) + button("add", "plus", "Add next", { primary: true }) : ""}</div>`;
@@ -576,7 +599,7 @@ async function reopen() {
   let reason = "";
   const yes = await openDialog({
     title: "Reopen this recipe?",
-    body: `${field("Reason*", '<textarea class="pr-input" id="prReason" rows="2">Correction needed in the approved recipe</textarea>')}${field("Type REOPEN to confirm*", '<input class="pr-input" id="prConfirm" autocomplete="off" />')}`,
+    body: `${reopenWarning()}${field("Reason*", '<textarea class="pr-input" id="prReason" rows="2">Correction needed in the approved recipe</textarea>')}${field("Type REOPEN to confirm*", '<input class="pr-input" id="prConfirm" autocomplete="off" />')}`,
     foot: dialogFoot("Reopen", { icon: "refresh", disabled: true }),
     ready: (d) => d.addEventListener("input", () => {
       reason = d.querySelector("#prReason").value.trim();

@@ -61,7 +61,6 @@ const portalCards = readFileSync(new URL("../public/shared/js/eaushadhi-portal-c
 check(/class="icon-btn with-label ea-btn \$\{primary \? "primary ea-btn--primary" : "ea-btn--secondary"\}/.test(portalCards), "(b) portal entry card buttons carry .ea-btn and a variant");
 check(fnBody("renderOverview").includes("section-card") && !/<button/.test(fnBody("renderOverview")), "(b) Overview has no buttons to restyle (unchanged)");
 check(fnBody("renderComposition").includes("renderCompositionLegacy();") && js.includes("state.compositionLineHtml.get(id)"), "(c) legacy line-card renderer still feeds the line modal, so it is kept");
-check(html.includes('id="worklistFallback"') && html.includes('id="legacyQueueControls"') && html.includes('id="queueTableWrap"'), "(c) worklist error fallback to the old queue is untouched");
 check(!js.includes("btnPortalEntryGate"), "safety: the per-product entry switch is gone");
 
 const fixtureLines = Array.from({ length: 80 }, (_, index) => ({

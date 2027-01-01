@@ -18,8 +18,6 @@ import {
 import {
   REASONS,
   actionDecision,
-  nextActionDecision,
-  whoCanActText,
 } from "../public/shared/js/eaushadhi-review-worklist.js";
 
 let failed = 0;
@@ -64,60 +62,6 @@ check(
   "an unknown approval error uses the generic pair",
 );
 check(unknown.code === "XX000", "the approver technical block can still see the code");
-
-function sample(label, nextStage, status, extra = {}) {
-  const row = {
-    product_id: 80,
-    product_name: "Role sample",
-    queue: "TO_VERIFY",
-    stage_overview: "DONE",
-    stage_details: "TODO",
-    stage_composition: "TODO",
-    stage_actions: "TODO",
-    stage_qc: "TODO",
-    stage_evidence: "TODO",
-    stage_readiness: "TODO",
-    stage_portal: "NOT_STARTED",
-    next_action: label,
-    next_stage: nextStage,
-    ...extra,
-  };
-  row[`stage_${nextStage}`] = status;
-  return row;
-}
-
-const people = {
-  verifier: { is_verifier: true, is_approver: false, user_id: "verifier" },
-  approver: { is_verifier: false, is_approver: true, user_id: "approver" },
-  both: { is_verifier: true, is_approver: true, user_id: "both" },
-  none: { is_verifier: false, is_approver: false, user_id: "none" },
-  self: { is_verifier: true, is_approver: true, user_id: "same", selfApproval: true },
-};
-const steps = [
-  ["Approve details", "details", "IN_REVIEW"],
-  ["Verify details", "details", "TODO"],
-];
-for (const [label, stage, status] of steps) {
-  const row = sample(label, stage, status, { last_changed_by: "same" });
-  for (const [name, roles] of Object.entries(people)) {
-    const decision = nextActionDecision(row, roles);
-    const card = whoCanActText(row, roles);
-    if (!decision.enabled) {
-      check(card === decision.reason, `${label} / ${name} card matches the button reason`);
-    } else if (stage === "details" && status === "IN_REVIEW") {
-      check(card === "You can approve this step.", `${label} / ${name} can approve`);
-    } else {
-      check(card.includes("different approver"), `${label} / ${name} saves for a later approver`);
-    }
-  }
-}
-
-const locked = sample("Fill portal", "portal", "NOT_STARTED", { product_id: 262, queue: "READY_FOR_PORTAL" });
-check(
-  whoCanActText(locked, people.both) === REASONS.portal
-    && nextActionDecision(locked, people.both).reason === REASONS.portal,
-  "Product 262 portal lock uses the same sentence on the card and the button",
-);
 
 const samePerson = FOUR_EYES_REFUSALS.FOUR_EYES_SAME_PERSON;
 check(

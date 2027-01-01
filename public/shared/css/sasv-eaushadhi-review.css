@@ -198,26 +198,6 @@ body.sasv-eaushadhi-review #mainPanel {
   margin-top: 0;
 }
 
-/* Mutually exclusive application modes — do not rely on [hidden] vs display:flex */
-body.sasv-eaushadhi-review.ea-mode-queue #queuePanel {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  flex-direction: column;
-  overflow: hidden;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-body.sasv-eaushadhi-review.ea-mode-queue #workspacePanel {
-  display: none !important;
-}
-
-body.sasv-eaushadhi-review.ea-mode-queue #referenceDictionaryPanel,
 body.sasv-eaushadhi-review.ea-mode-product #referenceDictionaryPanel {
   display: none !important;
 }
@@ -230,8 +210,6 @@ body.sasv-eaushadhi-review.ea-mode-product #workspacePanel {
   overflow: hidden;
 }
 
-body.sasv-eaushadhi-review.ea-mode-product #queuePanel,
-body.sasv-eaushadhi-review.ea-mode-reference-dictionary #queuePanel,
 body.sasv-eaushadhi-review.ea-mode-reference-dictionary #workspacePanel {
   display: none !important;
 }
@@ -244,7 +222,6 @@ body.sasv-eaushadhi-review.ea-mode-reference-dictionary #referenceDictionaryPane
   overflow: hidden;
 }
 
-body.sasv-eaushadhi-review .queue-controls,
 body.sasv-eaushadhi-review .product-controls {
   flex-shrink: 0;
 }
@@ -463,21 +440,6 @@ body.sasv-eaushadhi-review .num-cell {
   font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;
-}
-
-body.sasv-eaushadhi-review tbody tr.queue-row {
-  cursor: pointer;
-}
-
-body.sasv-eaushadhi-review tbody tr.queue-row:hover,
-body.sasv-eaushadhi-review tbody tr.queue-row.is-focused,
-body.sasv-eaushadhi-review tbody tr.queue-row:focus {
-  background: var(--sasv-action-primary-soft);
-}
-
-body.sasv-eaushadhi-review tbody tr.queue-row:focus-visible {
-  outline: 2px solid var(--sasv-focus-ring);
-  outline-offset: -2px;
 }
 
 body.sasv-eaushadhi-review .product-header {
@@ -2497,237 +2459,6 @@ body.sasv-eaushadhi-review #qcFillPreflightCard .icon-btn {
   }
 }
 
-body.sasv-eaushadhi-review #worklistHome {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-}
-
-body.sasv-eaushadhi-review #worklistLoading {
-  padding: var(--sasv-space-3);
-  border: 1px solid var(--sasv-border);
-  border-radius: var(--sasv-radius-md);
-  background: var(--sasv-surface-soft);
-  color: var(--sasv-text-muted);
-  font-size: var(--sasv-text-sm);
-}
-
-body.sasv-eaushadhi-review #worklistHome[hidden],
-body.sasv-eaushadhi-review #worklistLoading[hidden],
-body.sasv-eaushadhi-review #worklistFilterDrawer[hidden],
-body.sasv-eaushadhi-review #queueTableWrap[hidden],
-body.sasv-eaushadhi-review #legacyQueueControls[hidden] {
-  display: none !important;
-}
-
-body.sasv-eaushadhi-review #worklistTabs.review-nav {
-  flex: 0 0 auto;
-  align-items: center;
-  flex-wrap: wrap;
-  overflow: visible;
-  margin-top: 0;
-}
-
-body.sasv-eaushadhi-review .worklist-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-}
-
-@media (min-width: 900px) {
-  body.sasv-eaushadhi-review .worklist-toolbar {
-    flex-wrap: nowrap;
-  }
-}
-
-body.sasv-eaushadhi-review .worklist-search-card {
-  flex: 1 1 auto;
-  min-width: 0;
-  margin-bottom: 8px;
-}
-
-body.sasv-eaushadhi-review #worklistFilterBtn {
-  position: relative;
-  flex: 0 0 auto;
-}
-
-body.sasv-eaushadhi-review .worklist-filter-dot {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #b45309;
-}
-
-body.sasv-eaushadhi-review .worklist-filter-popover {
-  position: fixed;
-  z-index: var(--sasv-z-dropdown);
-}
-
-body.sasv-eaushadhi-review .worklist-filter-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 12px;
-  background: var(--sasv-surface-elevated, var(--sasv-surface));
-  color: var(--sasv-text);
-  border: 1px solid var(--sasv-border);
-  border-radius: var(--sasv-radius-lg);
-  box-shadow: var(--sasv-shadow-lg);
-}
-
-body.sasv-eaushadhi-review .worklist-filter-title {
-  margin: 0;
-  font-size: var(--sasv-text-sm);
-  font-weight: var(--sasv-fw-semibold);
-}
-
-body.sasv-eaushadhi-review .worklist-filter-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-body.sasv-eaushadhi-review .worklist-filter-fields {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-body.sasv-eaushadhi-review .worklist-filter-fields label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-body.sasv-eaushadhi-review .worklist-filter-fields label.worklist-filter-check {
-  flex-direction: row;
-  align-items: center;
-  justify-content: flex-start;
-}
-
-body.sasv-eaushadhi-review #worklistFilterClear {
-  margin-right: auto;
-}
-
-body.sasv-eaushadhi-review #worklistTableWrap {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-  padding: 0;
-}
-
-body.sasv-eaushadhi-review #worklistHome table.data-table {
-  border-collapse: separate;
-  border-spacing: 0;
-}
-
-body.sasv-eaushadhi-review #worklistHome thead th {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: var(--sasv-surface-soft);
-  box-shadow: 0 -1px 0 var(--sasv-surface-soft), inset 0 -1px 0 var(--sasv-divider);
-}
-
-body.sasv-eaushadhi-review #worklistHome .data-table th,
-body.sasv-eaushadhi-review #worklistHome .data-table td {
-  box-sizing: border-box;
-  height: 40px;
-  padding: 0 8px;
-  line-height: 40px;
-  vertical-align: middle;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 280px;
-  border-bottom: 0;
-  box-shadow: inset 0 -1px 0 var(--sasv-divider);
-}
-
-body.sasv-eaushadhi-review #worklistHome tbody tr.queue-row {
-  height: 40px;
-}
-
-body.sasv-eaushadhi-review .worklist-chips,
-body.sasv-eaushadhi-review .worklist-chip {
-  display: inline-flex;
-  gap: 4px;
-  align-items: center;
-}
-
-body.sasv-eaushadhi-review .worklist-chip {
-  border-radius: 999px;
-  padding: 2px 8px;
-  font-size: var(--sasv-text-xs, 12px);
-}
-
-body.sasv-eaushadhi-review .worklist-chip.is-done { background: #166534; color: #fff; }
-body.sasv-eaushadhi-review .worklist-chip.is-review { background: #b45309; color: #fff; }
-body.sasv-eaushadhi-review .worklist-chip.is-todo { background: #6b7280; color: #fff; }
-body.sasv-eaushadhi-review .worklist-chip.is-fix { background: #991b1b; color: #fff; }
-body.sasv-eaushadhi-review .worklist-chip.is-empty {
-  background: var(--sasv-surface);
-  color: var(--sasv-text-muted);
-  border: 1px solid #6b7280;
-}
-
-body.sasv-eaushadhi-review .worklist-chip-row {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 4px;
-  align-items: center;
-  overflow-x: auto;
-}
-
-body.sasv-eaushadhi-review .worklist-chip-row .worklist-chip {
-  flex: 0 0 auto;
-  justify-content: center;
-  height: 22px;
-  padding: 0 7px;
-  font-size: 11px;
-  line-height: 1;
-  white-space: nowrap;
-}
-
-body.sasv-eaushadhi-review .worklist-dots {
-  display: inline-flex;
-  gap: 4px;
-  align-items: center;
-  vertical-align: middle;
-  line-height: 0;
-}
-
-body.sasv-eaushadhi-review .worklist-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  display: inline-block;
-  box-sizing: border-box;
-}
-
-body.sasv-eaushadhi-review .worklist-dot.is-done { background: #166534; }
-body.sasv-eaushadhi-review .worklist-dot.is-review { background: #b45309; }
-body.sasv-eaushadhi-review .worklist-dot.is-todo { background: #6b7280; }
-body.sasv-eaushadhi-review .worklist-dot.is-fix { background: #991b1b; }
-body.sasv-eaushadhi-review .worklist-dot.is-empty {
-  background: transparent;
-  border: 1px solid #6b7280;
-}
-
-body.sasv-eaushadhi-review #worklistHome .worklist-id-cell {
-  width: 4.5rem;
-  max-width: 4.5rem;
-  color: var(--sasv-text-muted);
-  font-variant-numeric: tabular-nums;
-  font-weight: var(--sasv-fw-regular);
-}
-
 body.sasv-eaushadhi-review .why-disabled {
   display: block;
   margin-top: 2px;
@@ -2735,141 +2466,6 @@ body.sasv-eaushadhi-review .why-disabled {
 
 body.sasv-eaushadhi-review #techDrawer {
   margin-top: 12px;
-}
-
-body.sasv-eaushadhi-review .worklist-tech {
-  margin-top: 12px;
-  border: 1px solid var(--sasv-border);
-  border-radius: var(--sasv-radius-md);
-  background: var(--sasv-surface);
-}
-
-body.sasv-eaushadhi-review .worklist-tech > summary {
-  cursor: pointer;
-  padding: 8px 12px;
-  font-size: var(--sasv-text-sm);
-  font-weight: var(--sasv-fw-semibold);
-}
-
-body.sasv-eaushadhi-review .worklist-tech[open] > summary {
-  border-bottom: 1px solid var(--sasv-divider);
-}
-
-body.sasv-eaushadhi-review .worklist-tech .ea-change-item {
-  padding: 8px 12px 10px;
-}
-
-body.sasv-eaushadhi-review #worklistModalClose {
-  margin-right: auto;
-}
-
-body.sasv-eaushadhi-review #worklistModalDialog {
-  width: min(640px, calc(100vw - 32px));
-}
-
-body.sasv-eaushadhi-review .worklist-modal {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-body.sasv-eaushadhi-review #worklistModalTitle {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-body.sasv-eaushadhi-review .worklist-modal-id {
-  font-size: var(--sasv-text-sm);
-  font-weight: var(--sasv-fw-regular);
-}
-
-body.sasv-eaushadhi-review .worklist-modal-meta {
-  margin: 0;
-}
-
-body.sasv-eaushadhi-review .worklist-stats,
-body.sasv-eaushadhi-review .worklist-copy {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-}
-
-body.sasv-eaushadhi-review .worklist-copy {
-  grid-template-columns: 1fr 1fr;
-}
-
-body.sasv-eaushadhi-review .worklist-stats {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-body.sasv-eaushadhi-review .worklist-stats > div,
-body.sasv-eaushadhi-review .worklist-callout,
-body.sasv-eaushadhi-review .worklist-note {
-  margin: 0;
-  padding: 8px 10px;
-  border-radius: var(--sasv-radius-sm);
-  background: var(--sasv-surface-soft);
-}
-
-body.sasv-eaushadhi-review .worklist-stats dt,
-body.sasv-eaushadhi-review .worklist-callout h3,
-body.sasv-eaushadhi-review .worklist-note h3 {
-  margin: 0;
-  font-size: var(--sasv-text-xs);
-  font-weight: var(--sasv-fw-semibold);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--sasv-text-muted);
-}
-
-body.sasv-eaushadhi-review .worklist-stats dd {
-  margin: 2px 0 0;
-  font-weight: var(--sasv-fw-semibold);
-}
-
-body.sasv-eaushadhi-review .worklist-callout p,
-body.sasv-eaushadhi-review .worklist-note p,
-body.sasv-eaushadhi-review .worklist-updated {
-  margin: 4px 0 0;
-}
-
-body.sasv-eaushadhi-review .worklist-callout:not(.is-quiet) {
-  box-shadow: inset 3px 0 0 #b45309;
-}
-
-body.sasv-eaushadhi-review .worklist-stage-board {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-body.sasv-eaushadhi-review .worklist-stage {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 8px 0 6px;
-  border: 1px solid var(--sasv-border);
-  border-radius: 999px;
-  background: var(--sasv-surface);
-}
-
-body.sasv-eaushadhi-review .worklist-stage-name {
-  font-size: var(--sasv-text-xs);
-  font-weight: var(--sasv-fw-semibold);
-  line-height: 1;
-}
-
-@media (max-width: 640px) {
-  body.sasv-eaushadhi-review .worklist-copy {
-    grid-template-columns: 1fr;
-  }
-
-  body.sasv-eaushadhi-review .worklist-stats {
-    grid-template-columns: 1fr;
-  }
 }
 
 
@@ -2993,7 +2589,6 @@ body.sasv-eaushadhi-review.ea-mode-programme #programmePanel {
   flex-direction: column;
   overflow: hidden;
 }
-body.sasv-eaushadhi-review.ea-mode-programme #queuePanel,
 body.sasv-eaushadhi-review.ea-mode-programme #workspacePanel,
 body.sasv-eaushadhi-review.ea-mode-programme #referenceDictionaryPanel {
   display: none !important;
@@ -4234,23 +3829,9 @@ body.sasv-eaushadhi-review .eap-table tbody tr:hover > th {
 .eap-wl-note p:last-child { margin-bottom: 0; }
 .eap-wl-cell { min-width: 190px; white-space: normal !important; vertical-align: top; }
 .eap-wl-sub { display: block; margin-top: 4px; font-size: 12px; line-height: 1.35; color: var(--muted, #5b6676); white-space: normal; }
-tr.eap-legacy-conflict .worklist-dots { opacity: .45; filter: grayscale(1); }
-tr.eap-legacy-conflict .worklist-dots::before { content: "Older checklist"; font-size: 11px; margin-right: 6px; color: var(--muted, #5b6676); }
 tr.eap-legacy-conflict td.eap-wl-cell { box-shadow: inset 3px 0 0 var(--warning, #b7791f); }
 /* Tablet and phone: the server answer is the point of the row, so each row becomes a card with it in plain view (no sideways scrolling to find it). */
-@media (max-width: 1180px) {
-  body.sasv-eaushadhi-review #worklistHome #worklistTableWrap table.data-table, body.sasv-eaushadhi-review #worklistHome #worklistTableWrap tbody { display: block !important; width: 100% !important; min-width: 0 !important; }
-  body.sasv-eaushadhi-review #worklistHome #worklistTableWrap thead { display: none !important; }
-  body.sasv-eaushadhi-review #worklistHome tbody tr.queue-row { display: grid !important; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; height: auto !important; padding: 10px 12px; border-bottom: 1px solid var(--sasv-divider, #d9dee7); }
-  body.sasv-eaushadhi-review #worklistHome tbody tr.queue-row > td { display: block !important; height: auto !important; line-height: 1.4 !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; max-width: none !important; white-space: normal !important; overflow: visible !important; text-overflow: clip !important; min-width: 0; }
-  body.sasv-eaushadhi-review #worklistHome tbody tr.queue-row > td.worklist-class-cell, body.sasv-eaushadhi-review #worklistHome tbody tr.queue-row > td:nth-child(4), body.sasv-eaushadhi-review #worklistHome tbody tr.queue-row > td:nth-child(6) { display: none !important; }
-  body.sasv-eaushadhi-review #worklistHome tbody tr.queue-row > td.worklist-next { grid-column: 1 / -1; font-size: 12px; color: var(--sasv-text-secondary, #5b6676); }
-  body.sasv-eaushadhi-review #worklistHome tbody tr.queue-row > td.worklist-next::before { content: "Older checklist, next step: "; }
-  body.sasv-eaushadhi-review #worklistHome tbody tr.queue-row > td.eap-wl-cell { grid-column: 1 / -1; }
-}
-/* Desktop and tablet: the status cell may wrap and is not held to the fixed 40px legacy row height. */
-body.sasv-eaushadhi-review #worklistHome tbody tr.queue-row { min-height: 40px; }
-body.sasv-eaushadhi-review #worklistHome .data-table td.eap-wl-cell { height: auto; line-height: 1.4; padding: 8px; max-width: 360px; white-space: normal; overflow: visible; text-overflow: clip; }
+
 
 /* Supporting-document evidence (canonical server read): the file name spans the row, long names and digests wrap, history reads as stacked entries. */
 .eap-facts--doc {
@@ -5976,9 +5557,7 @@ body.sasv-eaushadhi-review #compositionFilterDrawer .lens-pills .lens-pill::befo
 body.sasv-eaushadhi-review #compositionFilterDrawer .lens-pills .lens-pill:hover { background: var(--sasv-action-primary-soft); }
 body.sasv-eaushadhi-review #compositionFilterDrawer .lens-pills .lens-pill[aria-checked="true"] { background: var(--sasv-selection-soft); color: var(--sasv-action-primary-active); font-weight: var(--sasv-fw-semibold); }
 body.sasv-eaushadhi-review #compositionFilterDrawer .lens-pills .lens-pill[aria-checked="true"]::before { border: 4px solid var(--sasv-action-primary); }
-body.sasv-eaushadhi-review #compositionFilterDrawer .worklist-filter-actions { justify-content: flex-end; padding-top: 10px; border-top: 1px solid var(--sasv-border); }
 body.sasv-eaushadhi-review #compositionFilterDrawer.is-sheet { inset: 0; z-index: var(--sasv-z-modal); }
-body.sasv-eaushadhi-review #compositionFilterDrawer.is-sheet .worklist-filter-panel { height: 100%; overflow-y: auto; border: 0; border-radius: 0; }
 body.sasv-eaushadhi-review #compositionFilterDrawer.is-sheet .comp-filter-head { display: flex; }
 
 /* ---- Composition lines as cards (same card language as Licensed Products); narrow screens only, the wide screen keeps the table ---- */
@@ -6071,8 +5650,6 @@ body.sasv-eaushadhi-review.ea-line-panel-full #compositionLineModalDialog .compo
 
 /* ---- search box without a clear cross ---- */
 body.sasv-eaushadhi-review #compositionSearch::-webkit-search-cancel-button { display: none; }
-/* these have their own clear button */
-body.sasv-eaushadhi-review :is(#worklistSearch, #queueSearch, #eapSearch)::-webkit-search-cancel-button { display: none; }
 
 /* ---- light-filled buttons; the main action stays solid ---- */
 body.sasv-eaushadhi-review .ea-line-btn:not(.primary):not(:disabled),
@@ -6505,7 +6082,6 @@ body.sasv-eaushadhi-review #compositionLineModalDialog .line-action-buttons { al
 /* a refused approval: the message and its details on their own full row under the card header */
 body.sasv-eaushadhi-review .ea-approval-notice { margin: 8px 0; }
 body.sasv-eaushadhi-review .ea-approval-notice p.disabled-reason { display: block !important; margin: 0; }
-body.sasv-eaushadhi-review .ea-approval-notice .worklist-tech { margin-top: 6px; }
 body.sasv-eaushadhi-review .ea-approval-notice .ea-change-item dl { gap: 6px; }
 body.sasv-eaushadhi-review .ea-approval-notice dd { overflow-wrap: anywhere; }
 
@@ -6577,3 +6153,22 @@ body.sasv-eaushadhi-review .ea-classical-by { color: var(--sasv-text-muted); fon
 body.sasv-eaushadhi-review .ea-classical-actions { display: flex; gap: 8px; margin-left: auto; }
 @media (max-width: 999px) { body.sasv-eaushadhi-review .ea-classical-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { body.sasv-eaushadhi-review .ea-classical-fields { grid-template-columns: minmax(0, 1fr); } }
+
+/* Composition taken from the product recipe */
+.sasv-eaushadhi-review .ea-recipe-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; grid-column: 1 / -1; width: 100%; box-sizing: border-box; margin: 0 0 8px; padding: 6px 12px; border: 1px solid var(--sasv-border, #d5dde5); border-radius: 8px; }
+.sasv-eaushadhi-review .ea-recipe-strip.is-differs { border-color: #d9a441; }
+.sasv-eaushadhi-review .ea-recipe-status { opacity: 0.75; }
+.sasv-eaushadhi-review .ea-recipe-info { display: inline-grid; place-items: center; width: 18px; height: 18px; border: 1px solid currentColor; border-radius: 50%; font-size: 12px; cursor: help; }
+.sasv-eaushadhi-review .ea-recipe-strip a { text-decoration: none; }
+.sasv-eaushadhi-review .ea-recipe-actions { display: flex; gap: 8px; margin-left: auto; }
+.sasv-eaushadhi-review .ea-recipe-chip { display: inline-block; margin-left: 4px; padding: 1px 8px; border-radius: 99px; font-size: 12px; white-space: nowrap; border: 1px solid var(--sasv-border, #d5dde5); }
+.sasv-eaushadhi-review .ea-recipe-chip.is-warn { border-color: #d9a441; background: #fdeccb; color: #3d2c00; }
+.sasv-eaushadhi-review .ea-word-table th, .sasv-eaushadhi-review .ea-word-table td { vertical-align: middle; }
+.sasv-eaushadhi-review .ea-word-input { width: min(320px, 100%); background: var(--sasv-action-primary-soft); }
+@media (max-width: 1180px) {
+  body.sasv-eaushadhi-review .eap-table--products.ea-map-table.ea-word-table tbody tr.eap-row > td[data-label="Portal word"] { flex-basis: 100%; color: var(--sasv-text); }
+  body.sasv-eaushadhi-review .eap-table--products.ea-map-table.ea-word-table tbody tr.eap-row > td[data-label="Products"]::before { display: inline; content: "Products: "; width: auto; }
+  body.sasv-eaushadhi-review .eap-table--products.ea-map-table.ea-word-table tbody tr.eap-row > td[data-label="Action"] { margin-left: auto; }
+}
+.ea-source-resolve .ea-recipe-keep { display: grid; gap: 6px; margin-top: 12px; }
+.ea-source-resolve .ea-recipe-keep button { justify-self: start; }

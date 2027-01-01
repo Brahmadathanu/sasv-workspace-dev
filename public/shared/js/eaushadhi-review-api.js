@@ -71,6 +71,7 @@ export const REVIEW_WRITE_RPCS = Object.freeze(new Set([
   "rpc_eaushadhi_save_line_review",
   "rpc_eaushadhi_set_line_reference_v1",
   "rpc_eaushadhi_unlinked_lines_v1",
+  "rpc_eaushadhi_recipe_state_v1",
   "rpc_eaushadhi_activity_v1",
   "rpc_eaushadhi_ingredient_identity_create_v1",
   "rpc_eaushadhi_line_identity_set_v1",
@@ -185,6 +186,15 @@ export async function fetchReviewQueue(productId) {
 /** Lines whose ingredient has no link to the master ingredient list; the line query itself returns only the written text. */
 export async function fetchUnlinkedLines(productId) {
   return asArray(await callRpc("rpc_eaushadhi_unlinked_lines_v1", { p_product_id: Number(optionId(productId)) }));
+}
+
+/** Whether the composition comes from the product recipe, and how far the two agree. */
+export async function fetchRecipeState(productId) {
+  const args = { p_product_id: Number(optionId(productId)) };
+  const info = asFirst(await callRpc("rpc_eaushadhi_recipe_state_v1", args));
+  // on a reopened product the rows still to be corrected on the portal are listed until Finish changes
+  if (info?.stage === "REOPENED") info.portal_rows = await callRpc("rpc_eaushadhi_portal_rows_v1", args).catch(() => []);
+  return info;
 }
 
 export async function createIngredientIdentity({ name, scientificName }) {
@@ -1022,6 +1032,7 @@ export async function loadProductWorkspace(productId) {
     referenceMappings,
     unlinkedLines,
     classicalReference,
+    recipeState,
   ] = await Promise.all([
     fetchProductReview(id),
     fetchReviewQueue(id),
@@ -1036,6 +1047,8 @@ export async function loadProductWorkspace(productId) {
     fetchReferenceMappings(id),
     fetchUnlinkedLines(id).catch(() => null),
     loadClassicalReference(id),
+    // if the recipe's status cannot be read, it counts as not approved
+    fetchRecipeState(id).catch(() => ({ product_id: Number(id), recipe_status: "UNKNOWN" })),
   ]);
   const typeId =
     optionId(classification?.selected_product_type_option_id) ??
@@ -1061,6 +1074,7 @@ export async function loadProductWorkspace(productId) {
     referenceMappings,
     unlinkedLines,
     classicalReference,
+    recipeState,
     classificationOptions: {
       PRODUCT_TYPE: classificationTypeOptions,
       PRODUCT_CATEGORY: classificationCategoryOptions,
